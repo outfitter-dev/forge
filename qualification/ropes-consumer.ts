@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  cpSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -62,7 +63,22 @@ process.exitCode=exitCodeOf(result.value);
 `
 );
 writeFileSync(path.join(root, "mise.toml"), '[tools]\n"ast-grep" = "0.51.3"\n');
-const facts = JSON.stringify({ dependencies: { typescript: "5.0.4" } });
+const cliManifest = JSON.parse(
+  readFileSync(
+    path.join(import.meta.dir, "../node_modules/@ropes/cli/package.json"),
+    "utf-8"
+  )
+);
+const facts = JSON.stringify({
+  dependencies: { typescript: "5.0.4" },
+  devDependencies: { "@ropes/cli": cliManifest.version },
+});
+writeFileSync(path.join(root, ".gitignore"), "node_modules/\n");
+cpSync(
+  path.join(import.meta.dir, "../node_modules"),
+  path.join(root, "node_modules"),
+  { recursive: true }
+);
 writeFileSync(path.join(root, "rope.toml"), policy);
 writeFileSync(path.join(root, "tsconfig.json"), "{}\n");
 writeFileSync(path.join(root, "package.json"), facts);
@@ -236,6 +252,43 @@ expect(
   )
 ).toBe(false);
 expect(qualifies(await evaluate(before, true), before)).toBe(false);
+expect(
+  qualifies(
+    { ...earlyCapture, facts: hash(facts.replace("5.0.4", "5.1.0")) },
+    before
+  )
+).toBe(false);
+expect(
+  qualifies(
+    {
+      ...earlyCapture,
+      policy: hash(policy.replace("2099-02-01", "2099-03-01")),
+    },
+    before
+  )
+).toBe(false);
+const cli = Bun.spawnSync(
+  [
+    process.execPath,
+    path.join(import.meta.dir, "../node_modules/.bin/rope"),
+    "check",
+    "tsconfig.json",
+    "--json",
+    "--strict",
+    "--at",
+    deadline,
+  ],
+  { cwd: root, env: { PATH: process.env.PATH } }
+);
+if (cli.exitCode !== 1) {
+  throw new Error(cli.stderr.toString() + cli.stdout.toString());
+}
+expect(cli.exitCode).toBe(1);
+const cliParsed = parseResult(JSON.parse(cli.stdout.toString()));
+expect(cliParsed.ok).toBe(true);
+expect(markdownReport(cli.stdout.toString(), cli.exitCode)).toContain(
+  "Exit code 1"
+);
 const lateCapture = await evaluate(deadline);
 const late = lateCapture.result;
 expect(exitCodeOf(late)).toBe(1);

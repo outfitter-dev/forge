@@ -21,7 +21,7 @@ await Bun.write(`${root}/package.json`, JSON.stringify({
 ' "$consumer" "$1" "$2"
 (
   cd "$consumer"
-  BUN_INSTALL_CACHE_DIR="$consumer/cache" bun install --ignore-scripts
+  bun install --offline --ignore-scripts
   bun qualification/ropes-consumer.ts
 )
 printf 'Controlled consumer retained at %s\n' "$consumer"

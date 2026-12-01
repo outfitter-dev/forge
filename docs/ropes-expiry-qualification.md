@@ -1,6 +1,6 @@
 # Controlled Ropes consumer qualification
 
-[ROPE-72](https://linear.app/outfitter/issue/ROPE-72) exercises the Forge receipt boundary and Markdown result consumer against a prepared Ropes core/CLI pair. Run it with Bun 1.4.4 and ast-grep 0.51.3 on PATH.
+[ROPE-72](https://linear.app/outfitter/issue/ROPE-72) exercises the Forge receipt boundary and Markdown result consumer against a prepared Ropes core/CLI pair. Run it with Bun 1.4.4 and ast-grep 0.51.3 on PATH. Dependency installation is offline and uses the existing Bun cache. Set `BUN_INSTALL_CACHE_DIR` to a previously populated candidate cache when needed. A missing cached dependency fails setup visibly.
 
 ```sh
 scripts/qualify-ropes.sh /absolute/core.tgz /absolute/cli.tgz
@@ -33,3 +33,5 @@ The controlled consumer passed against Ropes `80a209abeb53118d7ced0d5938f6db3628
 The retained consumer contains `qualification/proof.json` with the trusted binding and actual result/receipt captures. Its completed advisory result passed before the inclusive UTC deadline. Reuse failed at the deadline and a fresh check returned blocking findings on the same tree and merge base. Unknown schemas, missing or mismatched adapter coverage, simulated and future results, missing policy/facts, and changed candidate inputs failed qualification. Proposed deadline extension and pack deactivation were previewed while restored trusted policy continued to block. Candidate source repair and dependency edits were evaluated afresh.
 
 This observation exercised a local consumer with a controlled clock. The fixture qualification predicate is deliberately confined to this proof. Production gate adoption and artifact publication require their own decisions. The original pilot checks remain in their existing suites and records.
+
+Hosted CI runs the existing Forge suite. The archive qualification is an explicit local command and records its own result. It also exercises the installed CLI’s JSON and exit-code path. Isolated digest probes reuse the clean passing receipt so that missing or changed fact/policy identity alone must reject qualification.
