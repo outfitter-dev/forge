@@ -95,7 +95,7 @@ const evaluate = async (at: string, simulated = false) => {
   const policyBefore = digestFile("rope.toml");
   const factsBefore = digestFile("package.json");
   const receipt = await runCheck(root, path.join(root, "forge.json"), head);
-  const result = JSON.parse(readFileSync(resultFile, "utf-8"));
+  const result: unknown = JSON.parse(readFileSync(resultFile, "utf-8"));
   const parsed = parseResult(result);
   if (!parsed.ok) {
     throw new Error(JSON.stringify(parsed.error));
@@ -117,7 +117,7 @@ const { result: early, receipt } = earlyCapture;
 expect(receipt.evidence).toBe("stable");
 expect(receipt.sourceBefore?.tree).toBe(tree);
 expect(receipt.sourceBefore?.mergeBase).toBe(head);
-const normalize = (record: typeof earlyCapture) =>
+const normalize = (record: { receipt: typeof earlyCapture.receipt }) =>
   normalizeCheckReceipts([record.receipt], {
     checks: { build: "ropes", lint: "ropes", test: "ropes" },
     provenance: { producer: "controlled-local", runtimeFingerprint: "fixture" },
@@ -162,7 +162,8 @@ const completeCoverage = (result: Result) => {
     JSON.stringify(planned) === JSON.stringify(binding.steps)
   );
 };
-const qualifies = (capture: typeof earlyCapture, now: string) => {
+type Capture = Omit<typeof earlyCapture, "result"> & { result: unknown };
+const qualifies = (capture: Capture, now: string) => {
   const parsed = parseResult(capture.result);
   const evidence = normalize(capture);
   const source = capture.receipt.sourceAfter ?? {
