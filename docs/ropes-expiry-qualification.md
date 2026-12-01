@@ -22,3 +22,14 @@ The proof observes the following cases.
 - Forge's Markdown report parses and renders both actual v6 outcomes with their matching exits.
 
 The clock and local producer are controlled fixtures. The proof establishes local consumer behavior and preserves the existing production Markdown consumer. The original five pilot proofs are tracked separately in [ROPE-23](https://linear.app/outfitter/issue/ROPE-23).
+
+## December 1 qualification
+
+The controlled consumer passed against Ropes `80a209abeb53118d7ced0d5938f6db3628131338` with the candidate-only `0.1.0-canary.5` version bump. The Forge source base was `c672d8928ca7dac2fcf7ebec809075d013eb7d9f`. The archives had these SHA-256 digests.
+
+- Core `4f02568115f352695619ccb6a77803b3900d8449bca29898804b6a71ed5808aa`
+- CLI `5f6b752011d8d7ca2461cbfe8fff885ac8bddb72cd0e297e4c83f59e08c961ce`
+
+The retained consumer contains `qualification/proof.json` with the trusted binding and actual result/receipt captures. Its completed advisory result passed before the inclusive UTC deadline. Reuse failed at the deadline and a fresh check returned blocking findings on the same tree and merge base. Unknown schemas, missing or mismatched adapter coverage, simulated and future results, missing policy/facts, and changed candidate inputs failed qualification. Proposed deadline extension and pack deactivation were previewed while restored trusted policy continued to block. Candidate source repair and dependency edits were evaluated afresh.
+
+This observation exercised a local consumer with a controlled clock. The fixture qualification predicate is deliberately confined to this proof. Production gate adoption and artifact publication require their own decisions. The original pilot checks remain in their existing suites and records.
