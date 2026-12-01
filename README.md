@@ -41,7 +41,7 @@ The commands check lint with oxlint (warnings fail), formatting with oxfmt, stri
 
 ## Advisory Markdown check
 
-Forge pins `@ropes/cli@0.1.0-pilot.0`. With Bun and mise available, run this check from the repository root after bootstrap.
+Forge pins `@ropes/cli@0.1.0-canary.5`. With Bun and mise available, run this check from the repository root after bootstrap.
 
 ```sh
 mise install
