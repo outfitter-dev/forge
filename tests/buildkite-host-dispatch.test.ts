@@ -6,7 +6,12 @@ import path from "node:path";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import { buildkiteHostDispatch } from "../src/buildkite-host-dispatch.ts";
+import {
+  authenticateBuildkiteProjectJob,
+  BUILDKITE_PROJECT_OIDC_AUDIENCE,
+} from "../src/buildkite-job.ts";
 import { buildkitePipeline } from "../src/buildkite-pipeline.ts";
+import { runBuildkiteProjectDispatch } from "../src/buildkite-project-dispatch.ts";
 
 const organizationId = "10000000-0000-4000-8000-000000000001";
 const pipelineId = "10000000-0000-4000-8000-000000000002";
@@ -177,6 +182,127 @@ const fixture = (
   }) as typeof fetch;
   return { calls, command, reads, request };
 };
+
+const projectPolicy = {
+  agent: "/protected/buildkite-agent",
+  base,
+  captureRoot: "/protected/capture",
+  head: commit,
+  launcher: "/protected/launch",
+  organizationId,
+  organizationSlug: "example",
+  pipelineId,
+  pipelineSlug: "forge",
+  projectQueue: "project",
+  projectRoot: "/checkout",
+  queueId,
+  repository: "outfitter-dev/forge",
+  runner: "/protected/project-check",
+  timeoutMs: 10_000,
+  toolBin: "/protected/bin",
+};
+
+const signedProject = (overrides: Record<string, unknown> = {}) =>
+  signedJob({
+    aud: BUILDKITE_PROJECT_OIDC_AUDIENCE,
+    queue_key: projectPolicy.projectQueue,
+    step_key: "forge-check",
+    ...overrides,
+  });
+
+test("authenticates the project job without a Buildkite REST reader", async () => {
+  const { reads, request } = fixture("");
+  const identity = await authenticateBuildkiteProjectJob(
+    projectPolicy,
+    jobId,
+    await signedProject(),
+    request
+  );
+  expect(identity).toMatchObject({ buildId, buildNumber: 7, commit });
+  expect(reads).toEqual([`${issuer}/.well-known/jwks`]);
+  const rejectedClaims = [
+    { aud: audience },
+    { build_source: "api" },
+    { job_id: otherId },
+    { queue_id: otherId },
+    { queue_key: "trusted" },
+    { step_key: "forge-gate" },
+  ];
+  await Promise.all(
+    rejectedClaims.map(async (override) => {
+      const token = await signedProject(override);
+      await expect(
+        authenticateBuildkiteProjectJob(projectPolicy, jobId, token, request)
+      ).rejects.toThrow();
+    })
+  );
+});
+
+test("uploads only the protected receipt for the authenticated job and preserves the check exit", async () => {
+  const token = await signedProject();
+  const { request } = fixture(token);
+  const calls: Command[] = [];
+  const result = await runBuildkiteProjectDispatch(
+    projectPolicy,
+    "/protected",
+    {
+      ...jobEnvironment,
+      BUILDKITE_ARTIFACT_UPLOAD_DESTINATION: "fixture-unapproved-destination",
+    },
+    (call) => {
+      calls.push(call);
+      return Promise.resolve(token);
+    },
+    (jobPolicy, job, jwt) =>
+      authenticateBuildkiteProjectJob(jobPolicy, job, jwt, request),
+    (input) => {
+      expect(input).toMatchObject({ base, head: commit, jobId });
+      return Promise.resolve({
+        capture: { jobId, receiptSha256: "a".repeat(64), runnerExitCode: 1 },
+        receiptFile: `${projectPolicy.captureRoot}/${jobId}/receipt.json`,
+        status: "captured",
+      });
+    }
+  );
+  expect(result).toBe(1);
+  expect(calls).toHaveLength(2);
+  for (const call of calls) {
+    expect(call.env).toEqual({
+      BUILDKITE_AGENT_ACCESS_TOKEN: jobEnvironment.BUILDKITE_AGENT_ACCESS_TOKEN,
+      BUILDKITE_JOB_ID: jobId,
+      HOME: "/protected",
+      PATH: "/usr/bin:/bin",
+    });
+  }
+  expect(calls[1]).toMatchObject({
+    argv: [
+      projectPolicy.agent,
+      "artifact",
+      "upload",
+      "--upload-skip-symlinks",
+      "receipt.json",
+    ],
+    cwd: `${projectPolicy.captureRoot}/${jobId}`,
+  });
+});
+
+test("does not start a project check on a different signed revision", async () => {
+  const token = await signedProject({ build_commit: base });
+  const { request } = fixture(token);
+  await expect(
+    runBuildkiteProjectDispatch(
+      projectPolicy,
+      "/protected",
+      jobEnvironment,
+      () => Promise.resolve(token),
+      (jobPolicy, job, jwt) =>
+        authenticateBuildkiteProjectJob(jobPolicy, job, jwt, request),
+      () => {
+        throw new Error("Project check unexpectedly started.");
+      }
+    )
+  ).rejects.toThrow("Forge project job does not match the pinned trial.");
+});
 
 test("verifies the install before fixed dispatch and only uploads to the signed job", async () => {
   const { calls, command, request, reads } = fixture(await signedJob());
