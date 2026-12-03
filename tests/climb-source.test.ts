@@ -46,6 +46,14 @@ test("Climb qualification requires its exact clean source revision and repositor
     expect(() => verifySource(directory, "0".repeat(40))).toThrow(
       "pinned revision"
     );
+    for (const origin of [
+      "https://github.com/outfitter-dev/climb",
+      "git@github.com:outfitter-dev/climb.git",
+      "ssh://git@github.com/outfitter-dev/climb",
+    ]) {
+      git("remote", "set-url", "origin", origin);
+      expect(verifySource(directory, revision).revision).toBe(revision);
+    }
     git("remote", "set-url", "origin", "https://github.com/other/climb.git");
     expect(() => verifySource(directory, revision)).toThrow("origin");
     git(

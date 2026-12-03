@@ -34,7 +34,11 @@ export const verifySource = (directory: string, revision: string) => {
     );
   }
   const origin = git("remote", "get-url", "origin");
-  if (origin !== "https://github.com/outfitter-dev/climb.git") {
+  if (
+    !/^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)outfitter-dev\/climb(?:\.git)?\/?$/iu.test(
+      origin
+    )
+  ) {
     throw new Error(
       "Climb source origin differs from the qualified repository"
     );
