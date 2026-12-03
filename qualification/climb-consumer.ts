@@ -14,7 +14,9 @@ if (directory === undefined || revision === undefined) {
 }
 const source = verifySource(directory, revision);
 const runtime = verifyRuntime(source.source, Bun.version);
-const library: unknown = await import(pathToFileURL(source.library).href);
+const entry = Bun.resolveSync("@outfitter/climb/worktrees", source.source);
+equal(entry, source.library);
+const library: unknown = await import(pathToFileURL(entry).href);
 if (
   typeof library !== "object" ||
   library === null ||
