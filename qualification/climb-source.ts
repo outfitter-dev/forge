@@ -8,14 +8,18 @@ export const verifySource = (directory: string, revision: string) => {
   }
   const source = realpathSync(directory);
   const git = (...args: string[]) =>
-    execFileSync("git", ["--no-optional-locks", "-C", source, ...args], {
-      encoding: "utf-8",
-      env: {
-        GIT_CONFIG_GLOBAL: "/dev/null",
-        GIT_CONFIG_NOSYSTEM: "1",
-        PATH: process.env.PATH,
-      },
-    }).trim();
+    execFileSync(
+      "git",
+      ["--no-optional-locks", "--no-replace-objects", "-C", source, ...args],
+      {
+        encoding: "utf-8",
+        env: {
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+          PATH: process.env.PATH,
+        },
+      }
+    ).trim();
   const flagged = git("ls-files", "-v", "-z")
     .split("\0")
     .some((entry) => /^[a-zS] /u.test(entry));

@@ -59,6 +59,12 @@ test("Climb qualification requires its exact clean source revision and repositor
     git("update-index", "--no-assume-unchanged", "base.txt");
     writeFileSync(path.join(directory, "base.txt"), "changed\n");
     expect(() => verifySource(directory, revision)).toThrow("clean checkout");
+    git("add", "base.txt");
+    git("-c", "core.hooksPath=/dev/null", "commit", "-qm", "replacement");
+    const replacement = git("rev-parse", "HEAD");
+    git("replace", revision, replacement);
+    git("reset", "--hard", revision);
+    expect(() => verifySource(directory, revision)).toThrow("clean checkout");
   } finally {
     rmSync(directory, { force: true, recursive: true });
   }
