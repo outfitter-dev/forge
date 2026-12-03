@@ -52,3 +52,25 @@ fi
 A withheld receipt still reaches the gate with no `--receipt` argument, producing missing verification evidence. Invalid collector invocation stops the hook. The hook's variables, compiled paths, policy, review evidence, result file and credential environment are host-selected protected inputs. The example assumes that installation layout and qualified review evidence exist. Capture delivery between the project and trusted hosts, artifact upload, actual download-origin qualification, PR freshness, worker isolation and live status publication still need host integration and approval. The gate checks the supplied revision pair again against its own GitHub collection.
 
 `tests/buildkite-gate-receipt.test.ts` now exercises the real capture operation and protected reader, retrieves those bytes through the actual collector with controlled HTTP responses, publishes the gate handoff and gives that exact file to the real gate CLI. A changed artifact body is refused against the protected digest, an actual command exit 17 stays nonpassing, and duplicate file publication leaves the earlier bytes intact. The transport fixtures establish operation composition and preserve the explicitly unqualified live boundaries.
+
+## FOR-73 advisory trial
+
+For the bounded Forge trial, an operator uses authenticated Beam control to export the capture as its owning account on the project host and import the exact three fields as the collector account on the trusted host. Both roots must be private and outside proposed workspaces. The capture record never comes from the Buildkite artifact store. Upload only the receipt bytes through the project job. Record both VM identities and the exact project job before transferring the record.
+
+```sh
+forge-buildkite-capture-handoff export "$project_capture_root" "$project_job_id"
+forge-buildkite-capture-handoff import "$trusted_capture_root" "$project_job_id" \
+  "$protected_receipt_sha256" "$protected_runner_exit_code"
+```
+
+The import reserves the job directory exclusively and publishes its record by atomic rename. A duplicate or interrupted reservation requires operator reconciliation. The collector selects the current project attempt from the actual Buildkite build and matches the downloaded artifact to the independently imported digest.
+
+After confirming the import and current job, invoke `forge-buildkite-advisory-trial /protected/trial.json` on the trusted host from the approved Forge install. Compile the two trial entry points with the pinned Bun and both autoload options disabled. The trial file must be private and owned by the operator account. It contains:
+
+- `collection` with the protected collector inputs described above and the independently derived execution expectation.
+- Absolute paths `operatorRoot`, `policy`, `state`, and optional `reviewEvidence`. Use one owner-only operator root across the single trial and keep it outside the proposed workspace. It holds the exclusive attempt reservation.
+- `producerId` for the approved GitHub App's bot actor and a unique `runId`. GitHub's REST status readback identifies the actor. Ruleset-level App integration enforcement is a separate step.
+
+Supply the scoped `FORGE_BUILDKITE_READ_TOKEN` and `FORGE_GITHUB_TOKEN` to the trusted process only. The operator command fixes the repository to `outfitter-dev/forge`, publishes only to `forge/trial/for-73`, and derives the target build link from the protected collector input. It posts pending, collects the verified receipt, runs the existing gate on the admitted head and base, and confirms final status readback. Missing qualified receipt cannot produce a successful trial status. A pending result, failed readback, or ambiguous write requires operator reconciliation without a new publication attempt.
+
+This command handles one trial attempt. The actual project launcher, authenticated host-to-host custody, and supervised status identity still need live proof. Automatic review or hold refresh remains separate from this one-shot operator invocation.

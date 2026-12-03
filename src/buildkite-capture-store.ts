@@ -1,6 +1,13 @@
 /* oxlint-disable eslint/no-bitwise -- POSIX permissions and open flags */
 import { constants } from "node:fs";
-import { lstat, open, realpath } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  open,
+  realpath,
+  rename,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 import { buildkiteUuid } from "./buildkite-job.ts";
@@ -86,5 +93,45 @@ export const readBuildkiteProjectCapture = async (
     }
   } catch {
     return null;
+  }
+};
+
+/**
+ * Imports only an operator-authenticated record, outside any proposed checkout.
+ * Reserve the attempt before writing and expose the record only once complete.
+ * A failed reservation is never reused by this operation.
+ */
+export const importBuildkiteProjectCapture = async (
+  root: string,
+  jobId: string,
+  value: unknown
+): Promise<boolean> => {
+  if (!path.isAbsolute(root) || !buildkiteUuid(jobId)) {
+    return false;
+  }
+  const capture = parseCapture(value, jobId);
+  if (!capture) {
+    return false;
+  }
+  try {
+    const info = await lstat(root);
+    if (
+      !info.isDirectory() ||
+      info.uid !== process.getuid?.() ||
+      (info.mode & 0o077) !== 0
+    ) {
+      return false;
+    }
+    const directory = path.join(root, jobId);
+    await mkdir(directory, { mode: 0o700 });
+    const pending = path.join(directory, "capture.pending");
+    await writeFile(pending, `${JSON.stringify(capture)}\n`, {
+      flag: "wx",
+      mode: 0o600,
+    });
+    await rename(pending, path.join(directory, "capture.json"));
+    return true;
+  } catch {
+    return false;
   }
 };
