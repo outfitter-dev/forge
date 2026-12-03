@@ -16,6 +16,7 @@
     "format:check": "oxfmt --check .",
     "forge": "bun src/forge-cli.ts",
     "check:hook": "lefthook run pre-push --no-auto-install --force",
+    "qualify:climb": "bun qualification/climb-consumer.ts",
     "ropes:markdown": "rope check --strict",
     "ropes:markdown:report": "bun src/ropes-markdown-report.ts"
   },
