@@ -9,7 +9,10 @@ import {
   claimAndRecordReleaseAuthorization,
   ReleaseLedgerError,
 } from "./release-ledger-store.ts";
-import { signReleaseDigest } from "./release-signature.ts";
+import {
+  RELEASE_SIGNING_KEY_TYPE,
+  signReleaseDigest,
+} from "./release-signature.ts";
 
 export const RELEASE_START_SYNOPSIS =
   "forge release start <authorization.json> --state <directory> --signing-key <key.pem> --package-dir <directory> --ref <branch>";
@@ -64,7 +67,9 @@ const readInputs = async (
       await readFile(authorizationPath, "utf-8")
     );
     const key = createPrivateKey(await readFile(keyPath, "utf-8"));
-    return key.asymmetricKeyType === "ed25519" ? { authorization, key } : null;
+    return key.asymmetricKeyType === RELEASE_SIGNING_KEY_TYPE
+      ? { authorization, key }
+      : null;
   } catch {
     return null;
   }
@@ -114,7 +119,7 @@ export const runReleaseDispatch = async (
   );
   if (inputs === null) {
     return inputError(
-      "Unable to read the authorization or an Ed25519 signing key"
+      "Unable to read the authorization or an ML-DSA-65 signing key"
     );
   }
   let claim: AuthorizationClaimDecision;

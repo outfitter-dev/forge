@@ -10,7 +10,7 @@ import { evaluatePublishDispatch } from "./release-authorization.ts";
 import { verifyReleaseDigestSignature } from "./release-signature.ts";
 
 export const RELEASE_PUBLISH_CHECK_SYNOPSIS =
-  "forge release publish-check <authorization.json> --digest <sha256-…> --signature <ed25519-…> --public-key <key.pem> --tarball <file.tgz> --manifest <package.json> --source-sha <commit>";
+  "forge release publish-check <authorization.json> --digest <sha256-…> --signature <ml-dsa-65-…> --public-key <key.pem> --tarball <file.tgz> --manifest <package.json> --source-sha <commit>";
 
 interface PublishCheckInputError {
   diagnostic: string;

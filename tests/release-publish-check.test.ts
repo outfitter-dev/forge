@@ -42,8 +42,8 @@ const env = {
 };
 const now = () => new Date("2026-12-04T12:30:00.250Z");
 
-const keys = generateKeyPairSync("ed25519");
-const stranger = generateKeyPairSync("ed25519");
+const keys = generateKeyPairSync("ml-dsa-65");
+const stranger = generateKeyPairSync("ml-dsa-65");
 let dir = "";
 const file = (name: string) => path.join(dir, name);
 const args = (overrides: Record<string, string> = {}) => [
@@ -210,7 +210,7 @@ describe("forge release publish-check", () => {
     ).toMatchObject({ decision: "refuse", reasons: ["signature-invalid"] });
     expect(
       await runReleasePublishCheck(
-        args({ signature: "ed25519-AA==" }),
+        args({ signature: "ml-dsa-65-AA==" }),
         env,
         now
       )
