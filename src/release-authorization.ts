@@ -8,13 +8,34 @@ import type {
   ReleaseAuthorization,
 } from "./release-authorization-types.ts";
 import {
-  releaseAuthorizationDigest,
+  digestOf,
+  snapshot,
+  validAuthorization,
   validLedgerEntry,
   validObservation,
 } from "./release-authorization-validation.ts";
 import { wholeSecondUtc } from "./utc-instant.ts";
 
-const LEDGER_LIMIT = 10_000;
+/** A ledger past this size is refused; rotate spent entries into an archive before then. */
+export const RELEASE_LEDGER_LIMIT = 10_000;
+/** An authorization claimed now may not stay valid for more than a day. */
+export const MAX_AUTHORIZATION_LIFETIME_MS = 24 * 60 * 60 * 1000;
+
+const validLedger = (
+  value: unknown
+): value is ConsumedReleaseAuthorization[] => {
+  if (!Array.isArray(value) || value.length > RELEASE_LEDGER_LIMIT) {
+    return false;
+  }
+  const entries: unknown[] = value;
+  if (!entries.every(validLedgerEntry)) {
+    return false;
+  }
+  const digests = new Set(entries.map((entry) => entry.digest));
+  const ids = new Set(entries.map((entry) => entry.releaseId));
+  // Duplicates can only mean corruption or a lost compare-and-set race.
+  return digests.size === entries.length && ids.size === entries.length;
+};
 
 /**
  * Decide whether Forge may spend an authorization, given every authorization it
@@ -26,31 +47,41 @@ export const claimReleaseAuthorization = (
   consumed: readonly ConsumedReleaseAuthorization[],
   now: string
 ): AuthorizationClaimDecision => {
-  const digest = releaseAuthorizationDigest(authorization);
-  const nowMs = wholeSecondUtc(now);
-  if (digest === null || nowMs === null) {
-    return { decision: "refuse", digest, reason: "invalid-authorization" };
+  const copy = snapshot(authorization);
+  if (!validAuthorization(copy)) {
+    return {
+      decision: "refuse",
+      digest: null,
+      reason: "invalid-authorization",
+    };
   }
-  if (
-    !Array.isArray(consumed) ||
-    consumed.length > LEDGER_LIMIT ||
-    ![...consumed].every(validLedgerEntry)
-  ) {
+  const digest = digestOf(copy);
+  const nowMs = wholeSecondUtc(now);
+  if (nowMs === null) {
+    return { decision: "refuse", digest, reason: "invalid-clock" };
+  }
+  // A sparse array snapshots to explicit nulls, which fail entry validation.
+  const ledger = snapshot(consumed);
+  if (!validLedger(ledger)) {
     return { decision: "refuse", digest, reason: "invalid-ledger" };
   }
-  if (consumed.some((entry) => entry.digest === digest)) {
+  if (ledger.some((entry) => entry.digest === digest)) {
     return { decision: "refuse", digest, reason: "replayed" };
   }
-  if (consumed.some((entry) => entry.releaseId === authorization.releaseId)) {
+  if (ledger.some((entry) => entry.releaseId === copy.releaseId)) {
     return { decision: "refuse", digest, reason: "release-id-reused" };
   }
-  if (nowMs >= (wholeSecondUtc(authorization.expiresAt) ?? 0)) {
+  const expiresMs = wholeSecondUtc(copy.expiresAt) ?? 0;
+  if (nowMs >= expiresMs) {
     return { decision: "refuse", digest, reason: "expired" };
+  }
+  if (expiresMs - nowMs > MAX_AUTHORIZATION_LIFETIME_MS) {
+    return { decision: "refuse", digest, reason: "lifetime-too-long" };
   }
   return {
     decision: "claim",
     digest,
-    entry: { digest, releaseId: authorization.releaseId },
+    entry: { digest, releaseId: copy.releaseId },
   };
 };
 
@@ -62,35 +93,40 @@ export const evaluatePublishDispatch = (
   authorization: ReleaseAuthorization,
   observation: PublishDispatchObservation
 ): PublishDispatchDecision => {
-  const digest = releaseAuthorizationDigest(authorization);
-  if (digest === null) {
-    return { decision: "refuse", digest, reasons: ["invalid-authorization"] };
+  const expected = snapshot(authorization);
+  if (!validAuthorization(expected)) {
+    return {
+      decision: "refuse",
+      digest: null,
+      reasons: ["invalid-authorization"],
+    };
   }
-  if (!validObservation(observation)) {
+  const digest = digestOf(expected);
+  const seen = snapshot(observation);
+  if (!validObservation(seen)) {
     return { decision: "refuse", digest, reasons: ["invalid-observation"] };
   }
-  const { publisher } = authorization;
+  const { publisher } = expected;
   const reasons: PublishDispatchReason[] = [];
   const require = (ok: boolean, reason: PublishDispatchReason) => {
     if (!ok) {
       reasons.push(reason);
     }
   };
-  require(observation.digest === digest, "digest-mismatch");
-  require((wholeSecondUtc(observation.observedAt) ?? Infinity) <
-    (wholeSecondUtc(authorization.expiresAt) ?? 0), "expired");
-  require(observation.publisherRepository === publisher.repository &&
-    observation.workflowPath === publisher.workflowPath &&
-    observation.workflowSha === publisher.workflowSha &&
-    observation.environment === publisher.environment, "publisher-mismatch");
-  require(observation.triggeringActor ===
-    publisher.dispatcher, "dispatcher-mismatch");
-  require(observation.sourceSha === authorization.sourceSha, "source-mismatch");
-  require(observation.packageName === authorization.packageName &&
-    observation.version === authorization.version &&
-    observation.tag === authorization.tag, "package-mismatch");
-  require(observation.integrity ===
-    authorization.integrity, "integrity-mismatch");
+  require(seen.digest === digest, "digest-mismatch");
+  require((wholeSecondUtc(seen.observedAt) ?? Infinity) <
+    (wholeSecondUtc(expected.expiresAt) ?? 0), "expired");
+  require(seen.publisherRepository === publisher.repository &&
+    seen.workflowPath === publisher.workflowPath &&
+    seen.workflowSha === publisher.workflowSha &&
+    seen.environment === publisher.environment, "publisher-mismatch");
+  require(seen.triggeringActor === publisher.dispatcher, "dispatcher-mismatch");
+  require(seen.sourceRepository === expected.sourceRepository &&
+    seen.sourceSha === expected.sourceSha, "source-mismatch");
+  require(seen.packageName === expected.packageName &&
+    seen.version === expected.version &&
+    seen.tag === expected.tag, "package-mismatch");
+  require(seen.integrity === expected.integrity, "integrity-mismatch");
   return {
     decision: reasons.length === 0 ? "publish" : "refuse",
     digest,
@@ -105,12 +141,14 @@ export const evaluatePublishDispatch = (
  */
 export const authorizedPublication = (
   authorization: ReleaseAuthorization
-): NpmPublication | null =>
-  releaseAuthorizationDigest(authorization) === null
-    ? null
-    : {
-        integrity: authorization.integrity,
-        name: authorization.packageName,
-        tag: authorization.tag,
-        version: authorization.version,
-      };
+): NpmPublication | null => {
+  const copy = snapshot(authorization);
+  return validAuthorization(copy)
+    ? {
+        integrity: copy.integrity,
+        name: copy.packageName,
+        tag: copy.tag,
+        version: copy.version,
+      }
+    : null;
+};

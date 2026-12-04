@@ -13,16 +13,18 @@
 | `publisher.repository`, `workflowPath`, `workflowSha` | The GitHub workflow allowed to publish, pinned to an exact commit. |
 | `publisher.environment` | The environment the npm trusted publisher is bound to. |
 | `publisher.dispatcher` | The only GitHub login allowed to start the run, normally Forge's App bot. |
-| `packageName`, `version`, `tag` | What npm receives and which dist-tag moves. |
-| `integrity` | Canonical SHA-512 SRI of the tarball Forge already tested. |
+| `packageName`, `version`, `tag` | What npm receives and which dist-tag moves. Build metadata is refused because npm drops it, and a prerelease may not move `latest`. |
+| `integrity` | Canonical SHA-512 SRI of the tarball Forge already tested. The base64 must round-trip, as the registry observer requires. |
 | `expiresAt` | Whole-second UTC instant after which it is unusable. |
 
-`releaseAuthorizationDigest` returns the SHA-256 of the authorization with recursively sorted keys, or `null` if any field is malformed or unknown. The digest travels with the dispatch. Any change to any field produces a different digest.
+`releaseAuthorizationDigest` returns the SHA-256 of the authorization with recursively sorted keys, or `null` if any field is malformed or unknown. Every function first takes one JSON snapshot of its input and validates and uses only that copy, so a getter, proxy or non-enumerable property cannot show validation one value and the digest another. Any change to any field produces a different digest.
+
+Forge sends the digest to the publisher run as its own dispatch input, separate from the fields. The run cannot see Forge's ledger. The digest and the triggering actor are its only link to Forge's claim, so a run that recomputes the digest from the same fields it checks proves nothing.
 
 ## Three checks
 
-1. **Claim (Forge, before dispatch).** `claimReleaseAuthorization(authorization, consumed, now)` refuses an invalid authorization or ledger, a digest already spent (`replayed`), a new authorization for a spent `releaseId` (`release-id-reused`), and an expired one. On `claim` it returns the ledger entry. The caller must record that entry with a compare-and-set write before dispatching, so two racing claims cannot both win. The store is not part of this slice.
-2. **Publisher run (GitHub workflow, before `npm publish`).** `evaluatePublishDispatch(authorization, observation)` compares the authorization with what the run observed about itself: its recomputed digest, repository, workflow path and commit, environment, triggering actor, checked-out source, package identity, the SHA-512 of the tarball it is about to publish, and the time. Every mismatch is reported by reason. Only `publish` with no reasons allows the write.
+1. **Claim (Forge, before dispatch).** `claimReleaseAuthorization(authorization, consumed, now)` refuses an invalid authorization, clock or ledger, a digest already spent (`replayed`), a new authorization for a spent `releaseId` (`release-id-reused`), an expired one, and one that stays valid for more than a day (`lifetime-too-long`). A ledger with duplicate digests or release ids, or more than 10,000 entries, is refused as `invalid-ledger`; archive spent entries before the ledger reaches that size. On `claim` it returns the ledger entry. The caller must record that entry with a compare-and-set write before dispatching, so two racing claims cannot both win. The store is not part of this slice.
+2. **Publisher run (GitHub workflow, before `npm publish`).** `evaluatePublishDispatch(authorization, observation)` compares the authorization with what the run observed about itself: the digest Forge dispatched, its repository, workflow path and commit, environment, triggering actor, the repository and commit it checked out, package identity, the SHA-512 of the tarball it is about to publish, and the time. Every mismatch is reported by reason. Only `publish` with no reasons allows the write.
 3. **Readback (Forge, after the run).** `authorizedPublication(authorization)` gives the expected `NpmPublication` for the existing [registry observer](npm-evidence.md). A lost publish response, a duplicate callback or a rerun reconciles by reading the registry. Nothing in this flow publishes twice: Forge has already spent the authorization, and npm refuses to overwrite a published version.
 
 ## Limits

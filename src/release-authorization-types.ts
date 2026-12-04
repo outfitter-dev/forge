@@ -36,7 +36,9 @@ export interface ConsumedReleaseAuthorization {
 
 export type AuthorizationClaimReason =
   | "invalid-authorization"
+  | "invalid-clock"
   | "invalid-ledger"
+  | "lifetime-too-long"
   | "expired"
   | "replayed"
   | "release-id-reused";
@@ -51,13 +53,19 @@ export type AuthorizationClaimDecision =
 
 /** What a publisher run observed about itself and the tarball it is about to publish. */
 export interface PublishDispatchObservation {
-  /** Digest the dispatch carried, recomputed by the workflow from its inputs. */
+  /**
+   * The digest Forge put in the dispatch, as a separate input. The run cannot
+   * see Forge's ledger; this digest and the triggering actor are its only link
+   * to Forge's claim.
+   */
   digest: string;
   publisherRepository: string;
   workflowPath: string;
   workflowSha: string;
   environment: string;
   triggeringActor: string;
+  /** `owner/name` of the repository the run actually checked out. */
+  sourceRepository: string;
   sourceSha: string;
   packageName: string;
   version: string;

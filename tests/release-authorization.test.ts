@@ -50,6 +50,7 @@ const observation = (
   observedAt: "2026-12-04T12:10:00Z",
   packageName: "@example/canary",
   publisherRepository: "example/forge",
+  sourceRepository: "example/canary",
   sourceSha: "a".repeat(40),
   tag: "latest",
   triggeringActor: "example-forge[bot]",
@@ -73,6 +74,14 @@ describe("release authorization digest", () => {
       { integrity: `sha512-${Buffer.alloc(64, 8).toString("base64")}` },
       { expiresAt: "2026-12-04T13:00:01Z" },
       { releaseId: "canary-0.0.1-b" },
+      { sourceRepository: "example/fork" },
+      { packageName: "@example/other" },
+      {
+        publisher: { ...authorization().publisher, dispatcher: "someone" },
+      },
+      {
+        publisher: { ...authorization().publisher, environment: "npm" },
+      },
     ]) {
       expect(digest(authorization(change))).not.toBe(digest());
     }
@@ -84,6 +93,19 @@ describe("release authorization digest", () => {
     ["bad integrity", authorization({ integrity: "sha512-xyz" })],
     ["bad version", authorization({ version: "1.2" })],
     ["numeric tag", authorization({ tag: "1.x" })],
+    ["wildcard tag", authorization({ tag: "x" })],
+    [
+      "non-canonical integrity",
+      authorization({ integrity: `${integrity.slice(0, -4)}BB==` }),
+    ],
+    ["build metadata", authorization({ version: "0.0.1+build.1" })],
+    ["prerelease on latest", authorization({ version: "0.0.2-beta.1" })],
+    ["dot-dot repository", authorization({ sourceRepository: "owner/.." })],
+    ["leading-hyphen owner", authorization({ sourceRepository: "-o/x" })],
+    ["dot-dot release id", authorization({ releaseId: ".." })],
+    ["blocked package name", authorization({ packageName: "node_modules" })],
+    ["array", []],
+    ["null", null],
     [
       "fractional expiry",
       authorization({ expiresAt: "2026-12-04T13:00:00.5Z" }),
@@ -131,6 +153,33 @@ describe("claiming an authorization", () => {
     ).toMatchObject({ decision: "refuse", reason: "release-id-reused" });
   });
 
+  test("refuses an authorization valid for more than a day", () => {
+    expect(
+      claimReleaseAuthorization(
+        authorization({ expiresAt: "2026-12-05T12:00:01Z" }),
+        [],
+        NOW
+      )
+    ).toMatchObject({ decision: "refuse", reason: "lifetime-too-long" });
+    expect(
+      claimReleaseAuthorization(
+        authorization({ expiresAt: "2026-12-05T12:00:00Z" }),
+        [],
+        NOW
+      )
+    ).toMatchObject({ decision: "claim" });
+  });
+
+  test("allows a prerelease on its own channel", () => {
+    expect(
+      claimReleaseAuthorization(
+        authorization({ tag: "next", version: "0.0.2-beta.1" }),
+        [],
+        NOW
+      )
+    ).toMatchObject({ decision: "claim" });
+  });
+
   test("refuses an expired authorization, including at the exact instant", () => {
     expect(
       claimReleaseAuthorization(authorization(), [], "2026-12-04T13:00:00Z")
@@ -141,6 +190,29 @@ describe("claiming an authorization", () => {
     ["malformed entry", [{ digest: "nope", releaseId: "x" }]],
     ["extra field", [{ digest: digest(), extra: 1, releaseId: "x" }]],
     ["not an array", { length: 0 }],
+    [
+      "duplicate",
+      [
+        { digest: `sha256-${"1".repeat(64)}`, releaseId: "x" },
+        { digest: `sha256-${"1".repeat(64)}`, releaseId: "x" },
+      ],
+    ],
+    [
+      "repeated release id",
+      [
+        { digest: `sha256-${"1".repeat(64)}`, releaseId: "x" },
+        { digest: `sha256-${"2".repeat(64)}`, releaseId: "x" },
+      ],
+    ],
+    // oxlint-disable-next-line no-sparse-arrays
+    ["sparse", [, { digest: `sha256-${"1".repeat(64)}`, releaseId: "x" }]],
+    [
+      "over-limit",
+      Array.from({ length: 10_001 }, (_, index) => ({
+        digest: `sha256-${index.toString(16).padStart(64, "0")}`,
+        releaseId: `r${index}`,
+      })),
+    ],
   ])("fails closed on a %s ledger", (_name, ledger) => {
     expect(
       claimReleaseAuthorization(authorization(), ledger as never, NOW)
@@ -149,7 +221,7 @@ describe("claiming an authorization", () => {
 
   test("fails closed on an invalid clock or authorization", () => {
     expect(claimReleaseAuthorization(authorization(), [], "now")).toMatchObject(
-      { reason: "invalid-authorization" }
+      { reason: "invalid-clock" }
     );
     expect(
       claimReleaseAuthorization(authorization({ tag: "" }), [], NOW)
@@ -175,6 +247,7 @@ describe("publisher run check", () => {
     [{ publisherRepository: "example/fork" }, "publisher-mismatch"],
     [{ triggeringActor: "someone" }, "dispatcher-mismatch"],
     [{ sourceSha: "e".repeat(40) }, "source-mismatch"],
+    [{ sourceRepository: "example/fork" }, "source-mismatch"],
     [{ version: "0.0.2" }, "package-mismatch"],
     [{ tag: "next" }, "package-mismatch"],
     [{ packageName: "@example/other" }, "package-mismatch"],
@@ -197,6 +270,26 @@ describe("publisher run check", () => {
     ).toMatchObject({ decision: "refuse", reasons: ["digest-mismatch"] });
   });
 
+  test("reports every mismatch at once", () => {
+    expect(
+      evaluatePublishDispatch(
+        authorization(),
+        observation({ sourceSha: "e".repeat(40), triggeringActor: "someone" })
+      ).reasons
+    ).toEqual(["dispatcher-mismatch", "source-mismatch"]);
+  });
+
+  test.each([
+    ["digest", { digest: "sha256-short" }],
+    ["observed time", { observedAt: "today" }],
+    ["integrity", { integrity: "sha512-x" }],
+    ["source repository", { sourceRepository: "nope" }],
+  ])("fails closed on a malformed %s", (_name, change) => {
+    expect(
+      evaluatePublishDispatch(authorization(), observation(change))
+    ).toMatchObject({ decision: "refuse", reasons: ["invalid-observation"] });
+  });
+
   test("fails closed on malformed observations", () => {
     expect(
       evaluatePublishDispatch(authorization(), {
@@ -204,6 +297,50 @@ describe("publisher run check", () => {
         token: "secret",
       } as PublishDispatchObservation)
     ).toMatchObject({ decision: "refuse", reasons: ["invalid-observation"] });
+  });
+});
+
+describe("untrusted object shapes", () => {
+  test("a non-enumerable field cannot hide from the digest", () => {
+    const hidden = { ...authorization(), extra: true } as Record<
+      string,
+      unknown
+    >;
+    Object.defineProperty(hidden, "integrity", {
+      enumerable: false,
+      value: integrity,
+    });
+    expect(
+      releaseAuthorizationDigest(hidden as unknown as ReleaseAuthorization)
+    ).toBeNull();
+  });
+
+  test("a getter is read once, so the claim uses the value it validated", () => {
+    let reads = 0;
+    const shifting = { ...authorization() } as Record<string, unknown>;
+    Object.defineProperty(shifting, "releaseId", {
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return reads === 1 ? "canary-0.0.1" : "fresh-id";
+      },
+    });
+    const spent = {
+      digest: `sha256-${"1".repeat(64)}`,
+      releaseId: "canary-0.0.1",
+    };
+    expect(
+      claimReleaseAuthorization(
+        shifting as unknown as ReleaseAuthorization,
+        [spent],
+        NOW
+      )
+    ).toMatchObject({ decision: "refuse", reason: "release-id-reused" });
+  });
+
+  test("accepts a null-prototype authorization", () => {
+    const bare = Object.assign(Object.create(null), authorization());
+    expect(releaseAuthorizationDigest(bare)).toBe(digest());
   });
 });
 
