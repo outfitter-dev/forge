@@ -2,6 +2,7 @@ import type {
   AuthorizationClaimDecision,
   ReleaseAuthorization,
 } from "./release-authorization-types.ts";
+import { releaseSignaturePattern } from "./release-signature.ts";
 
 /**
  * Starts the publisher workflow for one claimed authorization. It makes exactly
@@ -87,7 +88,7 @@ export const releaseDispatchRequest = (
 ): { url: string; body: string } => {
   if (
     !dispatchTargetUsable(packageDirectory, ref) ||
-    !/^ed25519-[A-Za-z0-9+/]{86}==$/u.test(signature)
+    !releaseSignaturePattern.test(signature)
   ) {
     throw new ReleaseDispatchError(
       "signature, packageDirectory or ref is not usable"

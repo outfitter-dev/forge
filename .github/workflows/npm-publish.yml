@@ -11,7 +11,7 @@ on:
         description: Forge's sha256 digest of the authorization, sent separately.
         required: true
       signature:
-        description: Forge's Ed25519 signature over the digest.
+        description: Forge's ML-DSA-65 signature over the digest.
         required: true
       package_dir:
         description: Package directory inside the source repository.

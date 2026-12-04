@@ -26,7 +26,7 @@ const authorization: ReleaseAuthorization = {
   tag: "latest",
   version: "0.0.1",
 };
-const keys = generateKeyPairSync("ed25519");
+const keys = generateKeyPairSync("ml-dsa-65");
 const publicPem = keys.publicKey
   .export({ format: "pem", type: "spki" })
   .toString();
@@ -121,11 +121,11 @@ describe("forge release start", () => {
 
   test.each([
     ["an unusable package directory", args({ packageDir: "../x" }), "ghs_test"],
-    ["a key that is not Ed25519", args({ key: "" }), "ghs_test"],
+    ["a key that is not ML-DSA-65", args({ key: "" }), "ghs_test"],
     ["no token", args(), ""],
   ])("%s is unusable input and spends nothing", async (name, given, token) => {
     const withKey =
-      name === "a key that is not Ed25519"
+      name === "a key that is not ML-DSA-65"
         ? given.map((value) => (value === "" ? file("rsa.key") : value))
         : given;
     const { bodies, fetch } = recorder();

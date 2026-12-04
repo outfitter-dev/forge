@@ -38,7 +38,7 @@ if (decided.decision !== "claim") {
 const claim = decided;
 const signature = signReleaseDigest(
   claim.digest,
-  generateKeyPairSync("ed25519").privateKey
+  generateKeyPairSync("ml-dsa-65").privateKey
 );
 
 const respond = (status: number, body?: unknown) => {

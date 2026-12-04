@@ -4,7 +4,7 @@
 
 ## The flow
 
-1. Forge builds and tests the tarball, then issues a `ReleaseAuthorization`, claims it against its ledger, and signs its digest with Forge's Ed25519 release key.
+1. Forge builds and tests the tarball, then issues a `ReleaseAuthorization`, claims it against its ledger, and signs its digest with Forge's ML-DSA-65 release key.
 2. Forge dispatches [`.github/workflows/npm-publish.yml`](../.github/workflows/npm-publish.yml) with four inputs: the authorization as compact JSON, its digest, the signature, and the package directory inside the source repository.
 3. The run checks out Forge at its own workflow commit and the source repository at the authorized commit, which must be on that repository's default branch (GitHub also serves a fork's commits through its parent, so the checkout alone does not prove where a commit came from), then packs the package with lifecycle scripts disabled and extracts the `package.json` from the packed tarball.
 4. `forge release publish-check` compares the run with the authorization. Any mismatch fails the step and nothing is published.
@@ -18,7 +18,7 @@ FORGE_RELEASE_GITHUB_TOKEN=… forge release start <authorization.json> \
   --state <directory> --signing-key <key.pem> --package-dir <directory> --ref <branch>
 ```
 
-It checks the package directory and ref, reads the authorization and the Ed25519 private key, then claims the authorization against the ledger at `<state>/release-ledger.json` and records the claim under an exclusive lock (`release-ledger.lock`) in the same step. The state directory must be a real directory owned by the user running Forge that only that user can enter (mode `0700`); Forge creates it that way and refuses any other. Only a recorded claim is signed and dispatched, with one request and no retry. The request asks GitHub for the run's id and URL (`return_run_details`), which the output carries. The token must belong to the dispatcher the authorization names and have Actions write on the publisher repository.
+It checks the package directory and ref, reads the authorization and the ML-DSA-65 private key, then claims the authorization against the ledger at `<state>/release-ledger.json` and records the claim under an exclusive lock (`release-ledger.lock`) in the same step. The state directory must be a real directory owned by the user running Forge that only that user can enter (mode `0700`); Forge creates it that way and refuses any other. Only a recorded claim is signed and dispatched, with one request and no retry. The request asks GitHub for the run's id and URL (`return_run_details`), which the output carries. The token must belong to the dispatcher the authorization names and have Actions write on the publisher repository.
 
 It prints `{ claim, dispatch }` and exits 0 when GitHub accepted the dispatch, 1 when the claim or the dispatch was refused, nothing was sent (`not-sent`), or the outcome is unknown, and 2 for unusable input, including a ledger that is busy, unreadable or malformed. Nothing that exits 2 spends the authorization, and once a claim is recorded the command always prints the document rather than failing.
 
@@ -28,7 +28,7 @@ A recorded claim is spent whatever happens next. If the dispatch is refused or i
 
 ```sh
 forge release publish-check <authorization.json> --digest <sha256-…> \
-  --signature <ed25519-…> --public-key <key.pem> \
+  --signature <ml-dsa-65-…> --public-key <key.pem> \
   --tarball <file.tgz> --manifest <package.json> --source-sha <commit>
 ```
 
@@ -59,7 +59,26 @@ These steps change npm and GitHub settings. Each needs approval, and the npm ste
 1. **First publish (npm, by hand).** npm cannot attach a trusted publisher to a package that does not exist yet. From `canary/`, run `npm publish --access public` once while signed in to npm with publish rights on `@outfitter`.
 2. **Trusted publisher (npm).** On the package's settings page, add a GitHub Actions trusted publisher: organization `outfitter-dev`, repository `forge`, workflow `npm-publish.yml`, environment `npm-forge`. Then set publishing access to require two-factor authentication and disallow tokens, so only the trusted publisher can publish.
 3. **Environment (GitHub).** Create the `npm-forge` environment on `outfitter-dev/forge` with deployment branches limited to the default branch and administrator bypass turned off.
-4. **Release key (Forge).** Generate an Ed25519 key pair where Forge runs. Keep the private key only in Forge's secret store, and commit the public key as `release/forge-release-signing.pub` (SPKI PEM). Until that file exists, every publish check fails as unusable input. Rotating the key is the same commit with a new file.
+4. **Release key (Forge).** Generate an ML-DSA-65 key pair on the operator's Mac and keep the private key only in Google Secret Manager as `forge--release-signing-key`, read through fnox as `FORGE_RELEASE_SIGNING_KEY` (see Camp's `docs/secrets.md`). Commit the public key as `release/forge-release-signing.pub` (SPKI PEM). Until that file exists, every publish check fails as unusable input. Rotating the key is the same commit with a new file.
+
+   The key is generated in memory and piped straight into Secret Manager, so it never touches disk:
+
+   ```sh
+   bun -e 'const { generateKeyPairSync } = require("node:crypto"); process.stdout.write(generateKeyPairSync("ml-dsa-65").privateKey.export({ type: "pkcs8", format: "pem" }))' \
+     | gcloud secrets create forge--release-signing-key --project outfitter-secrets-prod \
+         --data-file=- --labels=owner=outfitter,app=forge,env=prod,source=generated
+   fnox get FORGE_RELEASE_SIGNING_KEY \
+     | bun -e 'const { createPublicKey } = require("node:crypto"); process.stdout.write(createPublicKey(await Bun.stdin.text()).export({ type: "spki", format: "pem" }))' \
+     > release/forge-release-signing.pub
+   ```
+
+   Start a release with `--signing-key <(fnox get FORGE_RELEASE_SIGNING_KEY)`.
+
+## Why ML-DSA-65
+
+The signature is post-quantum: ML-DSA-65 is the FIPS 204 lattice signature at NIST security category 3. Classical elliptic-curve and RSA keys are refused on both sides. A signature is 3309 bytes and is sent as `ml-dsa-65-<base64>`, 4412 characters with no padding. Signing and verifying need Bun, whose `node:crypto` supports ML-DSA; Node 22 does not, which is why both the start command and the publisher workflow run Forge under Bun.
+
+This covers only Forge's own link. npm's trusted-publisher exchange, GitHub's OIDC token and Sigstore provenance still use classical signatures that Forge does not control.
 
 Each later package from this repository needs its own first publish and step 2.
 
