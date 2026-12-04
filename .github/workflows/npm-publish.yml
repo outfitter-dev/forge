@@ -1,0 +1,138 @@
+# Publishes one Forge-authorized release to npm. Forge dispatches it; nothing else should.
+# The npm trusted publisher for each package names this file and the npm-forge environment.
+name: npm publish (Forge-authorized)
+on:
+  workflow_dispatch:
+    inputs:
+      authorization:
+        description: Forge release authorization, as compact JSON.
+        required: true
+      digest:
+        description: Forge's sha256 digest of the authorization, sent separately.
+        required: true
+      signature:
+        description: Forge's Ed25519 signature over the digest.
+        required: true
+      package_dir:
+        description: Package directory inside the source repository.
+        required: true
+permissions:
+  contents: read
+defaults:
+  run:
+    # `shell: bash` adds pipefail, so a refused publish check fails its step even through `tee`.
+    shell: bash
+concurrency:
+  # Runs for one authorization never overlap. A repeat that does run passes the check
+  # (it keeps no ledger) and then fails at npm, which refuses to republish a version.
+  group: npm-publish-${{ inputs.digest }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm-forge
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      FORGE_PUBLISH_ENVIRONMENT: npm-forge
+      AUTHORIZATION: ${{ inputs.authorization }}
+      DIGEST: ${{ inputs.digest }}
+      SIGNATURE: ${{ inputs.signature }}
+      PACKAGE_DIR: ${{ inputs.package_dir }}
+    steps:
+      - name: Check out Forge at the workflow commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: forge
+          persist-credentials: false
+      - name: Read the authorized source
+        id: source
+        run: |
+          printf '%s' "$AUTHORIZATION" > "$RUNNER_TEMP/authorization.json"
+          jq -e 'type == "object"' "$RUNNER_TEMP/authorization.json" > /dev/null
+          repository=$(jq -er '.sourceRepository' "$RUNNER_TEMP/authorization.json")
+          sha=$(jq -er '.sourceSha' "$RUNNER_TEMP/authorization.json")
+          tag=$(jq -er '.tag' "$RUNNER_TEMP/authorization.json")
+          [[ "$repository" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$tag" =~ ^[a-z]+(-[a-z]+)*$ ]]
+          [[ "$PACKAGE_DIR" =~ ^[A-Za-z0-9._/-]+$ && "$PACKAGE_DIR" != *..* ]]
+          {
+            echo "repository=$repository"
+            echo "sha=$sha"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+      - name: Check out the authorized source commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: ${{ steps.source.outputs.repository }}
+          ref: ${{ steps.source.outputs.sha }}
+          path: source
+          # Full history, so the run can check the commit is on the default branch.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: forge/.bun-version
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # npm 11.5.1 or later is required for trusted publishing.
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Require npm 11.5.1 or later for trusted publishing
+        run: |
+          npm --version
+          node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$(npm --version)"
+      - name: Install Forge without lifecycle scripts
+        run: bun install --frozen-lockfile --ignore-scripts
+        working-directory: forge
+      - name: Pack the authorized source
+        id: pack
+        working-directory: source/${{ env.PACKAGE_DIR }}
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          file=$(npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP" --json | jq -er '.[0].filename')
+          # Check the manifest npm will publish, not the one in the working tree.
+          tar -xzOf "$RUNNER_TEMP/$file" package/package.json > "$RUNNER_TEMP/packed-package.json"
+          # GitHub serves a fork's commits through its parent repository, so require the
+          # authorized commit to be on the source repository's own default branch.
+          git fetch --quiet origin HEAD
+          git merge-base --is-ancestor "$SOURCE_SHA" FETCH_HEAD
+          # The repository git fetched from, reported back to the check.
+          origin=$(git remote get-url origin)
+          origin=${origin%.git}
+          origin=${origin#https://github.com/}
+          [[ "$origin" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]
+          {
+            echo "tarball=$RUNNER_TEMP/$file"
+            echo "repository=$origin"
+          } >> "$GITHUB_OUTPUT"
+      - name: Check the run against Forge's authorization
+        env:
+          FORGE_SOURCE_REPOSITORY: ${{ steps.pack.outputs.repository }}
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+        run: |
+          bun forge/src/forge-cli.ts release publish-check "$RUNNER_TEMP/authorization.json" \
+            --digest "$DIGEST" \
+            --signature "$SIGNATURE" \
+            --public-key forge/release/forge-release-signing.pub \
+            --tarball "$TARBALL" \
+            --manifest "$RUNNER_TEMP/packed-package.json" \
+            --source-sha "$(git -C source rev-parse HEAD)" | tee "$RUNNER_TEMP/publish-check.json"
+      - name: Publish the exact tarball
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+          TAG: ${{ steps.source.outputs.tag }}
+        run: npm publish "$TARBALL" --tag "$TAG" --provenance --access public --ignore-scripts
+      - name: Keep the publish check
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: publish-check
+          path: ${{ runner.temp }}/publish-check.json
+          if-no-files-found: ignore

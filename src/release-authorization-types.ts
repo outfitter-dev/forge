@@ -91,7 +91,9 @@ export type PublishDispatchReason =
   | "dispatcher-mismatch"
   | "source-mismatch"
   | "package-mismatch"
-  | "integrity-mismatch";
+  | "integrity-mismatch"
+  /** Only `forge release publish-check` reports this: the digest's signature is not Forge's. */
+  | "signature-invalid";
 
 export interface PublishDispatchDecision {
   decision: "publish" | "refuse";

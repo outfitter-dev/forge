@@ -10,6 +10,7 @@ import path from "node:path";
 
 import { GATE_NAMES, VERIFICATION_GATES } from "../src/index.ts";
 import type { GateName } from "../src/index.ts";
+import { RELEASE_PUBLISH_CHECK_SYNOPSIS } from "../src/run-release-publish-check.ts";
 import {
   finding,
   HOSTED,
@@ -1001,7 +1002,7 @@ test.each<[string, Inputs, string]>([
   }
 );
 
-test("an unknown subcommand prints usage for check, gate and release version", () => {
+test("an unknown subcommand prints usage for check, gate and release", () => {
   for (const args of [[], ["wrong"], ["gates"]]) {
     const child = Bun.spawnSync(
       [process.execPath, "--preload", preload, cli, ...args],
@@ -1009,7 +1010,7 @@ test("an unknown subcommand prints usage for check, gate and release version", (
     );
     expect(child.exitCode).toBe(2);
     expect(JSON.parse(child.stdout.toString())).toStrictEqual({
-      diagnostic: `Usage: forge check [--config <file>] [--base <commit-oid>] | ${USAGE.slice("Usage: ".length)} | forge release version <versions.json> --policy <policy.json>`,
+      diagnostic: `Usage: forge check [--config <file>] [--base <commit-oid>] | ${USAGE.slice("Usage: ".length)} | forge release version <versions.json> --policy <policy.json> | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`,
       kind: "forge-check-input-error",
       schemaVersion: 1,
     });
