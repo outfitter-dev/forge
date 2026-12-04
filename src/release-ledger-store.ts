@@ -1,0 +1,217 @@
+import { constants } from "node:fs";
+import { lstat, mkdir, open, rm, writeFile } from "node:fs/promises";
+import path from "node:path";
+
+import type {
+  AuthorizationClaimDecision,
+  ConsumedReleaseAuthorization,
+  ReleaseAuthorization,
+} from "./release-authorization-types.ts";
+import { validLedgerEntry } from "./release-authorization-validation.ts";
+import { claimReleaseAuthorization } from "./release-authorization.ts";
+import { writePrivateFile } from "./write-private-file.ts";
+
+/**
+ * Forge's record of every release authorization it has spent, kept in one file
+ * so a claim and its record happen under one lock. The file is the complete
+ * history: nothing is ever removed from it. See `docs/release-publisher.md`.
+ */
+
+const LEDGER = "release-ledger.json";
+const LOCK = "release-ledger.lock";
+
+export class ReleaseLedgerError extends Error {
+  readonly code:
+    | "request-invalid"
+    | "ledger-invalid"
+    | "ledger-unavailable"
+    | "ledger-busy";
+
+  constructor(code: ReleaseLedgerError["code"], message: string) {
+    super(message);
+    this.name = "ReleaseLedgerError";
+    this.code = code;
+  }
+}
+
+const refuse = (code: ReleaseLedgerError["code"], message: string): never => {
+  throw new ReleaseLedgerError(code, message);
+};
+
+const errno = (error: unknown): string | null =>
+  error instanceof Error && "code" in error && typeof error.code === "string"
+    ? error.code
+    : null;
+
+const unavailable = (action: string, error: unknown): never =>
+  refuse(
+    "ledger-unavailable",
+    `could not ${action}: ${errno(error) ?? "unknown failure"}`
+  );
+
+const files = (directory: string) => {
+  if (!path.isAbsolute(directory)) {
+    refuse("request-invalid", "directory: expected an absolute path");
+  }
+  const root = path.resolve(directory);
+  return { ledger: path.join(root, LEDGER), lock: path.join(root, LOCK), root };
+};
+
+/** Whether the directory exists; a symlink or a non-directory is refused. */
+const directoryExists = async (directory: string): Promise<boolean> => {
+  try {
+    const info = await lstat(directory);
+    if (!info.isDirectory()) {
+      refuse(
+        "ledger-unavailable",
+        "the state directory is a symlink or not a directory"
+      );
+    }
+    return true;
+  } catch (error) {
+    if (error instanceof ReleaseLedgerError) {
+      throw error;
+    }
+    return errno(error) === "ENOENT"
+      ? false
+      : unavailable("inspect the state directory", error);
+  }
+};
+
+const storedText = async (file: string): Promise<string | null> => {
+  const { O_NOFOLLOW, O_NONBLOCK, O_RDONLY } = constants;
+  let handle;
+  try {
+    // Without following a symlink, and without blocking on a named pipe.
+    // oxlint-disable-next-line no-bitwise -- open flags are a bit set
+    const flags = O_RDONLY | O_NOFOLLOW | O_NONBLOCK;
+    handle = await open(file, flags);
+  } catch (error) {
+    return errno(error) === "ENOENT"
+      ? null
+      : unavailable("read the ledger", error);
+  }
+  try {
+    const info = await handle.stat();
+    if (!info.isFile()) {
+      return refuse("ledger-unavailable", "the ledger is not a regular file");
+    }
+    return new TextDecoder("utf-8", { fatal: true }).decode(
+      await handle.readFile()
+    );
+  } catch (error) {
+    if (error instanceof ReleaseLedgerError) {
+      throw error;
+    }
+    return refuse("ledger-invalid", "the ledger is not UTF-8");
+  } finally {
+    await handle.close();
+  }
+};
+
+const parseLedger = (text: string): ConsumedReleaseAuthorization[] => {
+  let value: unknown = null;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    refuse("ledger-invalid", "the ledger is not JSON");
+  }
+  if (
+    value === null ||
+    typeof value !== "object" ||
+    Array.isArray(value) ||
+    Object.keys(value).toSorted().join(",") !== "entries,schemaVersion" ||
+    Reflect.get(value, "schemaVersion") !== 1
+  ) {
+    return refuse("ledger-invalid", "expected { schemaVersion: 1, entries }");
+  }
+  const entries: unknown = Reflect.get(value, "entries");
+  if (!Array.isArray(entries)) {
+    return refuse("ledger-invalid", "entries: expected an array");
+  }
+  const parsed: ConsumedReleaseAuthorization[] = [];
+  for (const [index, entry] of entries.entries()) {
+    if (!validLedgerEntry(entry)) {
+      refuse(
+        "ledger-invalid",
+        `entries[${index}]: expected { releaseId, digest }`
+      );
+    }
+    parsed.push({ digest: entry.digest, releaseId: entry.releaseId });
+  }
+  return parsed;
+};
+
+const current = async (
+  ledger: string
+): Promise<ConsumedReleaseAuthorization[]> => {
+  const text = await storedText(ledger);
+  return text === null ? [] : parseLedger(text);
+};
+
+/** Every authorization Forge has spent, oldest first. A missing ledger is empty. */
+export const readReleaseLedger = async (
+  directory: string
+): Promise<ConsumedReleaseAuthorization[]> => {
+  const located = files(directory);
+  return (await directoryExists(located.root)) ? current(located.ledger) : [];
+};
+
+/**
+ * Claims `authorization` against the stored ledger and, on `claim`, records it
+ * before returning. The lock is a file created exclusively and held only for
+ * the read, the pure claim and the write. A second claim of the same
+ * authorization, racing or later, is refused as `replayed`.
+ *
+ * A `claim` returned here is the only permission to dispatch. If the process
+ * stops after recording and before dispatching, the authorization is spent
+ * and unused: issue a new one with a new release id rather than editing the
+ * ledger.
+ *
+ * @throws {ReleaseLedgerError} With `ledger-busy` when the lock file exists.
+ */
+export const claimAndRecordReleaseAuthorization = async (
+  directory: string,
+  authorization: ReleaseAuthorization,
+  now: string
+): Promise<AuthorizationClaimDecision> => {
+  const located = files(directory);
+  try {
+    await mkdir(located.root, { mode: 0o700, recursive: true });
+  } catch (error) {
+    unavailable("create the state directory", error);
+  }
+  await directoryExists(located.root);
+  try {
+    await writeFile(located.lock, "", { flag: "wx", mode: 0o600 });
+  } catch (error) {
+    return errno(error) === "EEXIST"
+      ? refuse(
+          "ledger-busy",
+          `${LOCK} exists: another claim holds it, or one that stopped left it behind`
+        )
+      : unavailable("take the lock", error);
+  }
+  try {
+    const entries = await current(located.ledger);
+    const decision = claimReleaseAuthorization(authorization, entries, now);
+    if (decision.decision === "claim") {
+      try {
+        await writePrivateFile(
+          located.ledger,
+          `${JSON.stringify({ entries: [...entries, decision.entry], schemaVersion: 1 })}\n`,
+          "remove-temporary"
+        );
+      } catch (error) {
+        unavailable("write the ledger", error);
+      }
+    }
+    return decision;
+  } finally {
+    try {
+      await rm(located.lock, { force: true });
+    } catch (error) {
+      unavailable("release the lock", error);
+    }
+  }
+};

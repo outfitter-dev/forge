@@ -10,6 +10,7 @@ import path from "node:path";
 
 import { GATE_NAMES, VERIFICATION_GATES } from "../src/index.ts";
 import type { GateName } from "../src/index.ts";
+import { RELEASE_DISPATCH_SYNOPSIS } from "../src/run-release-dispatch.ts";
 import { RELEASE_PUBLISH_CHECK_SYNOPSIS } from "../src/run-release-publish-check.ts";
 import {
   finding,
@@ -1010,7 +1011,7 @@ test("an unknown subcommand prints usage for check, gate and release", () => {
     );
     expect(child.exitCode).toBe(2);
     expect(JSON.parse(child.stdout.toString())).toStrictEqual({
-      diagnostic: `Usage: forge check [--config <file>] [--base <commit-oid>] | ${USAGE.slice("Usage: ".length)} | forge release version <versions.json> --policy <policy.json> | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`,
+      diagnostic: `Usage: forge check [--config <file>] [--base <commit-oid>] | ${USAGE.slice("Usage: ".length)} | forge release version <versions.json> --policy <policy.json> | ${RELEASE_DISPATCH_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`,
       kind: "forge-check-input-error",
       schemaVersion: 1,
     });

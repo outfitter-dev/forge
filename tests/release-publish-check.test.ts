@@ -217,6 +217,19 @@ describe("forge release publish-check", () => {
     ).toMatchObject({ decision: "refuse", reasons: ["signature-invalid"] });
   });
 
+  test("keeps the evaluator's reasons and adds a bad signature to them", async () => {
+    expect(
+      await runReleasePublishCheck(
+        args({ signature: signReleaseDigest(digest, stranger.privateKey) }),
+        env,
+        () => new Date("2026-12-04T13:00:00Z")
+      )
+    ).toMatchObject({
+      decision: "refuse",
+      reasons: ["expired", "signature-invalid"],
+    });
+  });
+
   test("refuses a source repository other than the publisher's own", async () => {
     const other = { ...authorization, sourceRepository: "example/parks" };
     await writeFile(file("other-source.json"), JSON.stringify(other));
