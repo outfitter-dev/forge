@@ -78,6 +78,7 @@ describe("release dispatch", () => {
         signature,
       },
       ref: "main",
+      return_run_details: true,
     });
   });
 
@@ -85,12 +86,30 @@ describe("release dispatch", () => {
     ["../other", "main"],
     ["canary/../..", "main"],
     ["/abs", "main"],
+    ["canary..v2", "main"],
+    ["...", "main"],
     ["canary", "main..x"],
     ["canary", "main branch"],
   ])("refuses package directory %s with ref %s", (directory, ref) => {
     expect(() =>
       releaseDispatchRequest(claim, signature, directory, ref)
     ).toThrow(ReleaseDispatchError);
+  });
+
+  test("reports a request it could not build as not sent, without fetching", async () => {
+    const { calls, fetch } = respond(200, {});
+    expect(
+      await dispatchRelease({
+        claim,
+        fetch,
+        packageDirectory: "../other",
+        ref: "main",
+        signature,
+        timeoutMs: 1000,
+        token: "t",
+      })
+    ).toMatchObject({ status: "not-sent" });
+    expect(calls).toHaveLength(0);
   });
 
   test("reports the run GitHub started, with one request", async () => {

@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import type {
@@ -75,6 +76,34 @@ const directoryExists = async (directory: string): Promise<boolean> => {
     return errno(error) === "ENOENT"
       ? false
       : unavailable("inspect the state directory", error);
+  }
+};
+
+/** The state directory must be a real directory that only its owner can enter. */
+const privateDirectory = async (directory: string): Promise<void> => {
+  await directoryExists(directory);
+  let mode = 0;
+  try {
+    ({ mode } = await lstat(directory));
+  } catch (error) {
+    unavailable("inspect the state directory", error);
+  }
+  if (mode % 0o100 !== 0) {
+    refuse(
+      "ledger-unavailable",
+      "the state directory is open to other users; make it 0700"
+    );
+  }
+};
+
+/** Removes the lock only while it still names this holder. Never throws. */
+const releaseLock = async (lock: string, holder: string): Promise<void> => {
+  try {
+    if ((await readFile(lock, "utf-8")) === holder) {
+      await rm(lock, { force: true });
+    }
+  } catch {
+    // A lock left behind fails later claims closed with `ledger-busy`.
   }
 };
 
@@ -160,8 +189,11 @@ export const readReleaseLedger = async (
 /**
  * Claims `authorization` against the stored ledger and, on `claim`, records it
  * before returning. The lock is a file created exclusively and held only for
- * the read, the pure claim and the write. A second claim of the same
- * authorization, racing or later, is refused as `replayed`.
+ * the read, the pure claim and the write. A later claim of the same
+ * authorization is refused as `replayed`; one racing for the lock fails with
+ * `ledger-busy`. The lock names its holder and is removed only while it still
+ * does. If it cannot be removed, the decision is still returned and the lock
+ * stays behind, so later claims fail closed with `ledger-busy`.
  *
  * A `claim` returned here is the only permission to dispatch. If the process
  * stops after recording and before dispatching, the authorization is spent
@@ -181,9 +213,10 @@ export const claimAndRecordReleaseAuthorization = async (
   } catch (error) {
     unavailable("create the state directory", error);
   }
-  await directoryExists(located.root);
+  await privateDirectory(located.root);
+  const holder = `${process.pid} ${randomUUID()}\n`;
   try {
-    await writeFile(located.lock, "", { flag: "wx", mode: 0o600 });
+    await writeFile(located.lock, holder, { flag: "wx", mode: 0o600 });
   } catch (error) {
     return errno(error) === "EEXIST"
       ? refuse(
@@ -208,10 +241,6 @@ export const claimAndRecordReleaseAuthorization = async (
     }
     return decision;
   } finally {
-    try {
-      await rm(located.lock, { force: true });
-    } catch (error) {
-      unavailable("release the lock", error);
-    }
+    await releaseLock(located.lock, holder);
   }
 };

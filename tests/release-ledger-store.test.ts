@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -102,10 +110,29 @@ describe("release ledger store", () => {
     expect(claims).toHaveLength(1);
     for (const result of results) {
       if (result.status === "rejected") {
-        expect(result.reason).toBeInstanceOf(ReleaseLedgerError);
+        expect(result.reason).toMatchObject({ code: "ledger-busy" });
       }
     }
     expect(await readReleaseLedger(directory)).toHaveLength(1);
+  });
+
+  test("writes the ledger owner-only and removes its own lock", async () => {
+    await claimAndRecordReleaseAuthorization(directory, authorization, now);
+    const { mode } = await stat(path.join(directory, "release-ledger.json"));
+    expect(mode % 0o1000).toBe(0o600);
+    expect(
+      await code(readFile(path.join(directory, "release-ledger.lock")))
+    ).toBe("other");
+  });
+
+  test("refuses a state directory other users can enter", async () => {
+    await mkdir(directory, { mode: 0o755 });
+    expect(
+      await code(
+        claimAndRecordReleaseAuthorization(directory, authorization, now)
+      )
+    ).toBe("ledger-unavailable");
+    expect(await readReleaseLedger(directory)).toEqual([]);
   });
 
   test("a held lock refuses as busy and leaves the ledger alone", async () => {
@@ -121,6 +148,9 @@ describe("release ledger store", () => {
       )
     ).toBe("ledger-busy");
     expect(await readReleaseLedger(directory)).toHaveLength(1);
+    expect(
+      await readFile(path.join(directory, "release-ledger.lock"), "utf-8")
+    ).toBe("");
   });
 
   test.each([

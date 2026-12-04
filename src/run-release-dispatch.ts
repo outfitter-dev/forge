@@ -141,12 +141,22 @@ export const runReleaseDispatch = async (
   if (claim.decision !== "claim") {
     return { ...base, dispatch: null };
   }
+  // The claim is recorded: from here every outcome is reported, never thrown.
+  let signature: string;
+  try {
+    signature = signReleaseDigest(claim.digest, inputs.key);
+  } catch {
+    return {
+      ...base,
+      dispatch: { message: "could not sign the digest", status: "not-sent" },
+    };
+  }
   const dispatch = await dispatchRelease({
     claim,
     fetch: runtime.fetch,
     packageDirectory: flags.get("--package-dir") ?? "",
     ref: flags.get("--ref") ?? "",
-    signature: signReleaseDigest(claim.digest, inputs.key),
+    signature,
     timeoutMs: 30_000,
     token,
   });

@@ -38,7 +38,9 @@ export type ReleaseDispatchOutcome =
   /** GitHub answered and refused. No run was started. */
   | { status: "refused"; httpStatus: number }
   /** No answer: a run may or may not have started. Reconcile; do not dispatch again. */
-  | { status: "unknown" };
+  | { status: "unknown" }
+  /** Forge failed before sending anything. No run was started; the claim is spent. */
+  | { status: "not-sent"; message: string };
 
 export class ReleaseDispatchError extends Error {
   constructor(message: string) {
@@ -53,7 +55,8 @@ export const dispatchTargetUsable = (
   ref: string
 ): boolean =>
   PACKAGE_DIRECTORY.test(packageDirectory) &&
-  !packageDirectory.split("/").includes("..") &&
+  // The workflow refuses any `..`, so Forge does too: a value it would refuse must not spend a claim.
+  !packageDirectory.includes("..") &&
   REF.test(ref) &&
   !ref.includes("..");
 
@@ -87,6 +90,8 @@ export const releaseDispatchRequest = (
         signature,
       },
       ref,
+      // Without it GitHub answers 204 and no run id.
+      return_run_details: true,
     }),
     url: `${ORIGIN}/repos/${authorization.publisher.repository}/actions/workflows/${workflowFile(authorization)}/dispatches`,
   };
@@ -125,12 +130,21 @@ const runDetails = async (
 export const dispatchRelease = async (
   options: ReleaseDispatchOptions
 ): Promise<ReleaseDispatchOutcome> => {
-  const { body, url } = releaseDispatchRequest(
-    options.claim,
-    options.signature,
-    options.packageDirectory,
-    options.ref
-  );
+  let request: { url: string; body: string };
+  try {
+    request = releaseDispatchRequest(
+      options.claim,
+      options.signature,
+      options.packageDirectory,
+      options.ref
+    );
+  } catch (error) {
+    return {
+      message: error instanceof Error ? error.message : "request not built",
+      status: "not-sent",
+    };
+  }
+  const { body, url } = request;
   let response: Response;
   try {
     response = await options.fetch(url, {
