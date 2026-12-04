@@ -106,6 +106,7 @@ describe("release dispatch", () => {
     ["canary", "main."],
     ["canary", "-main"],
     ["canary", "main branch"],
+    ["canary", "HEAD"],
   ])("refuses package directory %s with ref %s", (directory, ref) => {
     expect(() =>
       releaseDispatchRequest(claim, signature, directory, ref)

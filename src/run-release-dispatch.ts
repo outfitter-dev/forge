@@ -17,7 +17,7 @@ export const RELEASE_START_SYNOPSIS =
 const FLAGS = ["--state", "--signing-key", "--package-dir", "--ref"];
 
 export interface ReleaseDispatchDocument {
-  kind: "forge-release-dispatch";
+  kind: "forge-release-start";
   schemaVersion: 1;
   claim: AuthorizationClaimDecision;
   /** `null` when the claim was refused and nothing was dispatched. */
@@ -26,13 +26,13 @@ export interface ReleaseDispatchDocument {
 
 interface ReleaseDispatchInputError {
   diagnostic: string;
-  kind: "forge-release-dispatch-input-error";
+  kind: "forge-release-start-input-error";
   schemaVersion: 1;
 }
 
 const inputError = (diagnostic: string): ReleaseDispatchInputError => ({
   diagnostic,
-  kind: "forge-release-dispatch-input-error",
+  kind: "forge-release-start-input-error",
   schemaVersion: 1,
 });
 
@@ -135,7 +135,7 @@ export const runReleaseDispatch = async (
   }
   const base = {
     claim,
-    kind: "forge-release-dispatch" as const,
+    kind: "forge-release-start" as const,
     schemaVersion: 1 as const,
   };
   if (claim.decision !== "claim") {

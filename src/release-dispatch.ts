@@ -19,6 +19,7 @@ const REF = /^[A-Za-z0-9._/-]+$/u;
 /** Git's branch name rules (`git check-ref-format --branch`) for the characters REF allows. */
 const branchNameUsable = (ref: string): boolean =>
   REF.test(ref) &&
+  ref !== "HEAD" &&
   !ref.includes("..") &&
   !ref.includes("//") &&
   !ref.startsWith("/") &&

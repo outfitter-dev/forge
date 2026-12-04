@@ -95,7 +95,7 @@ describe("forge release start", () => {
     expect(document).toMatchObject({
       claim: { decision: "claim" },
       dispatch: { runId: 9, status: "dispatched" },
-      kind: "forge-release-dispatch",
+      kind: "forge-release-start",
     });
     expect(bodies).toHaveLength(1);
     const { inputs } = bodies[0] as { inputs: Record<string, string> };
@@ -131,7 +131,7 @@ describe("forge release start", () => {
     const { bodies, fetch } = recorder();
     expect(
       await runReleaseDispatch(withKey, runtime(fetch, token))
-    ).toMatchObject({ kind: "forge-release-dispatch-input-error" });
+    ).toMatchObject({ kind: "forge-release-start-input-error" });
     expect(bodies).toHaveLength(0);
     expect(await readReleaseLedger(file("state"))).toEqual([]);
   });
@@ -141,7 +141,7 @@ describe("forge release start", () => {
     await chmod(file("state"), 0o755);
     const { bodies, fetch } = recorder();
     expect(await runReleaseDispatch(args(), runtime(fetch))).toMatchObject({
-      kind: "forge-release-dispatch-input-error",
+      kind: "forge-release-start-input-error",
     });
     expect(bodies).toHaveLength(0);
   });

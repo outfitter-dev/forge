@@ -104,7 +104,7 @@ if (command === "buildkite") {
     now: () => new Date(),
   });
   console.log(JSON.stringify(document));
-  if (document.kind === "forge-release-dispatch") {
+  if (document.kind === "forge-release-start") {
     process.exitCode = document.dispatch?.status === "dispatched" ? 0 : 1;
   } else {
     process.exitCode = 2;

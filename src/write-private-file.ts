@@ -16,6 +16,24 @@ import path from "node:path";
  * temporary file then. The two callers differ: `forge check` leaves it beside
  * the receipt, and the review ledger removes it.
  */
+/**
+ * After the rename the new file is the record and cannot be taken back, so a
+ * failed directory sync is not reported as a failed write: the content was
+ * already synced, and only the rename's durability across a crash is at risk.
+ */
+const syncDirectory = async (directoryPath: string): Promise<void> => {
+  try {
+    const directory = await open(directoryPath, "r");
+    try {
+      await directory.sync();
+    } finally {
+      await directory.close();
+    }
+  } catch {
+    // Deliberately ignored; see above.
+  }
+};
+
 export const writePrivateFile = async (
   file: string,
   text: string,
@@ -34,14 +52,6 @@ export const writePrivateFile = async (
       await handle.close();
     }
     await rename(temporary, file);
-    if (durable) {
-      const directory = await open(path.dirname(file), "r");
-      try {
-        await directory.sync();
-      } finally {
-        await directory.close();
-      }
-    }
   } catch (error) {
     if (onFailure === "remove-temporary") {
       try {
@@ -51,5 +61,8 @@ export const writePrivateFile = async (
       }
     }
     throw error;
+  }
+  if (durable) {
+    await syncDirectory(path.dirname(file));
   }
 };
