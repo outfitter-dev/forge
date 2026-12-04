@@ -69,6 +69,24 @@ beforeAll(async () => {
     JSON.stringify({ name: "@example/canary", version: "0.0.2" })
   );
   await writeFile(file("other.tgz"), Buffer.from("different bytes"));
+  await Promise.all(
+    (
+      [
+        ["config-tag.json", { tag: "next" }],
+        ["config-registry.json", { registry: "https://example.test/" }],
+        ["config-access.json", { access: "public" }],
+      ] as const
+    ).map(([name, publishConfig]) =>
+      writeFile(
+        file(name),
+        JSON.stringify({
+          name: "@example/canary",
+          publishConfig,
+          version: "0.0.1",
+        })
+      )
+    )
+  );
 });
 afterAll(() => {
   dir = "";
@@ -119,6 +137,53 @@ describe("forge release publish-check", () => {
     }
   );
 
+  test("refuses a tag other than the authorized one", async () => {
+    await writeFile(
+      file("next.json"),
+      JSON.stringify({ ...authorization, tag: "next" })
+    );
+    expect(
+      await runReleasePublishCheck(
+        args({ authorization: file("next.json") }),
+        env,
+        now
+      )
+    ).toMatchObject({ decision: "refuse", reasons: ["digest-mismatch"] });
+  });
+
+  test.each(["config-tag.json", "config-registry.json"])(
+    "refuses a manifest whose publishConfig moves the target (%s)",
+    async (name) => {
+      expect(
+        await runReleasePublishCheck(args({ manifest: file(name) }), env, now)
+      ).toMatchObject({ kind: "forge-release-publish-check-input-error" });
+    }
+  );
+
+  test("allows other publishConfig settings", async () => {
+    expect(
+      await runReleasePublishCheck(
+        args({ manifest: file("config-access.json") }),
+        env,
+        now
+      )
+    ).toMatchObject({ decision: "publish" });
+  });
+
+  test.each([
+    "other/forge/.github/workflows/npm-publish.yml@refs/heads/main",
+    "example/forge/.github/workflows/npm-publish.yml",
+    "example/forge-fork/.github/workflows/npm-publish.yml@refs/heads/main",
+  ])("treats a workflow ref from elsewhere as missing (%s)", async (ref) => {
+    expect(
+      await runReleasePublishCheck(
+        args(),
+        { ...env, GITHUB_WORKFLOW_REF: ref },
+        now
+      )
+    ).toMatchObject({ kind: "forge-release-publish-check-input-error" });
+  });
+
   test("refuses after the authorization expires", async () => {
     expect(
       await runReleasePublishCheck(
@@ -157,5 +222,68 @@ describe("forge release publish-check", () => {
         now
       )
     ).toMatchObject({ kind: "forge-release-publish-check-input-error" });
+  });
+});
+
+describe("forge release publish-check through the CLI", () => {
+  const cli = path.join(import.meta.dir, "../src/forge-cli.ts");
+  const run = (given: string[], extra: Record<string, string> = {}) =>
+    Bun.spawnSync([process.execPath, cli, "release", ...given], {
+      env: { ...env, ...extra, PATH: process.env.PATH ?? "" },
+    });
+
+  test("exits 0 to publish, 1 to refuse and 2 for unusable input", async () => {
+    // The CLI uses the real clock, so this authorization expires an hour from now.
+    const live = {
+      ...authorization,
+      expiresAt: `${new Date(Date.now() + 3_600_000).toISOString().slice(0, 19)}Z`,
+    };
+    await writeFile(file("live.json"), JSON.stringify(live));
+    const liveArgs = args({
+      authorization: file("live.json"),
+      digest: releaseAuthorizationDigest(live) ?? "",
+    });
+    expect(run(liveArgs).exitCode).toBe(0);
+    expect(run(liveArgs, { GITHUB_TRIGGERING_ACTOR: "someone" }).exitCode).toBe(
+      1
+    );
+    expect(run(["publish-check"]).exitCode).toBe(2);
+  });
+});
+
+describe("the npm publish workflow", () => {
+  const workflow = path.join(
+    import.meta.dir,
+    "../.github/workflows/npm-publish.yml"
+  );
+
+  test("runs every step with pipefail so a refused check stops the publish", async () => {
+    const text = await Bun.file(workflow).text();
+    expect(text).toMatch(
+      /^defaults:\n {2}run:\n(?: {4}#.*\n)* {4}shell: bash$/mu
+    );
+    expect(text).not.toMatch(/^\s+shell:(?! bash$)/mu);
+  });
+
+  test("never expands an expression inside a run script", async () => {
+    const text = await Bun.file(workflow).text();
+    const lines = text.split("\n");
+    let inRun = false;
+    let runIndent = 0;
+    for (const line of lines) {
+      const indent = line.length - line.trimStart().length;
+      if (inRun && line.trim() !== "" && indent <= runIndent) {
+        inRun = false;
+      }
+      if (inRun) {
+        expect(line).not.toContain("${{");
+      }
+      const match = /^(?<indent>\s*)(?:- )?run: (?<script>.*)$/u.exec(line);
+      if (match) {
+        runIndent = (match.groups?.indent ?? "").length;
+        inRun = true;
+        expect(match.groups?.script).not.toContain("${{");
+      }
+    }
   });
 });

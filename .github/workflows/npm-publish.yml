@@ -15,8 +15,13 @@ on:
         required: true
 permissions:
   contents: read
+defaults:
+  run:
+    # `shell: bash` adds pipefail, so a refused publish check fails its step even through `tee`.
+    shell: bash
 concurrency:
-  # One run per authorization; a second dispatch waits and then fails its own check.
+  # Runs for one authorization never overlap. A repeat that does run passes the check
+  # (it keeps no ledger) and then fails at npm, which refuses to republish a version.
   group: npm-publish-${{ inputs.digest }}
   cancel-in-progress: false
 jobs:
@@ -71,6 +76,10 @@ jobs:
           # npm 11.5.1 or later is required for trusted publishing.
           node-version: 24
           registry-url: https://registry.npmjs.org
+      - name: Require npm 11.5.1 or later for trusted publishing
+        run: |
+          npm --version
+          node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); process.exit(a > 11 || (a === 11 && (b > 5 || (b === 5 && c >= 1))) ? 0 : 1)' "$(npm --version)"
       - name: Install Forge without lifecycle scripts
         run: bun install --frozen-lockfile --ignore-scripts
         working-directory: forge
@@ -82,16 +91,26 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
           file=$(npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP" --json | jq -er '.[0].filename')
-          echo "tarball=$RUNNER_TEMP/$file" >> "$GITHUB_OUTPUT"
+          # Check the manifest npm will publish, not the one in the working tree.
+          tar -xzOf "$RUNNER_TEMP/$file" package/package.json > "$RUNNER_TEMP/packed-package.json"
+          # The repository the checkout actually came from, not the one the authorization names.
+          origin=$(git remote get-url origin)
+          origin=${origin%.git}
+          origin=${origin#https://github.com/}
+          [[ "$origin" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]
+          {
+            echo "tarball=$RUNNER_TEMP/$file"
+            echo "repository=$origin"
+          } >> "$GITHUB_OUTPUT"
       - name: Check the run against Forge's authorization
         env:
-          FORGE_SOURCE_REPOSITORY: ${{ steps.source.outputs.repository }}
+          FORGE_SOURCE_REPOSITORY: ${{ steps.pack.outputs.repository }}
           TARBALL: ${{ steps.pack.outputs.tarball }}
         run: |
           bun forge/src/forge-cli.ts release publish-check "$RUNNER_TEMP/authorization.json" \
             --digest "$DIGEST" \
             --tarball "$TARBALL" \
-            --manifest "source/$PACKAGE_DIR/package.json" \
+            --manifest "$RUNNER_TEMP/packed-package.json" \
             --source-sha "$(git -C source rev-parse HEAD)" | tee "$RUNNER_TEMP/publish-check.json"
       - name: Publish the exact tarball
         env:

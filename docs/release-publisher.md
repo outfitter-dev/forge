@@ -6,7 +6,7 @@
 
 1. Forge builds and tests the tarball, then issues a `ReleaseAuthorization` and claims it against its ledger.
 2. Forge dispatches [`.github/workflows/npm-publish.yml`](../.github/workflows/npm-publish.yml) with three inputs: the authorization as compact JSON, its digest, and the package directory inside the source repository.
-3. The run checks out Forge at its own workflow commit and the source repository at the authorized commit, then packs the package with lifecycle scripts disabled.
+3. The run checks out Forge at its own workflow commit and the source repository at the authorized commit, then packs the package with lifecycle scripts disabled and extracts the `package.json` from the packed tarball.
 4. `forge release publish-check` compares the run with the authorization. Any mismatch fails the step and nothing is published.
 5. `npm publish` uploads that exact tarball with provenance, using the OIDC token npm issues to the trusted publisher. No npm token is stored anywhere.
 6. Forge reads the registry back with the [registry observer](npm-evidence.md) and records the outcome.
@@ -18,7 +18,7 @@ forge release publish-check <authorization.json> --digest <sha256-…> \
   --tarball <file.tgz> --manifest <package.json> --source-sha <commit>
 ```
 
-It builds a `PublishDispatchObservation` only from what the run observed: `GITHUB_REPOSITORY`, the workflow path from `GITHUB_WORKFLOW_REF`, `GITHUB_WORKFLOW_SHA`, `GITHUB_TRIGGERING_ACTOR`, the `FORGE_PUBLISH_ENVIRONMENT` and `FORGE_SOURCE_REPOSITORY` the workflow sets, the manifest's name and version, the commit it checked out, and the SHA-512 of the tarball it is about to publish. The dist-tag is the one value it takes from the authorization, because the run publishes with that tag. It prints the decision as JSON and exits 0 for `publish`, 1 for `refuse` and 2 for unusable input. The workflow keeps that JSON as the `publish-check` artifact.
+It builds a `PublishDispatchObservation` from the run: `GITHUB_REPOSITORY`, the workflow path from `GITHUB_WORKFLOW_REF`, `GITHUB_WORKFLOW_SHA`, `GITHUB_TRIGGERING_ACTOR`, the repository the source checkout's `origin` points at (`FORGE_SOURCE_REPOSITORY`), the commit it checked out, the name and version in the packed tarball's own `package.json`, and the SHA-512 of that tarball. Two values are not observed: the dist-tag comes from the authorization, because the run publishes with that same tag, and `FORGE_PUBLISH_ENVIRONMENT` is a constant in the workflow file that repeats the job's `environment:`. It refuses a manifest whose `publishConfig` sets `tag` or `registry`, since either could send the release somewhere the authorization did not name. It prints the decision as JSON and exits 0 for `publish`, 1 for `refuse` and 2 for unusable input. The workflow runs every step with `shell: bash`, which sets `pipefail`, so a nonzero exit fails the step even though the output is piped through `tee`. The workflow keeps that JSON as the `publish-check` artifact.
 
 ## What protects the publish
 
@@ -40,13 +40,13 @@ These steps change npm and GitHub settings. Each needs approval, and the npm ste
 2. **Trusted publisher (npm).** On the package's settings page, add a GitHub Actions trusted publisher: organization `outfitter-dev`, repository `forge`, workflow `npm-publish.yml`, environment `npm-forge`. Then set publishing access to require two-factor authentication and disallow tokens, so only the trusted publisher can publish.
 3. **Environment (GitHub).** Create the `npm-forge` environment on `outfitter-dev/forge` with deployment branches limited to the default branch and administrator bypass turned off.
 
-Each later package adds only step 2 and its first publish.
+Each later package needs its own first publish and step 2. Not yet verified: whether npm accepts provenance for a package whose `repository` field names a different repository from the one that ran this workflow. [FOR-70](https://linear.app/outfitter/issue/FOR-70) (a Parks release) has to answer that before relying on this workflow for packages outside `outfitter-dev/forge`.
 
 ## Rollback
 
 - Remove the trusted publisher from the package on npm. The workflow can no longer publish, whatever it says.
 - Delete the `npm-forge` environment, or restrict its deployment branches to none.
-- Deprecate the canary versions with `npm deprecate` (needs Matt's approval). Unpublishing is also possible, under npm's unpublish policy, because nothing depends on the canary.
+- Deprecate the canary versions with `npm deprecate` (needs Matt's approval). Unpublishing may also be possible, subject to npm's unpublish policy (time since publish, dependents, downloads and owners).
 - Revert the workflow file. Without it, no run can match the trusted publisher.
 
 ## Still to do under FOR-74

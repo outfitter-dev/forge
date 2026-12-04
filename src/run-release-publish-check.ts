@@ -53,6 +53,19 @@ const workflowPathOf = (ref: string, repository: string): string | null => {
     : null;
 };
 
+/** `publishConfig.tag` or `.registry` could send the release somewhere the authorization did not name. */
+const overridesPublishTarget = (manifest: unknown): boolean => {
+  if (manifest === null || typeof manifest !== "object") {
+    return false;
+  }
+  const config: unknown = Reflect.get(manifest, "publishConfig");
+  return (
+    config !== null &&
+    typeof config === "object" &&
+    (Object.hasOwn(config, "tag") || Object.hasOwn(config, "registry"))
+  );
+};
+
 const stringField = (value: unknown, key: string): string | null => {
   if (
     value === null ||
@@ -147,6 +160,11 @@ export const runReleasePublishCheck = async (
   const version = stringField(manifest, "version");
   if (packageName === null || version === null) {
     return inputError("Manifest has no string name and version");
+  }
+  if (overridesPublishTarget(manifest)) {
+    return inputError(
+      "Manifest publishConfig may not set tag or registry; Forge's authorization chooses them"
+    );
   }
   const tag = stringField(authorization, "tag") ?? "";
   const observation: PublishDispatchObservation = {
