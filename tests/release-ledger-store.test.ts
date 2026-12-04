@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
+  chmod,
   mkdir,
   mkdtemp,
   readFile,
@@ -126,7 +127,9 @@ describe("release ledger store", () => {
   });
 
   test("refuses a state directory other users can enter", async () => {
-    await mkdir(directory, { mode: 0o755 });
+    await mkdir(directory);
+    // Set after creating, so the umask can't hide the group and other bits.
+    await chmod(directory, 0o755);
     expect(
       await code(
         claimAndRecordReleaseAuthorization(directory, authorization, now)

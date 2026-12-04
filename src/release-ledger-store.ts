@@ -82,21 +82,29 @@ const directoryExists = async (directory: string): Promise<boolean> => {
 /** The state directory must be a real directory that only its owner can enter. */
 const privateDirectory = async (directory: string): Promise<void> => {
   await directoryExists(directory);
-  let mode = 0;
+  let info = { mode: 0, uid: -1 };
   try {
-    ({ mode } = await lstat(directory));
+    info = await lstat(directory);
   } catch (error) {
     unavailable("inspect the state directory", error);
   }
-  if (mode % 0o100 !== 0) {
+  if (info.mode % 0o100 !== 0) {
     refuse(
       "ledger-unavailable",
       "the state directory is open to other users; make it 0700"
     );
   }
+  if (process.getuid !== undefined && info.uid !== process.getuid()) {
+    refuse("ledger-unavailable", "the state directory belongs to another user");
+  }
 };
 
-/** Removes the lock only while it still names this holder. Never throws. */
+/**
+ * Removes the lock only while it still names this holder. Never throws. The
+ * read and the removal are two steps, so a person who deletes a held lock by
+ * hand can let this remove a newer holder's lock; only remove a lock after
+ * checking nothing is running.
+ */
 const releaseLock = async (lock: string, holder: string): Promise<void> => {
   try {
     if ((await readFile(lock, "utf-8")) === holder) {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash, generateKeyPairSync } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -134,5 +134,15 @@ describe("forge release dispatch", () => {
     ).toMatchObject({ kind: "forge-release-dispatch-input-error" });
     expect(bodies).toHaveLength(0);
     expect(await readReleaseLedger(file("state"))).toEqual([]);
+  });
+
+  test("a state directory other users can enter is unusable input", async () => {
+    await mkdir(file("state"));
+    await chmod(file("state"), 0o755);
+    const { bodies, fetch } = recorder();
+    expect(await runReleaseDispatch(args(), runtime(fetch))).toMatchObject({
+      kind: "forge-release-dispatch-input-error",
+    });
+    expect(bodies).toHaveLength(0);
   });
 });
