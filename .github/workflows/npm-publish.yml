@@ -10,6 +10,9 @@ on:
       digest:
         description: Forge's sha256 digest of the authorization, sent separately.
         required: true
+      signature:
+        description: Forge's Ed25519 signature over the digest.
+        required: true
       package_dir:
         description: Package directory inside the source repository.
         required: true
@@ -36,6 +39,7 @@ jobs:
       FORGE_PUBLISH_ENVIRONMENT: npm-forge
       AUTHORIZATION: ${{ inputs.authorization }}
       DIGEST: ${{ inputs.digest }}
+      SIGNATURE: ${{ inputs.signature }}
       PACKAGE_DIR: ${{ inputs.package_dir }}
     steps:
       - name: Check out Forge at the workflow commit
@@ -115,6 +119,8 @@ jobs:
         run: |
           bun forge/src/forge-cli.ts release publish-check "$RUNNER_TEMP/authorization.json" \
             --digest "$DIGEST" \
+            --signature "$SIGNATURE" \
+            --public-key forge/release/forge-release-signing.pub \
             --tarball "$TARBALL" \
             --manifest "$RUNNER_TEMP/packed-package.json" \
             --source-sha "$(git -C source rev-parse HEAD)" | tee "$RUNNER_TEMP/publish-check.json"

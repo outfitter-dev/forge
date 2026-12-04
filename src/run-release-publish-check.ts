@@ -7,9 +7,10 @@ import type {
   ReleaseAuthorization,
 } from "./release-authorization-types.ts";
 import { evaluatePublishDispatch } from "./release-authorization.ts";
+import { verifyReleaseDigestSignature } from "./release-signature.ts";
 
 export const RELEASE_PUBLISH_CHECK_SYNOPSIS =
-  "forge release publish-check <authorization.json> --digest <sha256-…> --tarball <file.tgz> --manifest <package.json> --source-sha <commit>";
+  "forge release publish-check <authorization.json> --digest <sha256-…> --signature <ed25519-…> --public-key <key.pem> --tarball <file.tgz> --manifest <package.json> --source-sha <commit>";
 
 interface PublishCheckInputError {
   diagnostic: string;
@@ -23,7 +24,14 @@ const inputError = (diagnostic: string): PublishCheckInputError => ({
   schemaVersion: 1,
 });
 
-const FLAGS = ["--digest", "--tarball", "--manifest", "--source-sha"];
+const FLAGS = [
+  "--digest",
+  "--signature",
+  "--public-key",
+  "--tarball",
+  "--manifest",
+  "--source-sha",
+];
 
 const parseFlags = (rest: string[]): Map<string, string> | null => {
   const values = new Map<string, string>();
@@ -122,6 +130,39 @@ const runEnvironment = (
 };
 
 /**
+ * Two rules the pure evaluator cannot apply. The digest must carry Forge's
+ * signature, because anyone who can dispatch the workflow can also write an
+ * authorization and its digest. And the source must be the publisher's own
+ * repository, because npm provenance names the repository that ran the
+ * workflow and refuses a package that names another.
+ */
+const withRunRules = (
+  decision: PublishDispatchDecision,
+  observation: PublishDispatchObservation,
+  signed: { publicKey: string; signature: string }
+): PublishDispatchDecision => {
+  const reasons = [...decision.reasons];
+  if (
+    !verifyReleaseDigestSignature(
+      observation.digest,
+      signed.signature,
+      signed.publicKey
+    )
+  ) {
+    reasons.push("signature-invalid");
+  }
+  if (
+    observation.sourceRepository !== observation.publisherRepository &&
+    !reasons.includes("source-mismatch")
+  ) {
+    reasons.push("source-mismatch");
+  }
+  return reasons.length === 0
+    ? decision
+    : { decision: "refuse", digest: decision.digest, reasons };
+};
+
+/**
  * The publisher workflow's last step before `npm publish`. It reads only what
  * the run itself observed: GitHub's run variables, the checked-out commit, the
  * packed tarball and its manifest. Forge's authorization and digest arrive as
@@ -150,14 +191,18 @@ export const runReleasePublishCheck = async (
   let authorization: unknown;
   let manifest: unknown;
   let tarball: Buffer;
+  let publicKey: string;
   try {
+    publicKey = await readFile(flags.get("--public-key") ?? "", "utf-8");
     authorization = JSON.parse(await readFile(authorizationPath, "utf-8"));
     manifest = JSON.parse(
       await readFile(flags.get("--manifest") ?? "", "utf-8")
     );
     tarball = await readFile(flags.get("--tarball") ?? "");
   } catch {
-    return inputError("Unable to read the authorization, manifest or tarball");
+    return inputError(
+      "Unable to read the authorization, public key, manifest or tarball"
+    );
   }
   const packageName = stringField(manifest, "name");
   const version = stringField(manifest, "version");
@@ -187,8 +232,12 @@ export const runReleasePublishCheck = async (
     workflowSha: run.workflowSha,
   };
   // The evaluator validates the decoded authorization and owns its diagnostics.
-  return evaluatePublishDispatch(
+  const decision = evaluatePublishDispatch(
     authorization as ReleaseAuthorization,
     observation
   );
+  return withRunRules(decision, observation, {
+    publicKey,
+    signature: flags.get("--signature") ?? "",
+  });
 };

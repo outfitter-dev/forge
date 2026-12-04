@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { releaseAuthorizationDigest } from "../src/index.ts";
 import type { ReleaseAuthorization } from "../src/index.ts";
+import { signReleaseDigest } from "../src/release-signature.ts";
 import { runReleasePublishCheck } from "../src/run-release-publish-check.ts";
 
 const tarballBytes = Buffer.from(
@@ -41,6 +42,8 @@ const env = {
 };
 const now = () => new Date("2026-12-04T12:30:00.250Z");
 
+const keys = generateKeyPairSync("ed25519");
+const stranger = generateKeyPairSync("ed25519");
 let dir = "";
 const file = (name: string) => path.join(dir, name);
 const args = (overrides: Record<string, string> = {}) => [
@@ -48,6 +51,11 @@ const args = (overrides: Record<string, string> = {}) => [
   overrides.authorization ?? file("authorization.json"),
   "--digest",
   overrides.digest ?? digest,
+  "--signature",
+  overrides.signature ??
+    signReleaseDigest(overrides.digest ?? digest, keys.privateKey),
+  "--public-key",
+  overrides.publicKey ?? file("forge.pub"),
   "--tarball",
   overrides.tarball ?? file("package.tgz"),
   "--manifest",
@@ -59,6 +67,10 @@ const args = (overrides: Record<string, string> = {}) => [
 beforeAll(async () => {
   dir = await mkdtemp(path.join(tmpdir(), "forge-publish-check-"));
   await writeFile(file("authorization.json"), JSON.stringify(authorization));
+  await writeFile(
+    file("forge.pub"),
+    keys.publicKey.export({ format: "pem", type: "spki" })
+  );
   await writeFile(file("package.tgz"), tarballBytes);
   await writeFile(
     file("package.json"),
@@ -183,6 +195,48 @@ describe("forge release publish-check", () => {
       await runReleasePublishCheck(
         args(),
         { ...env, GITHUB_WORKFLOW_REF: ref },
+        now
+      )
+    ).toMatchObject({ kind: "forge-release-publish-check-input-error" });
+  });
+
+  test("refuses a digest Forge did not sign", async () => {
+    expect(
+      await runReleasePublishCheck(
+        args({ signature: signReleaseDigest(digest, stranger.privateKey) }),
+        env,
+        now
+      )
+    ).toMatchObject({ decision: "refuse", reasons: ["signature-invalid"] });
+    expect(
+      await runReleasePublishCheck(
+        args({ signature: "ed25519-AA==" }),
+        env,
+        now
+      )
+    ).toMatchObject({ decision: "refuse", reasons: ["signature-invalid"] });
+  });
+
+  test("refuses a source repository other than the publisher's own", async () => {
+    const other = { ...authorization, sourceRepository: "example/parks" };
+    await writeFile(file("other-source.json"), JSON.stringify(other));
+    expect(
+      await runReleasePublishCheck(
+        args({
+          authorization: file("other-source.json"),
+          digest: releaseAuthorizationDigest(other) ?? "",
+        }),
+        { ...env, FORGE_SOURCE_REPOSITORY: "example/parks" },
+        now
+      )
+    ).toMatchObject({ decision: "refuse", reasons: ["source-mismatch"] });
+  });
+
+  test("an unreadable public key is unusable input", async () => {
+    expect(
+      await runReleasePublishCheck(
+        args({ publicKey: file("missing.pub") }),
+        env,
         now
       )
     ).toMatchObject({ kind: "forge-release-publish-check-input-error" });

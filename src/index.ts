@@ -129,3 +129,7 @@ export {
 } from "./release-authorization.ts";
 export { releaseAuthorizationDigest } from "./release-authorization-validation.ts";
 export type * from "./release-authorization-types.ts";
+export {
+  signReleaseDigest,
+  verifyReleaseDigestSignature,
+} from "./release-signature.ts";
