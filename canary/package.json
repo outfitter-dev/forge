@@ -1,0 +1,19 @@
+{
+  "name": "@outfitter/forge-publish-canary",
+  "version": "0.0.1",
+  "description": "Disposable package that qualifies Forge-authorized npm publishing. Not for use.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/outfitter-dev/forge.git",
+    "directory": "canary"
+  },
+  "files": [
+    "index.js"
+  ],
+  "type": "module",
+  "main": "index.js",
+  "publishConfig": {
+    "access": "public"
+  }
+}

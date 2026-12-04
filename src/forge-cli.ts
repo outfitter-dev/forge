@@ -10,6 +10,10 @@ import { gateExitCode } from "./gate-document.ts";
 import { receiptExitCode, runCheck } from "./run-check.ts";
 import { runGate } from "./run-gate.ts";
 import {
+  RELEASE_PUBLISH_CHECK_SYNOPSIS,
+  runReleasePublishCheck,
+} from "./run-release-publish-check.ts";
+import {
   RELEASE_VERSION_SYNOPSIS,
   runReleaseVersion,
 } from "./run-release-version.ts";
@@ -89,6 +93,18 @@ if (command === "buildkite") {
   });
   console.log(JSON.stringify(document));
   process.exitCode = gateExitCode(document);
+} else if (command === "release" && args[0] === "publish-check") {
+  const document = await runReleasePublishCheck(
+    args,
+    process.env,
+    () => new Date()
+  );
+  console.log(JSON.stringify(document));
+  if ("decision" in document) {
+    process.exitCode = document.decision === "publish" ? 0 : 1;
+  } else {
+    process.exitCode = 2;
+  }
 } else if (command === "release") {
   const document = await runReleaseVersion(args);
   console.log(JSON.stringify(document));
@@ -98,5 +114,7 @@ if (command === "buildkite") {
     process.exitCode = 2;
   }
 } else {
-  inputError(`${CHECK_USAGE} | ${GATE_SYNOPSIS} | ${RELEASE_VERSION_SYNOPSIS}`);
+  inputError(
+    `${CHECK_USAGE} | ${GATE_SYNOPSIS} | ${RELEASE_VERSION_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`
+  );
 }
