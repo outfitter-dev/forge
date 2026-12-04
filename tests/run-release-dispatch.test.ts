@@ -70,7 +70,7 @@ const recorder = () => {
 };
 
 const args = (overrides: Record<string, string> = {}) => [
-  "dispatch",
+  "start",
   file("authorization.json"),
   "--state",
   file("state"),
@@ -88,7 +88,7 @@ const runtime = (fetch: typeof globalThis.fetch, token = "ghs_test") => ({
   now: () => new Date("2026-12-04T12:00:00Z"),
 });
 
-describe("forge release dispatch", () => {
+describe("forge release start", () => {
   test("claims, records, signs and dispatches once", async () => {
     const { bodies, fetch } = recorder();
     const document = await runReleaseDispatch(args(), runtime(fetch));

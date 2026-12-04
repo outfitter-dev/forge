@@ -10,7 +10,7 @@ import { gateExitCode } from "./gate-document.ts";
 import { receiptExitCode, runCheck } from "./run-check.ts";
 import { runGate } from "./run-gate.ts";
 import {
-  RELEASE_DISPATCH_SYNOPSIS,
+  RELEASE_START_SYNOPSIS,
   runReleaseDispatch,
 } from "./run-release-dispatch.ts";
 import {
@@ -97,7 +97,7 @@ if (command === "buildkite") {
   });
   console.log(JSON.stringify(document));
   process.exitCode = gateExitCode(document);
-} else if (command === "release" && args[0] === "dispatch") {
+} else if (command === "release" && args[0] === "start") {
   const document = await runReleaseDispatch(args, {
     env: process.env,
     fetch: globalThis.fetch,
@@ -131,6 +131,6 @@ if (command === "buildkite") {
   }
 } else {
   inputError(
-    `${CHECK_USAGE} | ${GATE_SYNOPSIS} | ${RELEASE_VERSION_SYNOPSIS} | ${RELEASE_DISPATCH_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`
+    `${CHECK_USAGE} | ${GATE_SYNOPSIS} | ${RELEASE_VERSION_SYNOPSIS} | ${RELEASE_START_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`
   );
 }

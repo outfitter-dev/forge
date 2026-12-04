@@ -11,8 +11,8 @@ import {
 } from "./release-ledger-store.ts";
 import { signReleaseDigest } from "./release-signature.ts";
 
-export const RELEASE_DISPATCH_SYNOPSIS =
-  "forge release dispatch <authorization.json> --state <directory> --signing-key <key.pem> --package-dir <directory> --ref <branch>";
+export const RELEASE_START_SYNOPSIS =
+  "forge release start <authorization.json> --state <directory> --signing-key <key.pem> --package-dir <directory> --ref <branch>";
 
 const FLAGS = ["--state", "--signing-key", "--package-dir", "--ref"];
 
@@ -89,12 +89,12 @@ export const runReleaseDispatch = async (
   const [operation, authorizationPath, ...rest] = args;
   const flags = parseFlags(rest);
   if (
-    operation !== "dispatch" ||
+    operation !== "start" ||
     !authorizationPath ||
     authorizationPath.startsWith("--") ||
     flags === null
   ) {
-    return inputError(`Usage: ${RELEASE_DISPATCH_SYNOPSIS}`);
+    return inputError(`Usage: ${RELEASE_START_SYNOPSIS}`);
   }
   if (
     !dispatchTargetUsable(

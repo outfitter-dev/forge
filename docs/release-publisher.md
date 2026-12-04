@@ -11,10 +11,10 @@
 5. `npm publish` uploads that exact tarball with provenance, using the OIDC token npm issues to the trusted publisher. No npm token is stored anywhere.
 6. Forge reads the registry back with the [registry observer](npm-evidence.md) and records the outcome.
 
-## `forge release dispatch`
+## `forge release start`
 
 ```sh
-FORGE_RELEASE_GITHUB_TOKEN=… forge release dispatch <authorization.json> \
+FORGE_RELEASE_GITHUB_TOKEN=… forge release start <authorization.json> \
   --state <directory> --signing-key <key.pem> --package-dir <directory> --ref <branch>
 ```
 
