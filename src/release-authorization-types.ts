@@ -44,7 +44,13 @@ export type AuthorizationClaimReason =
   | "release-id-reused";
 
 export type AuthorizationClaimDecision =
-  | { decision: "claim"; digest: string; entry: ConsumedReleaseAuthorization }
+  | {
+      decision: "claim";
+      digest: string;
+      entry: ConsumedReleaseAuthorization;
+      /** The exact snapshot that was validated and digested. Build the dispatch from this, not the caller's object. */
+      authorization: ReleaseAuthorization;
+    }
   | {
       decision: "refuse";
       digest: string | null;

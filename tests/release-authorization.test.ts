@@ -82,6 +82,24 @@ describe("release authorization digest", () => {
       {
         publisher: { ...authorization().publisher, environment: "npm" },
       },
+      {
+        publisher: {
+          ...authorization().publisher,
+          repository: "example/other",
+        },
+      },
+      {
+        publisher: {
+          ...authorization().publisher,
+          workflowPath: ".github/workflows/other.yml",
+        },
+      },
+      {
+        publisher: {
+          ...authorization().publisher,
+          workflowSha: "f".repeat(40),
+        },
+      },
     ]) {
       expect(digest(authorization(change))).not.toBe(digest());
     }
@@ -130,6 +148,7 @@ describe("claiming an authorization", () => {
   test("claims a fresh authorization once and records it", () => {
     const first = claimReleaseAuthorization(authorization(), [], NOW);
     expect(first).toEqual({
+      authorization: authorization(),
       decision: "claim",
       digest: digest(),
       entry: { digest: digest(), releaseId: "canary-0.0.1" },

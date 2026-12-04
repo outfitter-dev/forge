@@ -16,7 +16,7 @@ import {
 } from "./release-authorization-validation.ts";
 import { wholeSecondUtc } from "./utc-instant.ts";
 
-/** A ledger past this size is refused; rotate spent entries into an archive before then. */
+/** A ledger past this size is refused. The ledger must be the complete history: dropping entries reopens release-id reuse. */
 export const RELEASE_LEDGER_LIMIT = 10_000;
 /** An authorization claimed now may not stay valid for more than a day. */
 export const MAX_AUTHORIZATION_LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -79,6 +79,7 @@ export const claimReleaseAuthorization = (
     return { decision: "refuse", digest, reason: "lifetime-too-long" };
   }
   return {
+    authorization: copy,
     decision: "claim",
     digest,
     entry: { digest, releaseId: copy.releaseId },
