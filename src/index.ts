@@ -122,3 +122,10 @@ export type {
   FindingThread,
   PullRequestFindingReads,
 } from "./github-finding-observations.ts";
+export {
+  authorizedPublication,
+  claimReleaseAuthorization,
+  evaluatePublishDispatch,
+} from "./release-authorization.ts";
+export { releaseAuthorizationDigest } from "./release-authorization-validation.ts";
+export type * from "./release-authorization-types.ts";
