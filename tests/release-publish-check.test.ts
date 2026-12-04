@@ -75,6 +75,10 @@ beforeAll(async () => {
         ["config-tag.json", { tag: "next" }],
         ["config-registry.json", { registry: "https://example.test/" }],
         ["config-access.json", { access: "public" }],
+        [
+          "config-scoped.json",
+          { "@example:registry": "https://example.test/" },
+        ],
       ] as const
     ).map(([name, publishConfig]) =>
       writeFile(
@@ -151,7 +155,7 @@ describe("forge release publish-check", () => {
     ).toMatchObject({ decision: "refuse", reasons: ["digest-mismatch"] });
   });
 
-  test.each(["config-tag.json", "config-registry.json"])(
+  test.each(["config-tag.json", "config-registry.json", "config-scoped.json"])(
     "refuses a manifest whose publishConfig moves the target (%s)",
     async (name) => {
       expect(
@@ -269,6 +273,7 @@ describe("the npm publish workflow", () => {
     const text = await Bun.file(workflow).text();
     const lines = text.split("\n");
     let inRun = false;
+    let scripts = 0;
     let runIndent = 0;
     for (const line of lines) {
       const indent = line.length - line.trimStart().length;
@@ -282,8 +287,11 @@ describe("the npm publish workflow", () => {
       if (match) {
         runIndent = (match.groups?.indent ?? "").length;
         inRun = true;
+        scripts += 1;
         expect(match.groups?.script).not.toContain("${{");
       }
     }
+    // Every step that runs a script was scanned, not none of them.
+    expect(scripts).toBeGreaterThanOrEqual(6);
   });
 });

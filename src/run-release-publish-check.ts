@@ -53,7 +53,10 @@ const workflowPathOf = (ref: string, repository: string): string | null => {
     : null;
 };
 
-/** `publishConfig.tag` or `.registry` could send the release somewhere the authorization did not name. */
+/**
+ * `publishConfig.tag`, `.registry` or a scoped `@scope:registry` could send the
+ * release somewhere the authorization did not name.
+ */
 const overridesPublishTarget = (manifest: unknown): boolean => {
   if (manifest === null || typeof manifest !== "object") {
     return false;
@@ -62,7 +65,7 @@ const overridesPublishTarget = (manifest: unknown): boolean => {
   return (
     config !== null &&
     typeof config === "object" &&
-    (Object.hasOwn(config, "tag") || Object.hasOwn(config, "registry"))
+    Object.keys(config).some((key) => key === "tag" || key.endsWith("registry"))
   );
 };
 

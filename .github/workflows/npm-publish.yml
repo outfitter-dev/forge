@@ -67,6 +67,8 @@ jobs:
           repository: ${{ steps.source.outputs.repository }}
           ref: ${{ steps.source.outputs.sha }}
           path: source
+          # Full history, so the run can check the commit is on the default branch.
+          fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
@@ -93,7 +95,11 @@ jobs:
           file=$(npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP" --json | jq -er '.[0].filename')
           # Check the manifest npm will publish, not the one in the working tree.
           tar -xzOf "$RUNNER_TEMP/$file" package/package.json > "$RUNNER_TEMP/packed-package.json"
-          # The repository the checkout actually came from, not the one the authorization names.
+          # GitHub serves a fork's commits through its parent repository, so require the
+          # authorized commit to be on the source repository's own default branch.
+          git fetch --quiet origin HEAD
+          git merge-base --is-ancestor "$SOURCE_SHA" FETCH_HEAD
+          # The repository git fetched from, reported back to the check.
           origin=$(git remote get-url origin)
           origin=${origin%.git}
           origin=${origin#https://github.com/}
