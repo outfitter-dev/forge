@@ -10,6 +10,10 @@ import { gateExitCode } from "./gate-document.ts";
 import { receiptExitCode, runCheck } from "./run-check.ts";
 import { runGate } from "./run-gate.ts";
 import {
+  RELEASE_START_SYNOPSIS,
+  runReleaseDispatch,
+} from "./run-release-dispatch.ts";
+import {
   RELEASE_PUBLISH_CHECK_SYNOPSIS,
   runReleasePublishCheck,
 } from "./run-release-publish-check.ts";
@@ -93,6 +97,18 @@ if (command === "buildkite") {
   });
   console.log(JSON.stringify(document));
   process.exitCode = gateExitCode(document);
+} else if (command === "release" && args[0] === "start") {
+  const document = await runReleaseDispatch(args, {
+    env: process.env,
+    fetch: globalThis.fetch,
+    now: () => new Date(),
+  });
+  console.log(JSON.stringify(document));
+  if (document.kind === "forge-release-start") {
+    process.exitCode = document.dispatch?.status === "dispatched" ? 0 : 1;
+  } else {
+    process.exitCode = 2;
+  }
 } else if (command === "release" && args[0] === "publish-check") {
   const document = await runReleasePublishCheck(
     args,
@@ -115,6 +131,6 @@ if (command === "buildkite") {
   }
 } else {
   inputError(
-    `${CHECK_USAGE} | ${GATE_SYNOPSIS} | ${RELEASE_VERSION_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`
+    `${CHECK_USAGE} | ${GATE_SYNOPSIS} | ${RELEASE_VERSION_SYNOPSIS} | ${RELEASE_START_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`
   );
 }

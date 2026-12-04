@@ -11,6 +11,19 @@
 5. `npm publish` uploads that exact tarball with provenance, using the OIDC token npm issues to the trusted publisher. No npm token is stored anywhere.
 6. Forge reads the registry back with the [registry observer](npm-evidence.md) and records the outcome.
 
+## `forge release start`
+
+```sh
+FORGE_RELEASE_GITHUB_TOKEN=… forge release start <authorization.json> \
+  --state <directory> --signing-key <key.pem> --package-dir <directory> --ref <branch>
+```
+
+It checks the package directory and ref, reads the authorization and the Ed25519 private key, then claims the authorization against the ledger at `<state>/release-ledger.json` and records the claim under an exclusive lock (`release-ledger.lock`) in the same step. The state directory must be a real directory owned by the user running Forge that only that user can enter (mode `0700`); Forge creates it that way and refuses any other. Only a recorded claim is signed and dispatched, with one request and no retry. The request asks GitHub for the run's id and URL (`return_run_details`), which the output carries. The token must belong to the dispatcher the authorization names and have Actions write on the publisher repository.
+
+It prints `{ claim, dispatch }` and exits 0 when GitHub accepted the dispatch, 1 when the claim or the dispatch was refused, nothing was sent (`not-sent`), or the outcome is unknown, and 2 for unusable input, including a ledger that is busy, unreadable or malformed. Nothing that exits 2 spends the authorization, and once a claim is recorded the command always prints the document rather than failing.
+
+A recorded claim is spent whatever happens next. If the dispatch is refused or its outcome is unknown, do not run the command again: it is refused as `replayed`, and a second run with the same digest would pass the workflow's check. Reconcile by reading the workflow runs and the registry, then issue a new authorization with a new release id if nothing was published. The ledger is the complete history and is never edited by hand; of several claims racing for the lock, one gets `claim` and the others get `ledger-busy` or `replayed`. The lock file names its holder, and Forge removes it only while it still does. A lock left by a stopped process makes every later claim fail closed with `ledger-busy` until a person removes it after checking nothing is running. The ledger write is synced to disk before the dispatch, so a machine crash after a claim keeps it. If only the final directory sync fails, the claim still stands and the command goes on. The ledger holds at most 10,000 entries; at that size a new claim fails with `ledger-full` (exit 2) and a new state directory is needed. The `--ref` must be a valid Git branch name, checked before the claim so a typo never spends an authorization.
+
 ## `forge release publish-check`
 
 ```sh
@@ -23,7 +36,7 @@ It builds a `PublishDispatchObservation` from the run: `GITHUB_REPOSITORY`, the 
 
 ## What protects the publish
 
-Anyone who can dispatch the workflow can write an authorization and compute its digest, so the authorization alone proves nothing about Forge. The signature does: only Forge holds the private key, and the public key can only change through a commit on the default branch. The triggering-actor check is a second, weaker line, since the dispatcher it compares against comes from the same authorization.
+Anyone who can dispatch the workflow can write an authorization and compute its digest, so the authorization alone proves nothing about Forge. The signature does: only Forge holds the private key, and the public key can only change through a commit on the default branch. The triggering-actor check is a second line: the dispatcher it compares against is part of the signed authorization, so only the login Forge named can start a run that passes.
 
 The publish check runs inside the workflow, so it only binds a workflow that has not been edited. The controls that hold against an edited workflow are:
 
@@ -60,4 +73,4 @@ Each later package from this repository needs its own first publish and step 2.
 
 ## Still to do under FOR-74
 
-The `forge release` command that issues, claims, signs and dispatches, its ledger store, and the live trial: a good release, then a changed, a stale and a replayed authorization, a duplicate callback and a lost publish response, each with the registry read back.
+Issuing authorizations from a tested build, reading the run and the registry back after a dispatch, and the live trial: a good release, then a changed, a stale and a replayed authorization, a duplicate callback and a lost publish response, each with the registry read back.
