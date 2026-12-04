@@ -82,6 +82,15 @@ describe("release dispatch", () => {
     });
   });
 
+  test.each(["main", "release/stable", "v1.2.3", "feat/x-1_2"])(
+    "accepts branch %s",
+    (ref) => {
+      expect(() =>
+        releaseDispatchRequest(claim, signature, "canary", ref)
+      ).not.toThrow();
+    }
+  );
+
   test.each([
     ["../other", "main"],
     ["canary/../..", "main"],
@@ -89,6 +98,13 @@ describe("release dispatch", () => {
     ["canary..v2", "main"],
     ["...", "main"],
     ["canary", "main..x"],
+    ["canary", "release/"],
+    ["canary", "/main"],
+    ["canary", "a//b"],
+    ["canary", "main.lock"],
+    ["canary", ".hidden"],
+    ["canary", "main."],
+    ["canary", "-main"],
     ["canary", "main branch"],
   ])("refuses package directory %s with ref %s", (directory, ref) => {
     expect(() =>

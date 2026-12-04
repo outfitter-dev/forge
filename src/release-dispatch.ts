@@ -16,6 +16,19 @@ const API_VERSION = "2026-03-10";
 const PACKAGE_DIRECTORY = /^(?:\.|[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*)$/u;
 const REF = /^[A-Za-z0-9._/-]+$/u;
 
+/** Git's branch name rules (`git check-ref-format --branch`) for the characters REF allows. */
+const branchNameUsable = (ref: string): boolean =>
+  REF.test(ref) &&
+  !ref.includes("..") &&
+  !ref.includes("//") &&
+  !ref.startsWith("/") &&
+  !ref.startsWith("-") &&
+  !ref.endsWith("/") &&
+  !ref.endsWith(".") &&
+  ref
+    .split("/")
+    .every((part) => !part.startsWith(".") && !part.endsWith(".lock"));
+
 type Claimed = Extract<AuthorizationClaimDecision, { decision: "claim" }>;
 
 export interface ReleaseDispatchOptions {
@@ -57,8 +70,7 @@ export const dispatchTargetUsable = (
   PACKAGE_DIRECTORY.test(packageDirectory) &&
   // The workflow refuses any `..`, so Forge does too: a value it would refuse must not spend a claim.
   !packageDirectory.includes("..") &&
-  REF.test(ref) &&
-  !ref.includes("..");
+  branchNameUsable(ref);
 
 const workflowFile = (authorization: ReleaseAuthorization): string => {
   const file = authorization.publisher.workflowPath.split("/").at(-1) ?? "";

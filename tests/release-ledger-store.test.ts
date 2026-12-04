@@ -138,6 +138,24 @@ describe("release ledger store", () => {
     expect(await readReleaseLedger(directory)).toEqual([]);
   });
 
+  test("a full ledger refuses a new claim and stays readable", async () => {
+    await mkdir(directory, { mode: 0o700 });
+    const entries = Array.from({ length: 10_000 }, (_, index) => ({
+      digest: `sha256-${createHash("sha256").update(String(index)).digest("hex")}`,
+      releaseId: `old-${index}`,
+    }));
+    await writeFile(
+      path.join(directory, "release-ledger.json"),
+      JSON.stringify({ entries, schemaVersion: 1 })
+    );
+    expect(
+      await code(
+        claimAndRecordReleaseAuthorization(directory, authorization, now)
+      )
+    ).toBe("ledger-full");
+    expect(await readReleaseLedger(directory)).toHaveLength(10_000);
+  });
+
   test("a held lock refuses as busy and leaves the ledger alone", async () => {
     await claimAndRecordReleaseAuthorization(directory, authorization, now);
     await writeFile(path.join(directory, "release-ledger.lock"), "");

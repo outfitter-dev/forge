@@ -9,7 +9,10 @@ import type {
   ReleaseAuthorization,
 } from "./release-authorization-types.ts";
 import { validLedgerEntry } from "./release-authorization-validation.ts";
-import { claimReleaseAuthorization } from "./release-authorization.ts";
+import {
+  claimReleaseAuthorization,
+  RELEASE_LEDGER_LIMIT,
+} from "./release-authorization.ts";
 import { writePrivateFile } from "./write-private-file.ts";
 
 /**
@@ -26,7 +29,8 @@ export class ReleaseLedgerError extends Error {
     | "request-invalid"
     | "ledger-invalid"
     | "ledger-unavailable"
-    | "ledger-busy";
+    | "ledger-busy"
+    | "ledger-full";
 
   constructor(code: ReleaseLedgerError["code"], message: string) {
     super(message);
@@ -237,11 +241,20 @@ export const claimAndRecordReleaseAuthorization = async (
     const entries = await current(located.ledger);
     const decision = claimReleaseAuthorization(authorization, entries, now);
     if (decision.decision === "claim") {
+      if (entries.length >= RELEASE_LEDGER_LIMIT) {
+        // One more entry would make the whole history unreadable.
+        refuse(
+          "ledger-full",
+          `the ledger holds ${RELEASE_LEDGER_LIMIT} entries; start a new state directory`
+        );
+      }
       try {
+        // Synced before returning: a claim must not vanish in a crash after dispatch.
         await writePrivateFile(
           located.ledger,
           `${JSON.stringify({ entries: [...entries, decision.entry], schemaVersion: 1 })}\n`,
-          "remove-temporary"
+          "remove-temporary",
+          true
         );
       } catch (error) {
         unavailable("write the ledger", error);
