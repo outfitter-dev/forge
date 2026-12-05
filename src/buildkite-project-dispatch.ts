@@ -73,7 +73,11 @@ export const runBuildkiteProjectDispatch = async (
 ): Promise<number> => {
   const jobId = env.BUILDKITE_JOB_ID;
   const jobToken = env.BUILDKITE_AGENT_ACCESS_TOKEN;
-  if (!buildkiteUuid(jobId) || !jobToken || "BUN_CONFIG_VERBOSE_FETCH" in env) {
+  if (
+    !buildkiteUuid(jobId) ||
+    !jobToken ||
+    Object.keys(env).includes("BUN_CONFIG_VERBOSE_FETCH")
+  ) {
     throw new Error("Forge project job inputs are invalid.");
   }
   const agentEnv = {

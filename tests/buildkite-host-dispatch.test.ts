@@ -304,6 +304,40 @@ test("does not start a project check on a different signed revision", async () =
   ).rejects.toThrow("Forge project job does not match the pinned trial.");
 });
 
+const passingCapture = () =>
+  Promise.resolve({
+    capture: { jobId, receiptSha256: "a".repeat(64), runnerExitCode: 0 },
+    receiptFile: `${projectPolicy.captureRoot}/${jobId}/receipt.json`,
+    status: "captured" as const,
+  });
+
+test("accepts Bun's unset verbose-fetch slot and refuses a set value", async () => {
+  // Bun's process.env reports this key as an own, non-enumerable property even
+  // when it is unset, so an `in` or `hasOwn` check refuses every real job.
+  expect(Object.hasOwn(process.env, "BUN_CONFIG_VERBOSE_FETCH")).toBe(true);
+  const environment: Record<string, string | undefined> = { ...jobEnvironment };
+  Object.defineProperty(environment, "BUN_CONFIG_VERBOSE_FETCH", {
+    enumerable: false,
+    value: undefined,
+  });
+  const token = await signedProject();
+  const { request } = fixture(token);
+  const run = (env: Record<string, string | undefined>) =>
+    runBuildkiteProjectDispatch(
+      projectPolicy,
+      "/protected",
+      env,
+      () => Promise.resolve(token),
+      (jobPolicy, job, jwt) =>
+        authenticateBuildkiteProjectJob(jobPolicy, job, jwt, request),
+      passingCapture
+    );
+  expect(await run(environment)).toBe(0);
+  await expect(
+    run({ ...jobEnvironment, BUN_CONFIG_VERBOSE_FETCH: "curl" })
+  ).rejects.toThrow("Forge project job inputs are invalid.");
+});
+
 test("verifies the install before fixed dispatch and only uploads to the signed job", async () => {
   const { calls, command, request, reads } = fixture(await signedJob());
   expect(

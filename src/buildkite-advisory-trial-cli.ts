@@ -19,7 +19,7 @@ const run = async () => {
     !readToken ||
     !/^[!-~]+$/u.test(githubToken) ||
     !/^[!-~]+$/u.test(readToken) ||
-    Object.hasOwn(process.env, "BUN_CONFIG_VERBOSE_FETCH")
+    Object.keys(process.env).includes("BUN_CONFIG_VERBOSE_FETCH")
   ) {
     return 2;
   }
