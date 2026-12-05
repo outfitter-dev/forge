@@ -153,7 +153,23 @@ test("cancellation cleans up descendants even when the leader exits before escal
       outcome: "canceled",
     });
     await Bun.sleep(100);
-    expect(() => process.kill(grandchild, 0)).toThrow();
+    if (process.platform === "linux") {
+      // Linux keeps an exited descendant visible until its adopter reaps it.
+      // A signal probe still succeeds for that PID, so check its kernel state.
+      const stat = await Bun.file(`/proc/${grandchild}/stat`)
+        .text()
+        .catch((error: NodeJS.ErrnoException) => {
+          if (error.code === "ENOENT") {
+            return null;
+          }
+          throw error;
+        });
+      if (stat !== null) {
+        expect(stat.slice(stat.lastIndexOf(")") + 1).split(" ")[1]).toBe("Z");
+      }
+    } else {
+      expect(() => process.kill(grandchild, 0)).toThrow();
+    }
   } finally {
     try {
       process.kill(grandchild, "SIGKILL");

@@ -1,9 +1,10 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { collectBuildkiteGateReceipt } from "./collect-buildkite-gate-receipt.ts";
-import type { GateReceiptCollectionInput } from "./collect-buildkite-gate-receipt.ts";
-import { isRecord } from "./github-response.ts";
+import {
+  collectBuildkiteGateReceipt,
+  parseBuildkiteGateReceiptInput,
+} from "./collect-buildkite-gate-receipt.ts";
 
 const run = async () => {
   const [file, ...extra] = Bun.argv.slice(2);
@@ -19,28 +20,13 @@ const run = async () => {
   }
   try {
     const value: unknown = JSON.parse(await readFile(file, "utf-8"));
-    if (
-      !isRecord(value) ||
-      !isRecord(value.admission) ||
-      !(value.expectation === null || isRecord(value.expectation)) ||
-      !Array.isArray(value.artifactOrigins) ||
-      !value.artifactOrigins.every((origin) => typeof origin === "string") ||
-      ![
-        "captureRoot",
-        "outputRoot",
-        "organizationSlug",
-        "pipelineSlug",
-        "artifactPath",
-      ].every((key) => typeof value[key] === "string") ||
-      !Number.isSafeInteger(value.buildNumber) ||
-      Number(value.buildNumber) < 1
-    ) {
+    const input = parseBuildkiteGateReceiptInput(value);
+    if (!input) {
       return 2;
     }
     const result = await collectBuildkiteGateReceipt({
-      ...(value as unknown as GateReceiptCollectionInput),
+      ...input,
       readToken,
-      request: fetch,
     });
     console.log(JSON.stringify(result));
     if (result.status === "ready") {

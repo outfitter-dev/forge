@@ -5,12 +5,41 @@ import { readBuildkiteProjectCapture } from "./buildkite-capture-store.ts";
 import { buildkiteUuid } from "./buildkite-job.ts";
 import { collectBuildkiteReceipt } from "./collect-buildkite-receipt.ts";
 import type { CollectionInput } from "./collect-buildkite-receipt.ts";
+import { isRecord } from "./github-response.ts";
 
 export type GateReceiptCollectionInput = Omit<CollectionInput, "capture"> & {
   /** Authenticated capture records delivered under trusted host custody. */
   captureRoot: string;
   /** Existing private host-owned directory outside proposed workspaces. */
   outputRoot: string;
+};
+
+/** Parse protected operator configuration before making any service requests. */
+export const parseBuildkiteGateReceiptInput = (
+  value: unknown
+): Omit<GateReceiptCollectionInput, "readToken" | "request"> | null => {
+  if (
+    !isRecord(value) ||
+    !isRecord(value.admission) ||
+    !(value.expectation === null || isRecord(value.expectation)) ||
+    !Array.isArray(value.artifactOrigins) ||
+    !value.artifactOrigins.every((origin) => typeof origin === "string") ||
+    ![
+      "captureRoot",
+      "outputRoot",
+      "organizationSlug",
+      "pipelineSlug",
+      "artifactPath",
+    ].every((key) => typeof value[key] === "string") ||
+    !Number.isSafeInteger(value.buildNumber) ||
+    Number(value.buildNumber) < 1
+  ) {
+    return null;
+  }
+  return value as unknown as Omit<
+    GateReceiptCollectionInput,
+    "readToken" | "request"
+  >;
 };
 
 /**

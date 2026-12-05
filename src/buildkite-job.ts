@@ -4,6 +4,7 @@ import type { JWTPayload } from "jose";
 import { isRecord } from "./github-response.ts";
 
 export const BUILDKITE_OIDC_AUDIENCE = "forge-buildkite-bootstrap";
+export const BUILDKITE_PROJECT_OIDC_AUDIENCE = "forge-buildkite-project";
 const ISSUER = "https://agent.buildkite.com";
 const BOOTSTRAP_STEP = "forge-bootstrap";
 const TIMEOUT_MS = 15_000;
@@ -53,10 +54,21 @@ export const buildkiteRepositoryMatches = (
     `git://github.com/${repository}`,
   ].some((url) => value === url || value === `${url}.git`);
 
-const bootstrapIdentity = (
+type JobIdentityPolicy = Pick<
+  BuildkiteJobPolicy,
+  | "organizationId"
+  | "organizationSlug"
+  | "pipelineId"
+  | "pipelineSlug"
+  | "queueId"
+>;
+
+const jobIdentity = (
   claims: JWTPayload,
-  policy: BuildkiteJobPolicy,
-  jobId: string
+  policy: JobIdentityPolicy,
+  jobId: string,
+  queue: string,
+  step: string
 ) => {
   if (
     claims.organization_id !== policy.organizationId ||
@@ -64,8 +76,8 @@ const bootstrapIdentity = (
     claims.pipeline_id !== policy.pipelineId ||
     claims.pipeline_slug !== policy.pipelineSlug ||
     claims.queue_id !== policy.queueId ||
-    claims.queue_key !== policy.trustedQueue ||
-    claims.step_key !== BOOTSTRAP_STEP ||
+    claims.queue_key !== queue ||
+    claims.step_key !== step ||
     claims.job_id !== jobId ||
     claims.runner_environment !== "self-hosted" ||
     claims.build_source !== "webhook" ||
@@ -74,7 +86,7 @@ const bootstrapIdentity = (
     !fullCommit(claims.build_commit) ||
     typeof claims.exp !== "number"
   ) {
-    throw new Error("Unexpected Buildkite bootstrap job.");
+    throw new Error("Unexpected Buildkite job.");
   }
   return {
     buildId: claims.build_id,
@@ -84,7 +96,7 @@ const bootstrapIdentity = (
   };
 };
 
-type BootstrapIdentity = ReturnType<typeof bootstrapIdentity>;
+type BootstrapIdentity = ReturnType<typeof jobIdentity>;
 
 const readBuild = async (
   identity: BootstrapIdentity,
@@ -173,11 +185,9 @@ const readPullRequest = (
   return pullRequest.id;
 };
 
-export const authenticateBuildkiteBootstrap = async (
-  policy: BuildkiteJobPolicy,
-  jobId: string,
+const verifyJobToken = async (
   token: string,
-  readToken: string,
+  audience: string,
   request: typeof fetch
 ) => {
   const keys = createRemoteJWKSet(new URL("/.well-known/jwks", ISSUER), {
@@ -186,12 +196,43 @@ export const authenticateBuildkiteBootstrap = async (
   });
   const { payload: claims } = await jwtVerify(token, keys, {
     algorithms: ["RS256"],
-    audience: BUILDKITE_OIDC_AUDIENCE,
+    audience,
     issuer: ISSUER,
     maxTokenAge: "2m",
     requiredClaims: ["exp", "nbf"],
   });
-  const identity = bootstrapIdentity(claims, policy, jobId);
+  return claims;
+};
+
+export const authenticateBuildkiteProjectJob = async (
+  policy: JobIdentityPolicy & { projectQueue: string },
+  jobId: string,
+  token: string,
+  request: typeof fetch
+) => {
+  const claims = await verifyJobToken(
+    token,
+    BUILDKITE_PROJECT_OIDC_AUDIENCE,
+    request
+  );
+  return jobIdentity(claims, policy, jobId, policy.projectQueue, "forge-check");
+};
+
+export const authenticateBuildkiteBootstrap = async (
+  policy: BuildkiteJobPolicy,
+  jobId: string,
+  token: string,
+  readToken: string,
+  request: typeof fetch
+) => {
+  const claims = await verifyJobToken(token, BUILDKITE_OIDC_AUDIENCE, request);
+  const identity = jobIdentity(
+    claims,
+    policy,
+    jobId,
+    policy.trustedQueue,
+    BOOTSTRAP_STEP
+  );
   const build = await readBuild(identity, policy, readToken, request);
   return {
     commit: identity.commit,
