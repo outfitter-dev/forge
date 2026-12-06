@@ -1,3 +1,4 @@
+import { buildkiteRepositoryMatches } from "../buildkite-repository.ts";
 import { isRecord } from "../github-response.ts";
 
 /** The one pipeline and keyed step whose result Forge reports. */
@@ -171,12 +172,6 @@ const stepOutcome = (state: string): StepOutcome => {
   return "not-run";
 };
 
-const repositoryMatches = (url: string | null, repository: string): boolean =>
-  url !== null &&
-  [`https://github.com/${repository}`, `git@github.com:${repository}`].some(
-    (prefix) => url === prefix || url === `${prefix}.git`
-  );
-
 /**
  * Decides what a build record says about the keyed step, with no I/O.
  *
@@ -200,7 +195,9 @@ export const judgeBuild = (
   if (build.pullRequest === null) {
     return { kind: "ignore", reason: "not-a-pull-request" };
   }
-  if (!repositoryMatches(build.pullRequest.repository, policy.repository)) {
+  if (
+    !buildkiteRepositoryMatches(build.pullRequest.repository, policy.repository)
+  ) {
     return { kind: "ignore", reason: "other-repository" };
   }
   if (build.source !== "webhook") {

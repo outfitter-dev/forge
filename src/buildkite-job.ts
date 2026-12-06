@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import type { JWTPayload } from "jose";
 
+import { buildkiteRepositoryMatches } from "./buildkite-repository.ts";
 import { isRecord } from "./github-response.ts";
 
 export const BUILDKITE_OIDC_AUDIENCE = "forge-buildkite-bootstrap";
@@ -41,17 +42,6 @@ export interface BuildkiteJobPolicy {
 
 const positiveInteger = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-
-export const buildkiteRepositoryMatches = (
-  value: unknown,
-  repository: string
-): boolean =>
-  typeof value === "string" &&
-  [
-    `https://github.com/${repository}`,
-    `git@github.com:${repository}`,
-    `git://github.com/${repository}`,
-  ].some((url) => value === url || value === `${url}.git`);
 
 const bootstrapIdentity = (
   claims: JWTPayload,

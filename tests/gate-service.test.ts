@@ -9,6 +9,10 @@ import { readBuildkiteDelivery } from "../src/gate-service/buildkite-webhook.ts"
 import { parseExternalId } from "../src/gate-service/check-run.ts";
 import { evaluateBuild, handleRequest } from "../src/gate-service/gate.ts";
 import type { GateDeps, GateEnv } from "../src/gate-service/gate.ts";
+import {
+  gateAppManifest,
+  manifestFormPage,
+} from "../src/gate-service/manifest.ts";
 
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -249,6 +253,15 @@ describe("build record judgment", () => {
       kind: "ignore",
       reason: "other-repository",
     });
+    for (const repository of [
+      "git://github.com/outfitter-dev/forge.git",
+      "git@github.com:outfitter-dev/forge.git",
+      "https://github.com/outfitter-dev/forge",
+    ]) {
+      expect(judge({ pull_request: { id: "42", repository } })).toMatchObject({
+        kind: "report",
+      });
+    }
     expect(judge({ source: "api" })).toEqual({
       kind: "ignore",
       reason: "not-webhook-source",
@@ -421,15 +434,16 @@ describe("evaluation", () => {
     expect(posted).toHaveLength(0);
   });
 
-  test("a running step leaves the check in progress", async () => {
+  test("a running step posts nothing until it finishes", async () => {
     const { deps, posted } = await harness({
       build: buildRecord({
         jobs: [job({ finished_at: null, state: "running" })],
       }),
     });
-    await evaluateBuild(deps, { buildNumber: 7, pipelineSlug: "forge" });
-    expect(posted[0]).toMatchObject({ status: "in_progress" });
-    expect(posted[0]).not.toHaveProperty("conclusion");
+    expect(
+      await evaluateBuild(deps, { buildNumber: 7, pipelineSlug: "forge" })
+    ).toEqual({ outcome: "skipped", reason: "step-pending" });
+    expect(posted).toHaveLength(0);
   });
 
   test("without the App key nothing is read or posted", async () => {
@@ -518,25 +532,30 @@ describe("routes", () => {
     expect(pending).toHaveLength(0);
   });
 
-  test("the setup page carries the manifest and the callback refuses junk codes", async () => {
+  test("the manifest form stays off the Worker and asks for no admin rights", async () => {
     const { deps } = await harness();
-    const start = await handleRequest(
-      new Request("https://forge.example/setup/github-app"),
-      deps
-    );
-    const html = await start.text();
-    expect(html).toContain(
-      "https://github.com/organizations/outfitter-dev/settings/apps/new"
-    );
-    expect(html).toContain("https://forge.example/webhooks/github");
-    expect(html).not.toContain("administration");
-    const junk = await handleRequest(
+    const setup = await handleRequest(
       new Request(
-        "https://forge.example/setup/github-app/callback?code=%3Cscript%3E"
+        "https://forge.example/setup/github-app/callback?code=abcdefgh"
       ),
       deps
     );
-    expect(await junk.text()).toContain("Missing or invalid code");
+    expect(setup.status).toBe(404);
+    const html = manifestFormPage({
+      manifest: gateAppManifest(
+        "https://forge.example",
+        "http://127.0.0.1:4567/callback"
+      ),
+      organization: "outfitter-dev",
+      state: "s<t>",
+    });
+    expect(html).toContain(
+      "https://github.com/organizations/outfitter-dev/settings/apps/new?state=s%3Ct%3E"
+    );
+    expect(html).toContain("https://forge.example/webhooks/github");
+    expect(html).toContain("http://127.0.0.1:4567/callback");
+    expect(html).not.toContain("administration");
+    expect(html).not.toContain("<t>");
   });
 
   test("external IDs round-trip and reject other shapes", () => {

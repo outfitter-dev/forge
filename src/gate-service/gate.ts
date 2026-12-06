@@ -11,7 +11,6 @@ import {
 } from "./github-app.ts";
 import type { Fetch } from "./github-app.ts";
 import { verifyGitHubSignature } from "./github-webhook.ts";
-import { manifestCallbackPage, manifestStartPage } from "./manifest.ts";
 
 /** Worker bindings. Secrets are optional so a missing one fails closed, not at load. */
 export interface GateEnv {
@@ -97,6 +96,12 @@ export const evaluateBuild = async (
   const judgment = judgeBuild(build, policyFor(env));
   if (judgment.kind === "ignore") {
     return { outcome: "skipped", reason: judgment.reason };
+  }
+  // Check runs are created, never updated, in this slice, so a pending
+  // report would stay pending beside the final one. Report only results;
+  // the keyed step's own job.finished brings the final record.
+  if (judgment.outcome === "pending") {
+    return { outcome: "skipped", reason: "step-pending" };
   }
   const jwt = await appJwt(
     env.GITHUB_APP_PRIVATE_KEY,
@@ -251,15 +256,6 @@ export const handleRequest = (
   }
   if (request.method === "POST" && url.pathname === "/webhooks/github") {
     return handleGitHub(request, deps);
-  }
-  if (request.method === "GET" && url.pathname === "/setup/github-app") {
-    return manifestStartPage(deps.env);
-  }
-  if (
-    request.method === "GET" &&
-    url.pathname === "/setup/github-app/callback"
-  ) {
-    return manifestCallbackPage(url.searchParams.get("code"));
   }
   if (request.method === "GET" && url.pathname === "/") {
     return new Response("Forge gate\n");

@@ -1,5 +1,5 @@
 import { qualifyBuildkiteGateReceipt } from "./buildkite-gate-receipt.ts";
-import { buildkiteRepositoryMatches, buildkiteUuid } from "./buildkite-job.ts";
+import { buildkiteUuid } from "./buildkite-job.ts";
 import { BUILDKITE_PROJECT_STEP } from "./buildkite-pipeline.ts";
 import type {
   BuildkiteProjectAdmission,
@@ -16,6 +16,7 @@ import {
   CollectionStoppedError,
   stop,
 } from "./buildkite-receipt-read.ts";
+import { buildkiteRepositoryMatches } from "./buildkite-repository.ts";
 import { isRecord } from "./github-response.ts";
 
 export interface CollectionInput {
