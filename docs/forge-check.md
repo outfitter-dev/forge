@@ -34,6 +34,10 @@ The pinned lefthook dependency and `lefthook.yml` configure pre-push to run the 
 
 `trustedDependencies: []` prevents Bun's default trust list from executing Lefthook's automatic hook-install postinstall. Frozen dependency installation and bootstrap must not activate Git hooks. On an isolated fresh Git fixture, plain `bun install --frozen-lockfile` reports a blocked postinstall and creates no pre-push hook. Explicit checkout-owner activation uses `bunx --no-install lefthook install` after coordinating linked worktrees; Git normally shares the hooks directory between them. Do not claim automatic hooks are active from configuration or direct hook qualification alone. The executable adapter is tested without installing shared hooks.
 
+## Climb runs the same check
+
+[`climb.toml`](../climb.toml) sets Climb's `checks.command` to `bun run forge check`. `climb commit` runs it before saving a commit, and `climb submit` and `climb rename` run it before anything leaves the machine. A failing check saves and pushes nothing. Climb passes no `--base`, so these receipts record a `null` base. Climb runs the command in the worktree with the caller's environment, as a Git hook would, so run it only in a worktree whose contents you trust.
+
 ## Framing, paths and exit codes
 
 For a syntactically valid invocation, machine stdout is exactly one JSON object with `kind: "forge-check"` and `schemaVersion: 1`. Its TypeScript contract is [`CheckReceipt`](../src/check-types.ts). Invalid CLI syntax emits a separate `forge-check-input-error` discriminator and exits 2. Missing, malformed or unsupported output is not a valid nonpassing receipt.
