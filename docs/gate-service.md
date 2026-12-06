@@ -47,4 +47,7 @@ Each evaluation logs `gate.evaluated` with `latencyMs`, the time from the step f
 - Uninstall and delete the Forge gate App in the org settings. That revokes its key.
 - Delete the Buildkite notification service and revoke the read token.
 - Delete the `forge` Worker and its route with `cf`.
+- Delete the repo webhook on `outfitter-dev/forge` that points at the `forge-check` pipeline (hook 721587547, pull request events only), then the `forge-check` pipeline and the `forge-pr` cluster (`73ca74b3-93ae-472b-913d-d5799ea8b268`). The older `forge` pipeline is separate and untouched.
 - Nothing else depends on the Worker while the check is report-only.
+
+The gate does not need Buildkite's own commit statuses, so `forge-check` needs no personal GitHub authorization in Buildkite. Those statuses are the path pull request code can spoof, which is why the gate reads the build record instead.
