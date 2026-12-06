@@ -1,0 +1,4 @@
+# Climb settings for Forge. `climb commit`, `climb submit` and `climb rename`
+# run the same `forge check` that the pre-push hook and CI run.
+[checks]
+command = "bun run forge check"
