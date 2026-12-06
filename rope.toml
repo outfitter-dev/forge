@@ -1,5 +1,5 @@
 pilot = 0
-include = ["**/*.md"]
+include = ["**/*.md", "**/*.ts", "**/*.json"]
 
 [markdown]
 enabled = true
@@ -7,6 +7,20 @@ links = true
 
 [toml]
 enabled = false
+
+# The shared lint, formatter and TypeScript configs. The root configs extend
+# the copies Ropes keeps under `.ropes/configs/presets/`.
+[lint]
+enabled = true
+preset = true
+
+[format]
+enabled = true
+preset = true
+
+[typescript]
+enabled = true
+preset = true
 
 # Keep the dated closeout's prose as recorded, and still check its local links.
 [[overrides]]

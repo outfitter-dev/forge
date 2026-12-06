@@ -100,6 +100,11 @@ test("Markdown advice runs independently of the existing CI check", () => {
     readFileSync(path.join(source, ".github/workflows/ci.yml"), "utf-8")
   );
   expect(manifest.scripts.check).not.toContain("ropes");
+  const blocking = manifest.scripts["rope:check"]?.split(" ") ?? [];
+  expect(blocking.slice(0, 2)).toEqual(["rope", "check"]);
+  expect(blocking.filter((entry) => /\.md$|^docs\b|^\.$/u.test(entry))).toEqual(
+    []
+  );
   expect(manifest.scripts["ropes:markdown"]).toBe("rope check --strict");
   expect(manifest.scripts["ropes:markdown:report"]).toBe(
     "bun src/ropes-markdown-report.ts"
@@ -147,7 +152,11 @@ test("Ropes keeps local link checks on the dated session closeout", () => {
     paths: [
       {
         path: "README.md",
-        steps: [{ adapter: "rumdl" }, { adapter: "lychee" }],
+        steps: [
+          { adapter: "rumdl" },
+          { adapter: "lychee" },
+          { adapter: "bun-fmt" },
+        ],
       },
       {
         path: closeout,
@@ -160,7 +169,7 @@ test("Ropes keeps local link checks on the dated session closeout", () => {
             value: false,
           }),
         ]),
-        steps: [{ adapter: "lychee" }],
+        steps: [{ adapter: "lychee" }, { adapter: "bun-fmt" }],
       },
     ],
   });
