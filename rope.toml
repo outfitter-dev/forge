@@ -1,5 +1,12 @@
 pilot = 0
-include = ["**/*.md", "**/*.ts", "**/*.json"]
+include = [
+  "**/*.md",
+  "**/*.ts",
+  "**/*.js",
+  "**/*.json",
+  "**/*.yml",
+  "**/*.toml",
+]
 
 [markdown]
 enabled = true
