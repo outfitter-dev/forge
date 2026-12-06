@@ -16,9 +16,25 @@ Commit statuses are never trusted on their own, because steps uploaded by pull r
 
 Each step below needs an owner's sign-in. Do them in this order, because the Worker must exist before secrets can be set on it.
 
-1. **Pipeline settings.** In a cluster with no trusted queues, define the check step in the pipeline settings with `key: forge-check`, ahead of any `pipeline upload`. Turn on GitHub status publishing. Put the pipeline UUID in `BUILDKITE_PIPELINE_ID` in [`cloudflare.config.ts`](../cloudflare.config.ts); until then no build matches and nothing is posted.
+1. **Cluster and pipeline.** Create a cluster with one hosted `linux-medium` queue and no trusted queues or secrets, and a new pipeline in it connected to `outfitter-dev/forge`. It builds pull requests only, with fork builds off and GitHub status publishing on. The existing `forge` pipeline and its trusted lanes stay untouched as the fallback until this slice passes. Define exactly one settings step, with no plugins and no `pipeline upload` after it (hosted agents cannot verify signed steps, so only settings-defined steps are trusted):
+
+   ```yaml
+   steps:
+     - key: forge-check
+       label: forge check
+       agents:
+         queue: linux-medium
+       command: |
+         curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
+         export PATH="$HOME/.bun/bin:$PATH"
+         bun install --frozen-lockfile
+         bun run forge check
+         bun test tests/cli.test.ts
+   ```
+
+   Put the new pipeline's UUID and slug in `BUILDKITE_PIPELINE_ID` and `BUILDKITE_PIPELINE_SLUG` in [`cloudflare.config.ts`](../cloudflare.config.ts); until then no build matches and nothing is posted.
 2. **Deploy.** From a clean checkout of `main`, run `bunx cf deploy --tag "$(git rev-parse HEAD)"`, then set `BUILDKITE_API_TOKEN` (a token with `read_builds` on the outfitter organization only) and `BUILDKITE_WEBHOOK_SECRET` with `bunx cf workers secrets update`.
-3. **Buildkite webhook.** Under **Settings → Notification Services**, add a Webhook pointing at `https://forge.outfitter.dev/webhooks/buildkite`, in signature mode (`X-Buildkite-Signature`) with the same secret, subscribed to `job.finished`, `build.finished` and `ping` for the forge pipeline.
+3. **Buildkite webhook.** Under **Settings → Notification Services**, add a Webhook pointing at `https://forge.outfitter.dev/webhooks/buildkite`, in signature mode (`X-Buildkite-Signature`) with the same secret, subscribed to `job.finished`, `build.finished` and `ping` for the new pipeline.
 4. **Create the App.** From a forge checkout signed in to `cf`, run `bun scripts/gate-app-convert.ts`. It prints a loopback address; open it as an org owner and click Create on GitHub. GitHub returns the one-time code to that loopback address, never to the Worker, so the code stays out of Cloudflare logs. The script exchanges the code and pipes the private key, client ID and webhook secret to `cf` on stdin (never as arguments). The key lands in a non-extractable `secret_key` binding. Nothing is written to disk.
 5. **Install** the App on `outfitter-dev/forge` only.
 
