@@ -32,7 +32,7 @@ Each step below needs an owner's sign-in. Do them in this order, because the Wor
          bun test tests/cli.test.ts
    ```
 
-   Put the new pipeline's UUID and slug in `BUILDKITE_PIPELINE_ID` and `BUILDKITE_PIPELINE_SLUG` in [`cloudflare.config.ts`](../cloudflare.config.ts); until then no build matches and nothing is posted.
+   Put the new pipeline's UUID and slug in `BUILDKITE_PIPELINE_ID` and `BUILDKITE_PIPELINE_SLUG` in [`cloudflare.config.ts`](../cloudflare.config.ts) (set to `forge-check`, `01a24d62-94ab-4322-9b4c-73ac54809449`, in cluster `forge-pr`).
 2. **Deploy.** From a clean checkout of `main`, run `bunx cf deploy --tag "$(git rev-parse HEAD)"`, then set `BUILDKITE_API_TOKEN` (a token with `read_builds` on the outfitter organization only) and `BUILDKITE_WEBHOOK_SECRET` with `bunx cf workers secrets update`.
 3. **Buildkite webhook.** Under **Settings → Notification Services**, add a Webhook pointing at `https://forge.outfitter.dev/webhooks/buildkite`, in signature mode (`X-Buildkite-Signature`) with the same secret, subscribed to `job.finished`, `build.finished` and `ping` for the new pipeline.
 4. **Create the App.** From a forge checkout signed in to `cf`, run `bun scripts/gate-app-convert.ts`. It prints a loopback address; open it as an org owner and click Create on GitHub. GitHub returns the one-time code to that loopback address, never to the Worker, so the code stays out of Cloudflare logs. The script exchanges the code and pipes the private key, client ID and webhook secret to `cf` on stdin (never as arguments). The key lands in a non-extractable `secret_key` binding. Nothing is written to disk.

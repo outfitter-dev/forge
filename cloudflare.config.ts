@@ -20,8 +20,8 @@ export default defineConfig({
       BUILDKITE_API_TOKEN: bindings.secret(),
       BUILDKITE_ORGANIZATION: bindings.text("outfitter"),
       // Fails closed until set: no build matches a placeholder pipeline ID.
-      BUILDKITE_PIPELINE_ID: bindings.text("set-before-deploy"),
-      BUILDKITE_PIPELINE_SLUG: bindings.text("forge"),
+      BUILDKITE_PIPELINE_ID: bindings.text("01a24d62-94ab-4322-9b4c-73ac54809449"),
+      BUILDKITE_PIPELINE_SLUG: bindings.text("forge-check"),
       BUILDKITE_STEP_KEY: bindings.text("forge-check"),
       BUILDKITE_WEBHOOK_SECRET: bindings.secret(),
       FORGE_REPOSITORY: bindings.text("outfitter-dev/forge"),
