@@ -100,6 +100,11 @@ test("Markdown advice runs independently of the existing CI check", () => {
     readFileSync(path.join(source, ".github/workflows/ci.yml"), "utf-8")
   );
   expect(manifest.scripts.check).not.toContain("ropes");
+  const blocking = manifest.scripts["rope:check"]?.split(" ") ?? [];
+  expect(blocking.slice(0, 2)).toEqual(["rope", "check"]);
+  expect(blocking.filter((entry) => /\.md$|^docs\b|^\.$/u.test(entry))).toEqual(
+    []
+  );
   expect(manifest.scripts["ropes:markdown"]).toBe("rope check --strict");
   expect(manifest.scripts["ropes:markdown:report"]).toBe(
     "bun src/ropes-markdown-report.ts"
@@ -147,7 +152,11 @@ test("Ropes keeps local link checks on the dated session closeout", () => {
     paths: [
       {
         path: "README.md",
-        steps: [{ adapter: "rumdl" }, { adapter: "lychee" }],
+        steps: [
+          { adapter: "rumdl" },
+          { adapter: "lychee" },
+          { adapter: "bun-fmt" },
+        ],
       },
       {
         path: closeout,
@@ -160,7 +169,7 @@ test("Ropes keeps local link checks on the dated session closeout", () => {
             value: false,
           }),
         ]),
-        steps: [{ adapter: "lychee" }],
+        steps: [{ adapter: "lychee" }, { adapter: "bun-fmt" }],
       },
     ],
   });
@@ -222,3 +231,47 @@ test.each([
     });
   }
 );
+
+test("the blocking Ropes check plans the shipped canary, workflows and root configs", () => {
+  const selected = (manifest.scripts["rope:check"] ?? "").split(" ").slice(2);
+  const representative = [
+    "canary/index.js",
+    ".github/workflows/ci.yml",
+    "climb.toml",
+    "lefthook.yml",
+  ];
+  for (const file of representative) {
+    expect(
+      selected.some((entry) => file === entry || file.startsWith(`${entry}/`))
+    ).toBe(true);
+  }
+  const explained = Bun.spawnSync(
+    ["bunx", "--no-install", "rope", "explain", "--json", ...representative],
+    { cwd: source }
+  );
+  expect(explained.exitCode).toBe(0);
+  const plan: unknown = JSON.parse(explained.stdout.toString());
+  const planned = new Set<string>();
+  if (
+    typeof plan === "object" &&
+    plan !== null &&
+    "batches" in plan &&
+    Array.isArray(plan.batches)
+  ) {
+    for (const batch of plan.batches) {
+      if (
+        typeof batch === "object" &&
+        batch !== null &&
+        "paths" in batch &&
+        Array.isArray(batch.paths)
+      ) {
+        for (const entry of batch.paths) {
+          if (typeof entry === "string") {
+            planned.add(entry);
+          }
+        }
+      }
+    }
+  }
+  expect([...planned].toSorted()).toEqual(representative.toSorted());
+});

@@ -11,15 +11,17 @@ bun run check
 
 | Command | Responsibility |
 | --- | --- |
-| `bun run lint` | `oxlint --deny-warnings .`; warnings and errors fail the gate. |
-| `bun run format:check` | `oxfmt --check .`; Markdown prose is not hard-wrapped. |
-| `bun run typecheck` | `bun check --no-script`; native checking with the repository tsconfig. |
+| `bun run rope:check` | `rope check` over the code, JSON and config paths: Oxlint with the Ropes lint preset, Bun's formatter and Bun's type check. Any finding or incomplete step fails the gate. |
+| `bun run typecheck` | `bun check --no-script`; native checking of the whole tsconfig project. |
 | `bun run test` | Offline Bun tests; an empty suite is not allowed. |
-| `bun run check` | Lint, formatting, native typechecking, then tests. |
+| `bun run check` | `rope:check`, native typechecking, then tests. |
+| `bun run format` | `rope fix` over the same paths. |
+
+`rope:check` names its paths and leaves Markdown out. Markdown needs rumdl and Lychee, which the CI `check` job and the Buildkite project lane do not install, so it stays in the [advisory Markdown job](../README.md#advisory-markdown-check), which runs `rope check --strict` over everything, Markdown formatting included.
 
 `--no-script` explicitly selects Bun's typechecker even though `package.json` also defines an aggregate `check` script. Use the explicit typecheck command for typechecking alone; do not replace it with an ambiguous bare `bun check`. See [Bun's check-script behavior](https://github.com/oven-sh/bun/blob/main/docs/runtime/check.mdx#if-packagejson-has-a-check-script).
 
-The strict tsconfig is unchanged: it includes `src/**/*.ts`, `tests/**/*.ts`, and root `*.config.ts`, with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noFallthroughCasesInSwitch`, and `noEmit`. Both Oxc configuration files remain checked. Output/cache directories stay excluded. Lint uses the Ultracite core preset with a Node environment, read-only `Bun` global, and explicit generated-output ignores. Formatting preserves the Ultracite preset and `proseWrap: "never"`.
+`tsconfig.json`, `oxlint.config.ts` and `oxfmt.config.ts` extend the Ropes presets under `.ropes/configs/presets/`, which Ropes 0.1.0 writes and `rope doctor --fix` keeps current; do not edit those copies. The tsconfig keeps Forge's own strict options and `include` list on top of the preset. The lint preset is Ultracite core with type-aware linting through `tsrs`. Forge switches off the type-aware rules it does not pass yet, and [FOR-98](https://linear.app/outfitter/issue/FOR-98) turns them back on one at a time. The formatter preset keeps Ultracite's settings and `proseWrap: "never"`.
 
 ## Pins and editor decision
 

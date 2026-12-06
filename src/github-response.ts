@@ -23,7 +23,10 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
 export const present = (value: unknown): boolean =>
   value !== undefined && value !== null;
 
-export const record = (value: unknown, path: string): Record<string, unknown> =>
+export const record = (
+  value: unknown,
+  path: string
+): Record<string, unknown> =>
   isRecord(value) ? value : fail(path, "an object");
 
 export const list = (value: unknown, path: string): unknown[] =>

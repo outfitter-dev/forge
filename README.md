@@ -41,11 +41,11 @@ bun install --frozen-lockfile
 bun run forge check
 ```
 
-The commands check lint with oxlint (warnings fail), formatting with oxfmt, strict types with `bun check --no-script`, and Bun tests. Lint and formatting use Ultracite presets with Markdown prose wrapping disabled. [Tooling qualification and editor guidance](docs/tooling.md) records the accepted Ranger reference, strict/config-file checks, and the decision to omit a separate editor TypeScript pin. Run `bun run format` to apply formatting. [Forge check](docs/forge-check.md) invokes the existing `bun run check` aggregate from explicit `forge.json` configuration and records local execution observations. CLI, direct hook qualification and CI use that same operation; receipts do not authenticate a producer or skip CI. [Verification evidence](docs/verification-evidence.md) is a separate pure operation that derives lint, test and build gate evidence from those receipts under a check mapping the trusted caller supplies. Hooks are configured without installation during dependency setup; activation requires checkout-owner coordination. No secrets or global machine setup are needed.
+The check runs `rope check` over the code and config files (Oxlint with the Ropes lint preset, formatting and a type check), then strict types with `bun check --no-script`, then Bun tests. Lint and formatting use the [Ropes](https://github.com/outfitter-dev/ropes) 0.1.0 presets, which build on Ultracite with Markdown prose wrapping disabled. [Tooling qualification and editor guidance](docs/tooling.md) records the accepted Ranger reference, strict/config-file checks, and the decision to omit a separate editor TypeScript pin. Run `bun run format` to apply formatting. [Forge check](docs/forge-check.md) invokes the existing `bun run check` aggregate from explicit `forge.json` configuration and records local execution observations. CLI, direct hook qualification and CI use that same operation; receipts do not authenticate a producer or skip CI. [Verification evidence](docs/verification-evidence.md) is a separate pure operation that derives lint, test and build gate evidence from those receipts under a check mapping the trusted caller supplies. Hooks are configured without installation during dependency setup; activation requires checkout-owner coordination. No secrets or global machine setup are needed.
 
 ## Advisory Markdown check
 
-Forge pins `@ropes/cli@0.1.0-canary.5`. With Bun and mise available, run this check from the repository root after bootstrap.
+Forge pins `@ropes/cli@0.1.0`. With Bun and mise available, run this check from the repository root after bootstrap. It is advisory until the CI `check` job and the Buildkite lane install rumdl and Lychee.
 
 ```sh
 mise install
@@ -55,7 +55,7 @@ mise exec -- bun run rope explain docs/session-closeout.md
 
 The pinned rumdl checks Markdown style and Lychee checks local links offline. The dated session closeout keeps its original prose and still gets local link checks. The initial [ROPE-19 baseline](https://linear.app/outfitter/issue/ROPE-19) covered 42 Markdown files and reported one list-spacing finding in `docs/review-ledger-store.md`, with all checks completing.
 
-To regenerate the managed Markdown files, bootstrap the [Ropes source used for these configs](https://github.com/outfitter-dev/ropes/tree/80a209abeb53118d7ced0d5938f6db3628131338), set `ROPES_SOURCE` to the absolute path of that checkout, and run `mise exec -- bun "$ROPES_SOURCE/packages/cli/src/cli.ts" doctor --fix` from Forge.
+To regenerate the managed preset files, run `mise exec -- bunx --no-install rope doctor --fix` from Forge.
 
 The GitHub **Ropes Markdown (advisory)** job reports findings in its log and runs alongside `bun run forge check`. The job reads JSON from Ropes and validates it with the matching core parser before rendering the human report. Run `mise exec -- bun run ropes:markdown:report` to exercise the same path locally. Both commands keep Ropes’ exit codes so you can distinguish findings from an incomplete check.
 
