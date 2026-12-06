@@ -33,6 +33,8 @@ Each step below needs an owner's sign-in. Do them in this order, because the Wor
    ```
 
    Put the new pipeline's UUID and slug in `BUILDKITE_PIPELINE_ID` and `BUILDKITE_PIPELINE_SLUG` in [`cloudflare.config.ts`](../cloudflare.config.ts) (set to `forge-check`, `01a24d62-94ab-4322-9b4c-73ac54809449`, in cluster `forge-pr`).
+
+   Add a repository webhook on `outfitter-dev/forge` pointing at the pipeline's Buildkite webhook URL, sending **Pull requests** and **Pushes**. Buildkite builds a pull request from its `opened` delivery, but later commits on a same-repo pull request build from the `push` event; `synchronize` alone creates no build ([Buildkite docs](https://buildkite.com/docs/pipelines/source-control/github)). Keep **Build branches** off so pushes only build branches with an open pull request.
 2. **Deploy.** From a clean checkout of `main`, run `bunx cf deploy --tag "$(git rev-parse HEAD)"`, then set `BUILDKITE_API_TOKEN` (a token with `read_builds` on the outfitter organization only) and `BUILDKITE_WEBHOOK_SECRET` with `bunx cf workers secrets update`.
 3. **Buildkite webhook.** Under **Settings → Notification Services**, add a Webhook pointing at `https://forge.outfitter.dev/webhooks/buildkite`, in signature mode (`X-Buildkite-Signature`) with the same secret, subscribed to `job.finished`, `build.finished` and `ping` for the new pipeline.
 4. **Create the App.** From a forge checkout signed in to `cf`, run `bun scripts/gate-app-convert.ts`. It prints a loopback address; open it as an org owner and click Create on GitHub. GitHub returns the one-time code to that loopback address, never to the Worker, so the code stays out of Cloudflare logs. The script exchanges the code and pipes the private key, client ID and webhook secret to `cf` on stdin (never as arguments). The key lands in a non-extractable `secret_key` binding. Nothing is written to disk.
@@ -47,7 +49,7 @@ Each evaluation logs `gate.evaluated` with `latencyMs`, the time from the step f
 - Uninstall and delete the Forge gate App in the org settings. That revokes its key.
 - Delete the Buildkite notification service and revoke the read token.
 - Delete the `forge` Worker and its route with `cf`.
-- Delete the repo webhook on `outfitter-dev/forge` that points at the `forge-check` pipeline (hook 721587547, pull request events only), then the `forge-check` pipeline and the `forge-pr` cluster (`73ca74b3-93ae-472b-913d-d5799ea8b268`). The older `forge` pipeline is separate and untouched.
+- Delete the repo webhook on `outfitter-dev/forge` that points at the `forge-check` pipeline (hook 721587547, pull request and push events), then the `forge-check` pipeline and the `forge-pr` cluster (`73ca74b3-93ae-472b-913d-d5799ea8b268`). The older `forge` pipeline is separate and untouched.
 - Nothing else depends on the Worker while the check is report-only.
 
 The gate does not need Buildkite's own commit statuses, so `forge-check` needs no personal GitHub authorization in Buildkite. Those statuses are the path pull request code can spoof, which is why the gate reads the build record instead.
