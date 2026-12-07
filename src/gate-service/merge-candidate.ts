@@ -5,6 +5,7 @@ import type { GatePullRequest } from "./verdict.ts";
 export interface MergeCandidate {
   sha: string;
   pullSha: string;
+  baseSha: string | null;
   pull: GatePullRequest;
   invalid: boolean;
   unresolved: boolean;
@@ -40,7 +41,9 @@ const currentEntry = (
   fullName: string
 ): boolean =>
   entry.position === 1 &&
-  entry.state === "AWAITING_CHECKS" &&
+  (entry.state === "AWAITING_CHECKS" ||
+    entry.state === "MERGEABLE" ||
+    entry.state === "LOCKED") &&
   isCommitSha(main) &&
   isRecord(entry.baseCommit) &&
   entry.baseCommit.oid === main &&
@@ -81,6 +84,7 @@ const parseCandidate = (
       (thread) => isRecord(thread) && typeof thread.isResolved === "boolean"
     );
   return {
+    baseSha: isCommitSha(main) ? main : null,
     invalid:
       !singleton ||
       !currentEntry(entry, pull, main, fullName) ||

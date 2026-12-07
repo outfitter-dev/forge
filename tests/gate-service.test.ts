@@ -547,8 +547,8 @@ describe("routes", () => {
     await Promise.all(pending);
     expect(slept).toEqual([...LAGGED_STATUS_WAITS_MS]);
     expect(posted[0]).toMatchObject({
-      conclusion: "failure",
-      output: { title: "Blocked: the checks are still running" },
+      output: { title: "Waiting: the checks are still running" },
+      status: "in_progress",
     });
     expect(logs[0]).toMatchObject({
       lagRetries: LAGGED_STATUS_WAITS_MS.length,
@@ -569,7 +569,8 @@ describe("routes", () => {
     );
     await Promise.all(pending);
     expect(slept).toEqual([]);
-    expect(posted[0]).toMatchObject({ conclusion: "failure" });
+    expect(posted[0]).toMatchObject({ status: "in_progress" });
+    expect(posted[0]).not.toHaveProperty("conclusion");
   });
 
   test("Re-evaluate on the check run reads the same commit again", async () => {
@@ -607,7 +608,7 @@ describe("routes", () => {
     }
   );
 
-  test("a new push waits for its own Buildkite status", async () => {
+  test("a new push refreshes its current head and queue membership", async () => {
     const { deps, pending } = await harness();
     const response = await handleRequest(
       await githubRequest("pull_request", {
@@ -617,7 +618,8 @@ describe("routes", () => {
       deps
     );
     expect(response.status).toBe(202);
-    expect(pending).toHaveLength(0);
+    expect(pending).toHaveLength(1);
+    await Promise.all(pending);
   });
 
   test("an unsigned GitHub delivery is refused", async () => {

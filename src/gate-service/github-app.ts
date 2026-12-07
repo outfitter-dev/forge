@@ -1,4 +1,5 @@
 import { isRecord } from "../github-response.ts";
+import { isCommitSha } from "./check-run.ts";
 
 const API = "https://api.github.com";
 const USER_AGENT = "forge-gate";
@@ -141,7 +142,29 @@ export const readMergeQueue = async (
   if (!isRecord(body) || body.errors !== undefined || !isRecord(body.data)) {
     throw new GitHubAppError("merge queue read", response.status);
   }
-  return body.data.repository;
+  const repositoryData = body.data.repository;
+  if (!isRecord(repositoryData) || !("mergeQueue" in repositoryData)) {
+    throw new GitHubAppError("merge queue classification", response.status);
+  }
+  if (repositoryData.mergeQueue !== null) {
+    const queue = repositoryData.mergeQueue;
+    const entries = isRecord(queue) ? queue.entries : null;
+    if (
+      !isRecord(entries) ||
+      !isRecord(entries.pageInfo) ||
+      entries.pageInfo.hasNextPage !== false ||
+      !Array.isArray(entries.nodes) ||
+      !entries.nodes.every(
+        (entry) =>
+          isRecord(entry) &&
+          (entry.headCommit === null ||
+            (isRecord(entry.headCommit) && isCommitSha(entry.headCommit.oid)))
+      )
+    ) {
+      throw new GitHubAppError("merge queue classification", response.status);
+    }
+  }
+  return repositoryData;
 };
 
 /** Lists the pull requests GitHub associates with a commit. */

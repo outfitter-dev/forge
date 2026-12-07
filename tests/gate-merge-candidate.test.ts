@@ -51,6 +51,7 @@ const firstEntry = (value: ReturnType<typeof queue>) => {
 test("only a complete singleton entry binds the generated SHA to its current PR", () => {
   expect(mergeCandidates(queue(), REPO)).toEqual([
     {
+      baseSha: BASE,
       invalid: false,
       pull: { draft: false, labels: [], number: 12 },
       pullSha: HEAD,
@@ -198,10 +199,10 @@ test("passing generated and PR builds report on the generated SHA", async () => 
   });
 });
 
-test("ordinary PR evaluation succeeds independently of an unavailable queue API", async () => {
+test("positive PR evaluation defers when queue classification is unavailable", async () => {
   const { deps, posted } = await harness(["error"]);
-  await evaluateCommit(deps, HEAD);
-  expect(posted[0]).toMatchObject({ conclusion: "success", head_sha: HEAD });
+  await expect(evaluateCommit(deps, HEAD)).rejects.toThrow("merge queue read");
+  expect(posted).toHaveLength(0);
 });
 
 test.each(["failure", "pending"])(
@@ -209,7 +210,11 @@ test.each(["failure", "pending"])(
   async (state) => {
     const { deps, posted } = await harness([queue()], state);
     await evaluateCommit(deps, CANDIDATE);
-    expect(posted[0]).toMatchObject({ conclusion: "failure" });
+    expect(posted[0]).toMatchObject(
+      state === "pending"
+        ? { status: "in_progress" }
+        : { conclusion: "failure" }
+    );
   }
 );
 
@@ -291,7 +296,7 @@ test.each(["failure", "pending"])(
       posted
         .filter((check) => check.head_sha === CANDIDATE)
         .map((check) => check.conclusion)
-    ).toEqual(["success", "failure"]);
+    ).toEqual(["success", state === "pending" ? undefined : "failure"]);
   }
 );
 
@@ -305,7 +310,9 @@ test("a pending generated build invalidates its previous gate pass", async () =>
     posted
       .filter((check) => check.head_sha === CANDIDATE)
       .map((check) => check.conclusion)
-  ).toEqual(["success", "failure"]);
+  ).toEqual(["success", undefined]);
+  expect(posted.at(-1)).toMatchObject({ status: "in_progress" });
+  expect(posted.at(-1)).not.toHaveProperty("conclusion");
 });
 
 test("a pending PR build invalidates its previous gate pass", async () => {
@@ -318,5 +325,18 @@ test("a pending PR build invalidates its previous gate pass", async () => {
     posted
       .filter((check) => check.head_sha === HEAD)
       .map((check) => check.conclusion)
-  ).toEqual(["success", "failure"]);
+  ).toEqual(["success", undefined]);
+  expect(posted.at(-1)).toMatchObject({ status: "in_progress" });
+  expect(posted.at(-1)).not.toHaveProperty("conclusion");
+});
+
+test("a live entry advancing to MERGEABLE preserves its passing gate", async () => {
+  const advanced = queue();
+  firstEntry(advanced).state = "MERGEABLE";
+  const { deps, posted } = await harness([queue(), advanced]);
+  expect(await evaluateCommit(deps, CANDIDATE)).toMatchObject({
+    corrected: false,
+  });
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({ conclusion: "success" });
 });

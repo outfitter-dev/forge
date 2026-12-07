@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from "cf/config";
+import { bindings, defineConfig, exports } from "cf/config";
 
 // Outfitter's Cloudflare account (SQV).
 const accountId = "a99f870938c35bab699690600efd5a35";
@@ -24,10 +24,12 @@ export default defineConfig({
       // The label that holds a pull request, from forge-gate.json.
       FORGE_HOLD_LABEL: bindings.text("forge:hold"),
       FORGE_REPOSITORY: bindings.text("outfitter-dev/forge"),
+      FORGE_GATE_COORDINATOR: bindings.durableObject({ exportName: "ForgeGateCoordinator", worker: "forge" }),
       GITHUB_ORGANIZATION: bindings.text("outfitter-dev"),
       PUBLIC_URL: bindings.text("https://forge.outfitter.dev"),
     },
     name: "forge",
+    exports: { ForgeGateCoordinator: exports.durableObject({ storage: "sqlite" }) },
     observability: { enabled: true },
     previewUrls: false,
     workersDev: false,

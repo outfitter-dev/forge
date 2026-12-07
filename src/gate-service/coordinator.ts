@@ -1,0 +1,349 @@
+import { renderCheckRun } from "./check-run.ts";
+import type { Decided } from "./gate-reading.ts";
+import { evaluateCommit } from "./gate.ts";
+import type { GateDeps, GateJob } from "./gate.ts";
+import { appJwt, createCheckRun, installationToken } from "./github-app.ts";
+import { verdictFor } from "./verdict.ts";
+
+export const COORDINATOR_RETRY_MS = 5000;
+export const MAX_PENDING_COMMITS = 100;
+
+interface CandidateRecord {
+  decision: Decided;
+  dirty: boolean;
+  invalidated: boolean;
+  retired: boolean;
+  generation: number;
+}
+interface PendingWork {
+  job: GateJob;
+  generation: number;
+  pending?: boolean;
+}
+export interface CoordinatorState {
+  version: 1;
+  generation: number;
+  work: Record<string, PendingWork>;
+  candidates: Record<string, CandidateRecord>;
+}
+
+/** The adapter commits state and its alarm together before acknowledging work. */
+export interface CoordinatorStore {
+  read: () => CoordinatorState | undefined;
+  save: (state: CoordinatorState, alarmAt: number | null) => Promise<void>;
+}
+
+const emptyState = (): CoordinatorState => ({
+  candidates: {},
+  generation: 0,
+  version: 1,
+  work: {},
+});
+const pendingDecision = (decision: Decided): Decided => ({
+  ...decision,
+  verdict: verdictFor(["candidate-refresh-pending"]),
+});
+const hasWork = (state: CoordinatorState): boolean =>
+  Object.keys(state.work).length > 0 ||
+  Object.values(state.candidates).some((candidate) => candidate.dirty);
+const affects = (
+  job: GateJob,
+  sha: string,
+  candidate: CandidateRecord
+): boolean =>
+  job.options.refreshAll === true ||
+  job.sha === sha ||
+  job.sha === candidate.decision.candidatePullHead ||
+  (job.options.refreshPull !== undefined &&
+    job.options.refreshPull === candidate.decision.candidatePullNumber);
+
+/** One repository/branch owns one durable outbox and one publication sequence. */
+export class GateCoordinator {
+  private tail: Promise<void> = Promise.resolve();
+  private readonly store: CoordinatorStore;
+  private readonly deps: GateDeps;
+
+  constructor(store: CoordinatorStore, deps: GateDeps) {
+    this.store = store;
+    this.deps = deps;
+  }
+
+  private read(): CoordinatorState {
+    const state = this.store.read() ?? emptyState();
+    if (state.version !== 1) {
+      throw new Error("Unsupported Forge coordinator state");
+    }
+    return state;
+  }
+
+  private save(state: CoordinatorState): Promise<void> {
+    return this.store.save(
+      state,
+      hasWork(state) ? this.deps.now() + COORDINATOR_RETRY_MS : null
+    );
+  }
+
+  /** Called during object construction only when no alarm already exists. */
+  recover(): Promise<void> {
+    return this.save(this.read());
+  }
+
+  async receive(job: GateJob): Promise<void> {
+    const state = this.read();
+    const affected = Object.entries(state.candidates).filter(
+      ([sha, candidate]) => affects(job, sha, candidate)
+    );
+    const full =
+      state.work[job.sha] === undefined &&
+      Object.keys(state.work).length >= MAX_PENDING_COMMITS;
+    if (full && affected.length === 0) {
+      throw new Error("Forge coordinator is full; retry this delivery");
+    }
+    state.generation += 1;
+    for (const [, candidate] of affected) {
+      candidate.dirty = true;
+      candidate.generation = state.generation;
+    }
+    // Known candidate invalidations have a separate durable slot and cannot
+    // be crowded out by unrelated ordinary PR refreshes.
+    if (!full) {
+      const previous = state.work[job.sha]?.job;
+      state.work[job.sha] = {
+        generation: state.generation,
+        job: { ...job, options: { ...previous?.options, ...job.options } },
+      };
+    }
+    await this.save(state);
+  }
+
+  /** Serializes external publications without blocking incoming invalidations. */
+  drain(): Promise<void> {
+    const running = this.tail.then(() => this.run());
+    // oxlint-disable-next-line promise/prefer-await-to-callbacks -- The next publication must proceed even if this tail failed.
+    this.tail = running.catch((error: unknown) => {
+      this.deps.log({
+        error: String(error),
+        event: "gate.coordinator-storage-failed",
+      });
+    });
+    return running;
+  }
+
+  private async publish(
+    generation: number,
+    sha: string,
+    decision: Decided,
+    write: (value: Decided) => Promise<number>
+  ): Promise<number> {
+    let state = this.read();
+    if (decision.candidate === true) {
+      const candidate = {
+        decision,
+        dirty: true,
+        generation: state.candidates[sha]?.generation ?? generation,
+        invalidated: false,
+        retired: false,
+      };
+      const relevant = Object.values(state.work)
+        .filter((work) => affects(work.job, sha, candidate))
+        .map((work) => work.generation);
+      candidate.generation = Math.max(candidate.generation, ...relevant);
+      state.candidates[sha] = candidate;
+      // The candidate-to-PR mapping and a retry alarm exist before green can
+      // leave this object, including when the process dies during the write.
+      await this.save(state);
+    }
+    state = this.read();
+    const revision =
+      state.candidates[sha]?.generation ??
+      state.work[sha]?.generation ??
+      generation;
+    const current =
+      revision <= generation ? decision : pendingDecision(decision);
+    const id = await write(current);
+    state = this.read();
+    const work = state.work[sha];
+    if (work !== undefined && work.generation <= generation) {
+      work.pending = current.verdict.conclusion === "pending";
+    }
+    const candidate = state.candidates[sha];
+    if (candidate !== undefined) {
+      candidate.decision = current;
+      candidate.dirty =
+        candidate.generation > generation ||
+        current.verdict.conclusion === "pending";
+      candidate.invalidated = current.verdict.conclusion !== "success";
+      candidate.retired =
+        current.retiredCandidate === true &&
+        !candidate.dirty &&
+        current.verdict.conclusion === "failure";
+    }
+    await this.save(state);
+    return id;
+  }
+
+  private evaluationDeps(generation: number): GateDeps {
+    return {
+      ...this.deps,
+      knownCandidate: (sha) => this.read().candidates[sha]?.decision,
+      publish: (sha, decision, write) =>
+        this.publish(generation, sha, decision, write),
+    };
+  }
+
+  private async invalidateKnown(): Promise<void> {
+    const records = Object.entries(this.read().candidates).filter(
+      ([, candidate]) => candidate.dirty && !candidate.invalidated
+    );
+    if (records.length === 0) {
+      return;
+    }
+    const { env } = this.deps;
+    if (!env.GITHUB_APP_PRIVATE_KEY || !env.GITHUB_APP_CLIENT_ID) {
+      throw new Error("GitHub App is unavailable for candidate invalidation");
+    }
+    const jwt = await appJwt(
+      env.GITHUB_APP_PRIVATE_KEY,
+      env.GITHUB_APP_CLIENT_ID,
+      this.deps.now()
+    );
+    const token = await installationToken(
+      this.deps.fetch,
+      jwt,
+      env.FORGE_REPOSITORY
+    );
+    for (const [sha, record] of records) {
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- Candidate writes share one publication order.
+        await this.invalidateOne(sha, record, token);
+      } catch (error) {
+        this.deps.log({
+          error: String(error),
+          event: "gate.coordinator-retry",
+          sha,
+        });
+      }
+    }
+  }
+
+  private async invalidateOne(
+    sha: string,
+    record: CandidateRecord,
+    token: string
+  ): Promise<void> {
+    await createCheckRun(
+      this.deps.fetch,
+      token,
+      this.deps.env.FORGE_REPOSITORY,
+      renderCheckRun({
+        context: this.deps.env.BUILDKITE_STATUS_CONTEXT,
+        holdLabel: this.deps.env.FORGE_HOLD_LABEL,
+        now: this.deps.now(),
+        sha,
+        status: record.decision.status,
+        verdict: pendingDecision(record.decision).verdict,
+      })
+    );
+    const state = this.read();
+    const current = state.candidates[sha];
+    if (current !== undefined) {
+      current.invalidated = true;
+      await this.save(state);
+    }
+  }
+
+  private async evaluate(
+    sha: string,
+    generation: number,
+    job?: GateJob
+  ): Promise<void> {
+    const result = await evaluateCommit(
+      this.evaluationDeps(generation),
+      sha,
+      job?.options
+    );
+    this.deps.log({
+      ...result,
+      event: "gate.evaluated",
+      generation,
+      sha,
+      source: job?.source ?? "coordinator:retry",
+    });
+    if (
+      this.read().candidates[sha]?.dirty === true &&
+      result.outcome === "skipped"
+    ) {
+      throw new Error("Candidate refresh has incomplete evidence");
+    }
+  }
+
+  private async run(): Promise<void> {
+    try {
+      await this.invalidateKnown();
+      const snapshot = this.read();
+      const [selected] = Object.entries(snapshot.work);
+      const { generation } = snapshot;
+      let selectedDone = false;
+      if (selected !== undefined) {
+        selectedDone = await this.attempt(
+          selected[0],
+          generation,
+          selected[1].job
+        );
+      }
+      await this.invalidateKnown();
+      const dirty = Object.entries(this.read().candidates).filter(
+        ([sha, candidate]) =>
+          candidate.dirty && (sha !== selected?.[0] || !selectedDone)
+      );
+      for (const [sha] of dirty) {
+        // oxlint-disable-next-line no-await-in-loop -- All candidate publications use this single sequence.
+        await this.attempt(sha, generation);
+      }
+      await this.invalidateKnown();
+      const state = this.read();
+      if (
+        selected !== undefined &&
+        state.work[selected[0]]?.generation === selected[1].generation
+      ) {
+        const current = state.work[selected[0]];
+        state.work = Object.fromEntries(
+          Object.entries(state.work).filter(([sha]) => sha !== selected[0])
+        );
+        if (!selectedDone || current?.pending === true) {
+          state.work[selected[0]] = current ?? selected[1];
+        }
+      }
+      state.candidates = Object.fromEntries(
+        Object.entries(state.candidates).filter(
+          ([, candidate]) => !candidate.retired || candidate.dirty
+        )
+      );
+      await this.save(state);
+    } catch (error) {
+      this.deps.log({
+        error: error instanceof Error ? error.message : String(error),
+        event: "gate.coordinator-retry",
+      });
+      await this.save(this.read());
+    }
+  }
+
+  private async attempt(
+    sha: string,
+    generation: number,
+    job?: GateJob
+  ): Promise<boolean> {
+    try {
+      await this.evaluate(sha, generation, job);
+      return true;
+    } catch (error) {
+      this.deps.log({
+        error: error instanceof Error ? error.message : String(error),
+        event: "gate.coordinator-retry",
+        sha,
+      });
+      return false;
+    }
+  }
+}

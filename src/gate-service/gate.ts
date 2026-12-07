@@ -38,6 +38,13 @@ export interface GateEnv {
 }
 
 export interface GateDeps {
+  knownCandidate?: (sha: string) => Decided | undefined;
+  publish?: (
+    sha: string,
+    decided: Decided,
+    write: (value: Decided) => Promise<number>
+  ) => Promise<number>;
+  dispatch?: (job: GateJob) => Promise<void>;
   env: GateEnv;
   fetch: Fetch;
   now: () => number;
@@ -46,6 +53,12 @@ export interface GateDeps {
   sleep: (ms: number) => Promise<void>;
   /** Keeps work alive after the response (Worker `ctx.waitUntil`). */
   waitUntil: (work: Promise<unknown>) => void;
+}
+
+export interface GateJob {
+  source: string;
+  sha: string;
+  options: EvaluateOptions;
 }
 
 export type EvaluationResult =
@@ -73,6 +86,7 @@ export interface EvaluateOptions {
    * sees no final trusted status is repeated after short waits.
    */
   awaitFinal?: boolean;
+  refreshAll?: boolean;
 }
 
 /** Waits between re-reads when the API lags a final-status webhook. */
@@ -116,7 +130,7 @@ export const evaluateCommit = async (
   );
   const token = await installationToken(deps.fetch, jwt, env.FORGE_REPOSITORY);
   const read = (): Promise<Reading> => readGateCommit(deps, token, sha, policy);
-  const post = (decided: Decided): Promise<number> =>
+  const write = (decided: Decided): Promise<number> =>
     createCheckRun(
       deps.fetch,
       token,
@@ -130,6 +144,10 @@ export const evaluateCommit = async (
         verdict: decided.verdict,
       })
     );
+  const post = (decided: Decided): Promise<number> =>
+    deps.publish === undefined
+      ? write(decided)
+      : deps.publish(sha, decided, write);
   // Each re-read waits for the one before it, so the reads are sequential.
   const readUntilFinal = async (
     reading: Reading,
@@ -289,7 +307,12 @@ const accepted = (
   source: string,
   sha: string,
   options: EvaluateOptions = {}
-): Response => {
+): Promise<Response> => {
+  if (deps.dispatch !== undefined) {
+    return deps
+      .dispatch({ options, sha, source })
+      .then(() => Response.json({ accepted: true }, { status: 202 }));
+  }
   const work = async () => {
     await evaluateAndLog(deps, source, sha, options);
     // Let a final-status evaluation settle API lag before reading its
@@ -302,7 +325,7 @@ const accepted = (
     }
   };
   deps.waitUntil(work());
-  return Response.json({ accepted: true }, { status: 202 });
+  return Promise.resolve(Response.json({ accepted: true }, { status: 202 }));
 };
 
 const ignored = (detail: Record<string, unknown>): Response =>
@@ -314,7 +337,7 @@ const FINAL_STATES = new Set(["error", "failure", "success"]);
 const handleStatus = (
   payload: Record<string, unknown>,
   deps: GateDeps
-): Response => {
+): Response | Promise<Response> => {
   const { context, sha, state } = payload;
   const wanted =
     context === deps.env.BUILDKITE_STATUS_CONTEXT &&
@@ -332,7 +355,7 @@ const handleStatus = (
 const handleCheckRun = (
   payload: Record<string, unknown>,
   deps: GateDeps
-): Response => {
+): Response | Promise<Response> => {
   const { action } = payload;
   const requested = isRecord(payload.requested_action)
     ? payload.requested_action.identifier
@@ -354,6 +377,10 @@ const PULL_REQUEST_ACTIONS = new Set([
   "ready_for_review",
   "reopened",
   "unlabeled",
+  "synchronize",
+  "closed",
+  "enqueued",
+  "dequeued",
 ]);
 
 /** Draft and hold changes re-decide the pull request's current head. */
@@ -361,7 +388,7 @@ const handlePullRequest = (
   payload: Record<string, unknown>,
   deps: GateDeps,
   event = "pull_request"
-): Response => {
+): Response | Promise<Response> => {
   const { action } = payload;
   const sha =
     isRecord(payload.pull_request) && isRecord(payload.pull_request.head)
@@ -376,7 +403,12 @@ const handlePullRequest = (
         sha,
         isRecord(payload.pull_request) &&
           typeof payload.pull_request.number === "number"
-          ? { refreshPull: payload.pull_request.number }
+          ? {
+              refreshPull: payload.pull_request.number,
+              ...(action === "enqueued" || action === "dequeued"
+                ? { refreshAll: true }
+                : {}),
+            }
           : {}
       )
     : ignored({ action, event: "pull_request" });
@@ -422,6 +454,15 @@ const handleGitHub = async (
   }
   if (event === "pull_request") {
     return handlePullRequest(payload, deps);
+  }
+  if (
+    event === "push" &&
+    payload.ref === "refs/heads/main" &&
+    isCommitSha(payload.after)
+  ) {
+    return accepted(deps, "github:push.main", payload.after, {
+      refreshAll: true,
+    });
   }
   if (
     event === "pull_request_review" ||

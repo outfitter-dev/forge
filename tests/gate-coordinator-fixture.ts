@@ -1,0 +1,306 @@
+import { GateCoordinator } from "../src/gate-service/coordinator.ts";
+import type {
+  CoordinatorState,
+  CoordinatorStore,
+} from "../src/gate-service/coordinator.ts";
+import type { GateDeps, GateJob } from "../src/gate-service/gate.ts";
+import worker from "../src/gate-service/worker-handler.ts";
+
+export const CANDIDATE = "c".repeat(40);
+export const HEAD = "a".repeat(40);
+export const BASE = "b".repeat(40);
+export const REPOSITORY = "outfitter-dev/forge";
+const NOW = Date.parse("2026-12-07T20:00:00Z");
+const connection = <T>(nodes: T[]) => ({
+  nodes,
+  pageInfo: { hasNextPage: false },
+});
+
+export const coordinatorFixture = async () => {
+  let state: CoordinatorState | undefined;
+  let alarmAt: number | null = null;
+  const store: CoordinatorStore = {
+    read: () => structuredClone(state),
+    save: (next, alarm) => {
+      state = structuredClone(next);
+      alarmAt = alarm;
+      return Promise.resolve();
+    },
+  };
+  const control: {
+    beforeWrite: ((body: Record<string, unknown>) => Promise<void>) | undefined;
+    candidateAlsoPr: boolean;
+    candidateState: string;
+    held: boolean;
+    draft: boolean;
+    queueAvailable: boolean;
+    queuePresent: boolean;
+    queueHead: string;
+    secondEntrant: boolean;
+    queueState: string;
+    sourceState: string;
+    writesAvailable: boolean;
+    failingSha?: string;
+  } = {
+    beforeWrite: undefined,
+    candidateAlsoPr: false,
+    candidateState: "success",
+    draft: false,
+    held: false,
+    queueAvailable: true,
+    queueHead: CANDIDATE,
+    queuePresent: true,
+    queueState: "AWAITING_CHECKS",
+    secondEntrant: false,
+    sourceState: "success",
+    writesAvailable: true,
+  };
+  const key = await crypto.subtle.generateKey(
+    {
+      hash: "SHA-256",
+      modulusLength: 2048,
+      name: "RSASSA-PKCS1-v1_5",
+      publicExponent: new Uint8Array([1, 0, 1]),
+    },
+    false,
+    ["sign", "verify"]
+  );
+  const posted: Record<string, unknown>[] = [];
+  const mappingBeforeGreen: boolean[] = [];
+  const logs: Record<string, unknown>[] = [];
+  const waiting: Promise<unknown>[] = [];
+  const routed: string[] = [];
+  const queueResponse = (): Response => {
+    if (!control.queueAvailable) {
+      return new Response("unavailable", { status: 503 });
+    }
+    return Response.json({
+      data: {
+        repository: {
+          mergeQueue: control.queuePresent
+            ? {
+                configuration: {
+                  maximumEntriesToBuild: 1,
+                  maximumEntriesToMerge: 1,
+                },
+                entries: connection([
+                  {
+                    baseCommit: { oid: BASE },
+                    headCommit: { oid: control.queueHead },
+                    id: "entry",
+                    position: 1,
+                    pullRequest: {
+                      baseRefName: "main",
+                      baseRefOid: BASE,
+                      headRefOid: HEAD,
+                      headRepository: { nameWithOwner: REPOSITORY },
+                      isDraft: false,
+                      labels: connection(
+                        control.held ? [{ name: "forge:hold" }] : []
+                      ),
+                      number: 12,
+                      reviewDecision: null,
+                      reviewThreads: connection([]),
+                      state: "OPEN",
+                    },
+                    state: control.queueState,
+                  },
+                  ...(control.secondEntrant
+                    ? [
+                        {
+                          baseCommit: { oid: BASE },
+                          headCommit: { oid: "d".repeat(40) },
+                          id: "second",
+                          position: 2,
+                          pullRequest: {
+                            baseRefName: "main",
+                            baseRefOid: BASE,
+                            headRefOid: "e".repeat(40),
+                            headRepository: { nameWithOwner: REPOSITORY },
+                            isDraft: false,
+                            labels: connection([]),
+                            number: 99,
+                            reviewDecision: null,
+                            reviewThreads: connection([]),
+                            state: "OPEN",
+                          },
+                          state: "QUEUED",
+                        },
+                      ]
+                    : []),
+                ]),
+              }
+            : null,
+          ref: { target: { oid: BASE } },
+        },
+      },
+    });
+  };
+  const writeResponse = async (init?: RequestInit): Promise<Response> => {
+    if (!control.writesAvailable) {
+      return new Response("unavailable", { status: 503 });
+    }
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    await control.beforeWrite?.(body);
+    if (body.head_sha === CANDIDATE && body.conclusion === "success") {
+      mappingBeforeGreen.push(
+        store.read()?.candidates[CANDIDATE] !== undefined
+      );
+    }
+    posted.push(body);
+    return Response.json({ id: posted.length });
+  };
+  const deps: GateDeps = {
+    env: {
+      BUILDKITE_STATUS_CONTEXT: "buildkite/forge-check",
+      BUILDKITE_STATUS_CREATOR_ID: "157537426",
+      FORGE_HOLD_LABEL: "forge:hold",
+      FORGE_REPOSITORY: REPOSITORY,
+      GITHUB_APP_CLIENT_ID: "fixture",
+      GITHUB_APP_PRIVATE_KEY: key.privateKey,
+      GITHUB_ORGANIZATION: "outfitter-dev",
+      GITHUB_WEBHOOK_SECRET: "fixture",
+      PUBLIC_URL: "https://example.com",
+    },
+    // oxlint-disable-next-line require-await -- The fake preserves the asynchronous fetch contract.
+    fetch: async (input, init) => {
+      if (input.endsWith("/installation")) {
+        return Response.json({ id: 1 });
+      }
+      if (input.endsWith("/access_tokens")) {
+        return Response.json({ token: "fixture" });
+      }
+      if (input.includes(control.failingSha ?? "never-match-fixture")) {
+        return new Response("unavailable", { status: 503 });
+      }
+      if (input.endsWith("/graphql")) {
+        return queueResponse();
+      }
+      const sha = /commits\/(?<sha>[a-f\d]{40})\//u.exec(input)?.groups?.sha;
+      if (input.includes("/pulls?")) {
+        if (sha === CANDIDATE && !control.candidateAlsoPr) {
+          return Response.json([]);
+        }
+        return Response.json([
+          {
+            draft: control.draft && sha === HEAD,
+            head: { repo: { full_name: REPOSITORY }, sha },
+            labels:
+              control.held && sha === HEAD ? [{ name: "forge:hold" }] : [],
+            number: sha === HEAD ? 12 : 99,
+            state: "open",
+          },
+        ]);
+      }
+      if (input.includes("/statuses?")) {
+        return Response.json([
+          {
+            context: "buildkite/forge-check",
+            created_at: "2026-12-07T19:59:55Z",
+            creator: { id: 157_537_426, login: "buildkite[bot]" },
+            description: "fixture build",
+            state:
+              sha === CANDIDATE ? control.candidateState : control.sourceState,
+            target_url: "https://example.com/build",
+          },
+        ]);
+      }
+      if (input.endsWith("/check-runs")) {
+        return writeResponse(init);
+      }
+      return new Response("unexpected", { status: 500 });
+    },
+    log: (event) => {
+      logs.push(event);
+    },
+    now: () => NOW,
+    sleep: () => Promise.resolve(),
+    waitUntil: (work) => {
+      waiting.push(work);
+    },
+  };
+  let coordinator = new GateCoordinator(store, deps);
+  const restart = () => {
+    coordinator = new GateCoordinator(store, deps);
+    return coordinator;
+  };
+  const deliver = async (job: GateJob) => {
+    await coordinator.receive(job);
+    await coordinator.drain();
+  };
+  const send = async (event: string, payload: Record<string, unknown>) => {
+    const body = JSON.stringify({
+      repository: { full_name: REPOSITORY },
+      ...payload,
+    });
+    const encoder = new TextEncoder();
+    const secret = await crypto.subtle.importKey(
+      "raw",
+      encoder.encode("fixture"),
+      { hash: "SHA-256", name: "HMAC" },
+      false,
+      ["sign"]
+    );
+    const signature = Array.from(
+      new Uint8Array(
+        await crypto.subtle.sign("HMAC", secret, encoder.encode(body))
+      ),
+      (byte) => byte.toString(16).padStart(2, "0")
+    ).join("");
+    return worker.fetch(
+      new Request("https://example.com/webhooks/github", {
+        body,
+        headers: {
+          "x-github-event": event,
+          "x-hub-signature-256": `sha256=${signature}`,
+        },
+        method: "POST",
+      }),
+      {
+        ...deps.env,
+        FORGE_GATE_COORDINATOR: {
+          getByName: (name) => {
+            routed.push(name);
+            return {
+              accept: async (job) => {
+                await coordinator.receive(job);
+                waiting.push(coordinator.drain());
+              },
+            };
+          },
+        },
+      },
+      {
+        waitUntil: (work) => {
+          waiting.push(work);
+        },
+      }
+    );
+  };
+  return {
+    alarmAt: () => alarmAt,
+    control,
+    coordinator: () => coordinator,
+    deliver,
+    deps,
+    logs,
+    mappingBeforeGreen,
+    posted,
+    restart,
+    routed,
+    send,
+    store,
+    waiting,
+  };
+};
+
+export const candidateJob = (): GateJob => ({
+  options: {},
+  sha: CANDIDATE,
+  source: "fixture:candidate",
+});
+export const holdJob = (): GateJob => ({
+  options: { refreshPull: 12 },
+  sha: HEAD,
+  source: "github:pull_request.labeled",
+});
