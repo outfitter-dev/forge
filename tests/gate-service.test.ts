@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import { parseExternalId } from "../src/gate-service/check-run.ts";
-import { evaluateCommit, handleRequest } from "../src/gate-service/gate.ts";
+import {
+  evaluateCommit,
+  handleRequest,
+  LAGGED_STATUS_WAITS_MS,
+} from "../src/gate-service/gate.ts";
 import type { GateDeps, GateEnv } from "../src/gate-service/gate.ts";
 import {
   gateAppManifest,
@@ -103,6 +107,8 @@ interface Harness {
   posted: Record<string, unknown>[];
   pending: Promise<unknown>[];
   requests: string[];
+  /** Every wait the gate asked for, in milliseconds. */
+  slept: number[];
   tokenBodies: unknown[];
 }
 
@@ -122,6 +128,8 @@ const harness = async (
     /** Successive reads of the pull requests; the last one repeats. */
     pullReads?: unknown[][];
     statuses?: unknown[];
+    /** Successive reads of the statuses; the last one repeats. */
+    statusReads?: unknown[][];
   } = {}
 ): Promise<Harness> => {
   const { privateKey } = await crypto.subtle.generateKey(
@@ -140,6 +148,8 @@ const harness = async (
   const pending: Promise<unknown>[] = [];
   const tokenBodies: unknown[] = [];
   let pullReads = 0;
+  let statusReads = 0;
+  const slept: number[] = [];
   const env: GateEnv = {
     BUILDKITE_STATUS_CONTEXT: CONTEXT,
     BUILDKITE_STATUS_CREATOR_ID: String(BOT),
@@ -168,6 +178,12 @@ const harness = async (
       return Response.json({ token: "ghs_fixture" }, { status: 201 });
     }
     if (input === `${repo}/commits/${HEAD}/statuses?per_page=100`) {
+      const reads = options.statusReads;
+      if (reads !== undefined && reads.length > 0) {
+        const index = Math.min(statusReads, reads.length - 1);
+        statusReads += 1;
+        return Response.json(reads[index]);
+      }
       return Response.json(options.statuses ?? [status()]);
     }
     if (input === `${repo}/commits/${HEAD}/pulls?per_page=100`) {
@@ -196,6 +212,10 @@ const harness = async (
         logs.push(event);
       },
       now: () => NOW,
+      sleep: (ms) => {
+        slept.push(ms);
+        return Promise.resolve();
+      },
       waitUntil: (work) => {
         pending.push(work);
       },
@@ -204,6 +224,7 @@ const harness = async (
     pending,
     posted,
     requests,
+    slept,
     tokenBodies,
   };
 };
@@ -462,6 +483,71 @@ describe("routes", () => {
     );
     expect(response.status).toBe(202);
     expect(pending).toHaveLength(0);
+  });
+
+  test("a final status the API does not list yet is read again until it appears", async () => {
+    const pendingStatus = status({
+      created_at: "2026-01-01T00:00:00Z",
+      state: "pending",
+    });
+    const { deps, logs, pending, posted, slept } = await harness({
+      statusReads: [
+        [pendingStatus],
+        [pendingStatus],
+        [status(), pendingStatus],
+      ],
+    });
+    await handleRequest(
+      await githubRequest("status", {
+        context: CONTEXT,
+        sha: HEAD,
+        state: "success",
+      }),
+      deps
+    );
+    await Promise.all(pending);
+    expect(slept).toEqual([1000, 2000]);
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ conclusion: "success" });
+    expect(logs[0]).toMatchObject({ lagRetries: 2, outcome: "reported" });
+  });
+
+  test("a lag that never clears gives up after the last wait", async () => {
+    const { deps, logs, pending, posted, slept } = await harness({
+      statuses: [status({ state: "pending" })],
+    });
+    await handleRequest(
+      await githubRequest("status", {
+        context: CONTEXT,
+        sha: HEAD,
+        state: "success",
+      }),
+      deps
+    );
+    await Promise.all(pending);
+    expect(slept).toEqual([...LAGGED_STATUS_WAITS_MS]);
+    expect(posted).toHaveLength(0);
+    expect(logs[0]).toMatchObject({
+      lagRetries: LAGGED_STATUS_WAITS_MS.length,
+      outcome: "skipped",
+      reason: "status-pending",
+    });
+  });
+
+  test("a pull request change does not wait for a pending build", async () => {
+    const { deps, pending, posted, slept } = await harness({
+      statuses: [status({ state: "pending" })],
+    });
+    await handleRequest(
+      await githubRequest("pull_request", {
+        action: "labeled",
+        pull_request: { head: { sha: HEAD } },
+      }),
+      deps
+    );
+    await Promise.all(pending);
+    expect(slept).toEqual([]);
+    expect(posted).toHaveLength(0);
   });
 
   test("Re-evaluate on the check run reads the same commit again", async () => {
