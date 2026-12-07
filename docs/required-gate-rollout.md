@@ -1,59 +1,54 @@
-# Prepare Forge's required gate
+# Require the Forge gate on main
 
-[FOR-39](https://linear.app/outfitter/issue/FOR-39) owns activation of a required gate on `outfitter-dev/forge`. The [definition](../examples/github/forge-main-ruleset.json) is disabled and has an empty status selection until the live trial establishes the approved producer and context. The preparation command below refuses missing or invalid producer inputs and emits a disabled payload for review.
+[FOR-39](https://linear.app/outfitter/issue/FOR-39) makes the "Forge gate" check run required on `outfitter-dev/forge`. The [definition](../examples/github/forge-main-ruleset.json) is checked in with `enforcement` set to `disabled`; activation applies the same payload with `enforcement` set to `active`.
 
-The definition requires a PR and resolved review threads, uses zero native approval-count requirements, and has no bypass actors or merge queue. Forge evaluates independent review itself. The allowed squash and rebase methods match the repository settings read on November 24, 2026. `strict_required_status_checks_policy` is false because Forge binds its decision to the independently admitted head and base; a changed base requires a fresh gate evaluation. Before activation, the informational FOR-38 trial must show that a changed base invalidates the old decision and produces a fresh evaluation of the admitted head/base pair. After activation, repeat that case to verify GitHub enforces the refreshed result.
+## What the ruleset requires
 
-On November 24, repository rulesets and effective rules for `main` were empty, and the legacy branch-protection endpoint returned 404. Existing Actions `check` and CodeQL jobs continue to run. Matt must decide whether either becomes an additional required check. If the activation-time readback finds existing requirements, preserve them in the reviewed payload and verify their current producer IDs. An old empty inventory cannot authorize removing a newer rule.
+- A pull request for every change to `main`, with every review thread resolved. No approval count: review is judged elsewhere, and agents land their own reviewed work.
+- The `Forge gate` check, accepted only from the Outfitter Forge GitHub App (`integration_id` 6101844). The [gate service](gate-service.md) posts it as a check run on the pull request's head; it passes only when Buildkite's `buildkite/forge-check` status passed, the pull request is ready for review and nothing carries `forge:hold`. The integration ID is the App ID, a public identifier. A check named `Forge gate` from any other App, from Actions or as a commit status does not satisfy the rule.
+- Up-to-date branches (`strict_required_status_checks_policy: true`). Buildkite builds the pull request's head, not a merge with `main`, so a pass only covers the base it was built on. Requiring the branch to be current means a change to `main` forces an update, a new head, a new Buildkite build and a new verdict. Forge uses this instead of a merge queue for now: the gate does not handle `merge_group` events.
+- Squash or rebase merges, matching the repository settings. No bypass actors, so a broken gate blocks every landing until the ruleset is disabled.
 
-## Prepare the reviewed payload
+The Actions `check` job, CodeQL and the advisory Ropes Markdown job keep running but are not required. The Buildkite `forge-check` step runs the same checks as the Actions `check` job, so requiring both would double the gate; retiring the Actions job is [FOR-76](https://linear.app/outfitter/issue/FOR-76).
 
-First complete [FOR-38](https://linear.app/outfitter/issue/FOR-38)'s real PR trial. Record its source revision, head/base, gate verdict, Buildkite job, status context and producing App identity. Read the actual GitHub App integration ID; a bot account ID, an installation ID or the pilot's producer ID cannot substitute for the Forge trial's producer. The proposed `forge/gate` context still needs approval.
+On December 7, 2026 the repository had no rulesets, no effective rules on `main` and no legacy branch protection.
 
-From a verified Forge checkout, set both values from that record and render the disabled payload. The command performs no network request.
+## Activate
 
-```sh
-(
-set -eu
-: "${FORGE_GATE_CONTEXT:?Set the approved status context}"
-: "${FORGE_GATE_INTEGRATION_ID:?Set the verified GitHub App integration ID}"
-payload="$(mktemp "${TMPDIR:-/tmp}/forge-main-ruleset.XXXXXX")"
-trap 'rm -f "$payload"' 0
-trap 'exit 1' HUP INT TERM
-jq --arg context "$FORGE_GATE_CONTEXT" \
-  --argjson integration_id "$FORGE_GATE_INTEGRATION_ID" '
-  if ($context | test("\\A[!-~](?:[ -~]*[!-~])?\\z")) and
-     ($integration_id | type == "number" and . > 0 and . <= 9007199254740991 and floor == .)
-  then .rules[1].parameters.required_status_checks =
-    [{context: $context, integration_id: $integration_id}]
-  else error("Expected an approved context and a positive integer integration ID")
-  end
-' examples/github/forge-main-ruleset.json > "$payload"
-trap - 0
-printf '%s\n' "$payload"
-)
-```
-
-Review the rendered payload and the exact diff from the latest effective rules before sending it to Matt for activation approval. Include any additional required checks explicitly, each with its observed integration ID. Record the approved payload digest and repository identity. `FORGE_GATE_INTEGRATION_ID` is a public identifier, not a token.
-
-## Activate and qualify
-
-Matt approves activation after correct live statuses exist. The accountable operator then creates or updates the uniquely identified ruleset with that reviewed payload and `enforcement` set to `active`, preserving any existing approved requirements. Treat an uncertain write as unknown and read back before retrying. Match an existing ruleset by recorded numeric ID and repository; duplicate names cannot identify a safe update target.
-
-Read both the stored definition and all active rules applying to `main` through GitHub's [rules API](https://docs.github.com/en/rest/repos/rules). Save the ruleset ID, approved source revision, effective producer IDs, context, branch condition, bypass actors and merge-method settings. Check inherited organization rules as well. An accepted API response alone does not establish effective enforcement.
+Activation changes repository settings and needs Matt's approval at the time. Before writing, read the current state again; if anything now applies to `main`, stop and bring the difference back for review rather than overwriting it.
 
 ```sh
-gh api repos/outfitter-dev/forge/rulesets --paginate
-gh api repos/outfitter-dev/forge/rulesets/APPROVED_RULESET_ID
-gh api repos/outfitter-dev/forge/rules/branches/main --paginate
+gh api repos/outfitter-dev/forge/rulesets
+gh api repos/outfitter-dev/forge/rules/branches/main
 ```
 
-On controlled Forge PRs, demonstrate that the wrong App posting the same context cannot satisfy the rule, a failed gate blocks landing, and a qualified gate allows landing. Repeat the already qualified base-change case after a pass, then record that GitHub blocks landing until the fresh head/base verdict qualifies. [FOR-40](https://linear.app/outfitter/issue/FOR-40) retains the live two-layer stack and Climb acceptance cases. Report any unobserved scenario as pending.
+Create the ruleset from the checked-in payload with enforcement switched on, and record the returned ID:
+
+```sh
+jq '.enforcement = "active"' examples/github/forge-main-ruleset.json \
+  | gh api -X POST repos/outfitter-dev/forge/rulesets --input - --jq .id
+```
+
+Treat an uncertain write as unknown: list the rulesets before retrying, and match by the recorded numeric ID, never by name. Then read back the stored definition and the effective rules on `main`, and confirm the required check names `Forge gate` with `integration_id` 6101844 and that there are no bypass actors.
+
+## Qualify
+
+On a throwaway forge pull request, observe and record each case:
+
+1. A draft with a passing build cannot merge; marking it ready lets it merge once the gate passes.
+2. Adding `forge:hold` blocks merging within seconds; removing it unblocks.
+3. A failing build blocks merging.
+4. After `main` moves, the stale branch cannot merge until it is updated and the new head passes.
+5. A check named `Forge gate` posted by anything other than App 6101844 does not satisfy the rule (for example a check run from an Actions workflow on a test branch).
+
+[FOR-40](https://linear.app/outfitter/issue/FOR-40) carries the wider live qualification.
 
 ## Roll back
 
-Before activation, name the operator with repository administration access, confirm that operator can disable this specific ruleset, and save the previous definition and effective rules. With no bypass actors, a broken required status can block every normal landing path.
+Disabling the ruleset removes the requirement at once and keeps its definition for diagnosis:
 
-If qualification fails, the accountable operator disables the recorded Forge ruleset by setting its `enforcement` to `disabled` through the update endpoint, then reads its definition and effective `main` rules again. Preserve its ID and definition for diagnosis. If activation modified a pre-existing rule, restore its captured previous definition instead. Other inherited rules can continue to enforce requirements, so record what still applies. Re-enable only after the failure is repaired, fresh trial evidence exists and Matt approves activation again.
+```sh
+gh api -X PUT repos/outfitter-dev/forge/rulesets/RULESET_ID -f enforcement=disabled
+```
 
-The preparation remains usable while activation is pending. Deployment, repository settings and live status publication require their own authority under [standing delivery policy](../AGENTS.md#standing-delivery-authority).
+Disable the ruleset before rolling back or pausing the gate Worker; otherwise a missing check blocks every pull request. Re-enable only after the failure is fixed and Matt approves again.
