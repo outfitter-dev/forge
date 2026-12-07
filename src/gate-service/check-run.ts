@@ -1,101 +1,79 @@
-import type { BuildJudgment, BuildkiteBuild } from "./buildkite-build.ts";
+import type { StatusOutcome, CommitStatus } from "./status.ts";
 
 export const CHECK_NAME = "Forge gate";
 export const REEVALUATE = "reevaluate";
 
-type Report = Extract<BuildJudgment, { kind: "report" }>;
-
-const TITLES: Record<Report["outcome"], string> = {
-  canceled: "Report only: the checks were canceled",
+const TITLES: Record<StatusOutcome, string> = {
+  errored: "Report only: the checks errored or were canceled",
   failed: "Report only: the checks failed",
-  "not-run": "Report only: the checks did not run",
   passed: "Report only: the checks passed",
-  pending: "Report only: waiting for the checks",
 };
 
-const PROBLEMS: Record<NonNullable<Report["problem"]>, string> = {
-  "ambiguous-step":
-    "More than one current job carries the gate step key, so Forge can't tell which result counts.",
-  "missing-step":
-    "The build has no job with the gate step key from pipeline settings.",
-};
+const SHA = /^[0-9a-f]{40}$/u;
 
-/** The external ID ties a check run back to the build it reports. */
-export const externalId = (
-  build: Pick<BuildkiteBuild, "number" | "pipelineSlug">
-): string => `buildkite:${build.pipelineSlug}:${build.number}`;
+/** The external ID ties a check run back to the commit it reports. */
+export const externalId = (sha: string): string => `status:${sha}`;
 
-export const parseExternalId = (
-  value: unknown
-): { pipelineSlug: string; buildNumber: number } | null => {
-  const match =
-    typeof value === "string"
-      ? /^buildkite:(?<slug>[a-z0-9-]+):(?<number>[1-9][0-9]*)$/u.exec(value)
-      : null;
-  const { number, slug } = match?.groups ?? {};
-  if (number === undefined || slug === undefined) {
+export const parseExternalId = (value: unknown): string | null => {
+  if (typeof value !== "string" || !value.startsWith("status:")) {
     return null;
   }
-  return { buildNumber: Number(number), pipelineSlug: slug };
+  const sha = value.slice("status:".length);
+  return SHA.test(sha) ? sha : null;
 };
 
-export interface Timing {
-  /** When the keyed job (or the build) finished, per Buildkite. */
-  finishedAt: string | null;
-  now: number;
-}
+export const isCommitSha = (value: unknown): value is string =>
+  typeof value === "string" && SHA.test(value);
 
-const latency = ({ finishedAt, now }: Timing): number | null => {
-  const finished = finishedAt === null ? Number.NaN : Date.parse(finishedAt);
-  return Number.isNaN(finished) ? null : Math.max(0, now - finished);
+/** Milliseconds from Buildkite posting the status to now, or null. */
+export const statusLatency = (
+  status: CommitStatus,
+  now: number
+): number | null => {
+  const posted = Date.parse(status.createdAt);
+  return Number.isNaN(posted) ? null : Math.max(0, now - posted);
 };
 
 /**
  * Renders the report-only check run. The conclusion is always `neutral`
  * until the gate becomes required; the title carries the result.
  */
-export const renderCheckRun = (
-  judgment: Report,
-  build: BuildkiteBuild,
-  stepKey: string,
-  timing: Timing
-): Record<string, unknown> => {
-  const ms = latency({
-    finishedAt: judgment.job?.finishedAt ?? build.finishedAt,
-    now: timing.now,
-  });
+export const renderCheckRun = (options: {
+  context: string;
+  now: number;
+  outcome: StatusOutcome;
+  sha: string;
+  status: CommitStatus;
+}): Record<string, unknown> => {
+  const { context, now, outcome, sha, status } = options;
+  const ms = statusLatency(status, now);
+  const build =
+    status.targetUrl === null
+      ? "Buildkite"
+      : `[Buildkite](${status.targetUrl})`;
   const lines = [
-    `Buildkite build [#${build.number}](${build.webUrl}) on \`${judgment.commit}\`, step \`${stepKey}\`.`,
-    judgment.job === null
-      ? null
-      : `Job state: \`${judgment.job.state}\`${judgment.job.exitStatus === null ? "" : `, exit status ${judgment.job.exitStatus}`}.`,
-    judgment.problem === null ? null : PROBLEMS[judgment.problem],
+    `${build} reported \`${status.state}\` for \`${context}\` on \`${sha}\`${status.description === null ? "." : `: ${status.description}.`}`,
     ms === null
       ? null
-      : `Reported ${(ms / 1000).toFixed(1)}s after the step finished.`,
+      : `Reported ${(ms / 1000).toFixed(1)}s after Buildkite posted its status.`,
     "",
-    "This check is report-only. It reads the result from Buildkite's build record, not from commit statuses, and does not block merging yet.",
+    `This check is report-only. It counts only the \`${context}\` status posted by \`${status.creatorLogin ?? "the Buildkite bot"}\`, and does not block merging yet.`,
   ].filter((line): line is string => line !== null);
-  const pending = judgment.outcome === "pending";
   return {
     actions: [
       {
-        description: "Read the Buildkite build again",
+        description: "Read the commit's statuses again",
         identifier: REEVALUATE,
         label: "Re-evaluate",
       },
     ],
-    details_url: judgment.job?.webUrl ?? build.webUrl,
-    external_id: externalId(build),
-    head_sha: judgment.commit,
+    completed_at: new Date(now).toISOString(),
+    conclusion: "neutral",
+    ...(status.targetUrl === null ? {} : { details_url: status.targetUrl }),
+    external_id: externalId(sha),
+    head_sha: sha,
     name: CHECK_NAME,
-    output: { summary: lines.join("\n"), title: TITLES[judgment.outcome] },
-    ...(pending
-      ? { status: "in_progress" }
-      : {
-          completed_at: new Date(timing.now).toISOString(),
-          conclusion: "neutral",
-          status: "completed",
-        }),
+    output: { summary: lines.join("\n"), title: TITLES[outcome] },
+    status: "completed",
   };
 };

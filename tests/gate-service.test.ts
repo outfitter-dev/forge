@@ -1,282 +1,99 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  judgeBuild,
-  parseBuildkiteBuild,
-} from "../src/gate-service/buildkite-build.ts";
-import type { BuildkitePolicy } from "../src/gate-service/buildkite-build.ts";
-import { readBuildkiteDelivery } from "../src/gate-service/buildkite-webhook.ts";
 import { parseExternalId } from "../src/gate-service/check-run.ts";
-import { evaluateBuild, handleRequest } from "../src/gate-service/gate.ts";
+import { evaluateCommit, handleRequest } from "../src/gate-service/gate.ts";
 import type { GateDeps, GateEnv } from "../src/gate-service/gate.ts";
 import {
   gateAppManifest,
   manifestFormPage,
 } from "../src/gate-service/manifest.ts";
+import { judgeStatuses, parseStatuses } from "../src/gate-service/status.ts";
+import type { StatusPolicy } from "../src/gate-service/status.ts";
 
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
-const PIPELINE_ID = "01234567-89ab-cdef-0123-456789abcdef";
-const NOW = Date.parse("2026-12-06T21:00:05.000Z");
-const FINISHED = "2026-12-06T21:00:02.000Z";
+const BOT = 157_537_426;
+const CONTEXT = "buildkite/forge-check";
+const NOW = Date.parse("2026-12-07T15:00:05.000Z");
+const POSTED = "2026-12-07T15:00:02Z";
+const BUILD_URL = "https://buildkite.com/outfitter/forge-check/builds/7";
 const encoder = new TextEncoder();
 
-const policy: BuildkitePolicy = {
-  organizationSlug: "outfitter",
-  pipelineId: PIPELINE_ID,
-  pipelineSlug: "forge",
-  repository: "outfitter-dev/forge",
-  stepKey: "forge-check",
-};
+const policy: StatusPolicy = { context: CONTEXT, creatorId: BOT };
 
-const job = (overrides: Record<string, unknown> = {}) => ({
-  exit_status: 0,
-  finished_at: FINISHED,
-  id: "job-1",
-  retried: false,
-  state: "passed",
-  step_key: "forge-check",
-  type: "script",
-  web_url: "https://buildkite.com/outfitter/forge/builds/7#job-1",
+const status = (overrides: Record<string, unknown> = {}) => ({
+  context: CONTEXT,
+  created_at: POSTED,
+  creator: { id: BOT, login: "buildkite[bot]" },
+  description: "Build #7 passed (40 seconds)",
+  state: "success",
+  target_url: BUILD_URL,
   ...overrides,
 });
 
-const buildRecord = (overrides: Record<string, unknown> = {}) => ({
-  commit: HEAD,
-  finished_at: FINISHED,
-  id: "build-7",
-  jobs: [job()],
-  number: 7,
-  pipeline: { id: PIPELINE_ID, slug: "forge" },
-  pull_request: {
-    base: "main",
-    id: "42",
-    repository: "https://github.com/outfitter-dev/forge.git",
-  },
-  source: "webhook",
-  state: "passed",
-  web_url: "https://buildkite.com/outfitter/forge/builds/7",
-  ...overrides,
-});
+const judge = (records: unknown[]) =>
+  judgeStatuses(parseStatuses(records), policy);
 
-const judge = (overrides: Record<string, unknown> = {}) => {
-  const build = parseBuildkiteBuild(buildRecord(overrides));
-  if (build === null) {
-    throw new Error("fixture did not parse");
-  }
-  return judgeBuild(build, policy);
-};
-
-const hex = (bytes: ArrayBuffer) =>
-  Array.from(new Uint8Array(bytes), (byte) =>
-    byte.toString(16).padStart(2, "0")
-  ).join("");
-
-const hmac = async (secret: string, data: string) => {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { hash: "SHA-256", name: "HMAC" },
-    false,
-    ["sign"]
-  );
-  return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(data)));
-};
-
-const buildkiteHeaders = async (
-  body: string,
-  secret: string,
-  timestamp: number,
-  event = "build.finished"
-) =>
-  new Headers({
-    "x-buildkite-event": event,
-    "x-buildkite-signature": `timestamp=${timestamp},signature=${await hmac(secret, `${timestamp}.${body}`)}`,
-  });
-
-describe("Buildkite webhook", () => {
-  const body = JSON.stringify({
-    build: { number: 7 },
-    event: "build.finished",
-    pipeline: { slug: "forge" },
-  });
-  const timestamp = Math.floor(NOW / 1000);
-
-  test("a signed build.finished names the build to read", async () => {
-    const delivery = await readBuildkiteDelivery(
-      await buildkiteHeaders(body, "secret", timestamp),
-      encoder.encode(body).buffer,
-      "secret",
-      NOW
-    );
-    expect(delivery).toEqual({
-      ok: true,
-      wakeUp: {
-        buildNumber: 7,
-        event: "build.finished",
-        kind: "build",
-        pipelineSlug: "forge",
-      },
-    });
-  });
-
-  test("a wrong secret, a stale timestamp, or no secret is refused", async () => {
-    const bytes = encoder.encode(body).buffer;
-    const wrong = await readBuildkiteDelivery(
-      await buildkiteHeaders(body, "other", timestamp),
-      bytes,
-      "secret",
-      NOW
-    );
-    const stale = await readBuildkiteDelivery(
-      await buildkiteHeaders(body, "secret", timestamp - 600),
-      bytes,
-      "secret",
-      NOW
-    );
-    const unset = await readBuildkiteDelivery(
-      await buildkiteHeaders(body, "secret", timestamp),
-      bytes,
-      undefined,
-      NOW
-    );
+describe("status judgment", () => {
+  test("the Buildkite bot's final states map to outcomes", () => {
     expect(
-      [wrong, stale, unset].map((delivery) =>
-        delivery.ok ? 200 : delivery.status
-      )
-    ).toEqual([401, 401, 503]);
+      ["success", "failure", "error"].map((state) => {
+        const result = judge([status({ state })]);
+        return result.kind === "report" ? result.outcome : result.reason;
+      })
+    ).toEqual(["passed", "failed", "errored"]);
   });
 
-  test("other events wake nothing", async () => {
-    const running = JSON.stringify({
-      build: { number: 7 },
-      event: "build.running",
-      pipeline: { slug: "forge" },
-    });
-    const delivery = await readBuildkiteDelivery(
-      await buildkiteHeaders(running, "secret", timestamp, "build.running"),
-      encoder.encode(running).buffer,
-      "secret",
-      NOW
-    );
-    expect(delivery).toEqual({
-      ok: true,
-      wakeUp: { event: "build.running", kind: "ignored" },
-    });
-  });
-});
-
-const outcomeFor = (state: string) => {
-  const result = judge({ jobs: [job({ state })] });
-  return result.kind === "report" ? result.outcome : result.reason;
-};
-
-describe("build record judgment", () => {
-  test("the keyed step's result is reported for the pull request commit", () => {
-    expect(judge()).toMatchObject({
-      commit: HEAD,
-      kind: "report",
-      outcome: "passed",
-      problem: null,
-      pullRequest: 42,
-    });
-  });
-
-  test("failed, timed out, canceled and running steps map to outcomes", () => {
+  test("a pending newest status reports nothing yet", () => {
     expect(
-      ["failed", "timed_out", "canceled", "running", "broken"].map(outcomeFor)
-    ).toEqual(["failed", "failed", "canceled", "pending", "not-run"]);
+      judge([
+        status({ created_at: "2026-12-07T15:00:04Z", state: "pending" }),
+        status(),
+      ])
+    ).toEqual({ kind: "ignore", reason: "status-pending" });
   });
 
-  test("a retried job is superseded by its retry", () => {
-    const result = judge({
-      jobs: [
-        job({ id: "first", retried: true, state: "failed" }),
-        job({ id: "retry", state: "passed" }),
-      ],
-    });
-    expect(result).toMatchObject({ job: { id: "retry" }, outcome: "passed" });
-  });
-
-  test("uploaded steps with other keys or names can't stand in for the keyed step", () => {
-    const result = judge({
-      jobs: [
-        job({ step_key: "forge-check-2" }),
-        job({ step_key: null }),
-        { id: "wait", type: "waiter" },
-      ],
-    });
+  test("the newest trusted status wins, so a rebuild replaces the build before it", () => {
+    const result = judge([
+      status({ state: "failure" }),
+      status({
+        created_at: "2026-12-07T15:00:04Z",
+        target_url: `${BUILD_URL}8`,
+      }),
+    ]);
     expect(result).toMatchObject({
-      job: null,
-      outcome: "not-run",
-      problem: "missing-step",
+      outcome: "passed",
+      status: { targetUrl: `${BUILD_URL}8` },
     });
   });
 
-  test("a missing keyed step is pending while the build still runs", () => {
-    expect(judge({ jobs: [], state: "running" })).toMatchObject({
-      outcome: "pending",
-      problem: "missing-step",
-    });
+  test("the same context from any other author never counts", () => {
+    expect(
+      judge([
+        status({ creator: { id: 1, login: "someone" } }),
+        status({ creator: { id: 41_898_282, login: "github-actions[bot]" } }),
+        status({ creator: null }),
+        status({ context: "buildkite/forge-check/extra" }),
+      ])
+    ).toEqual({ kind: "ignore", reason: "no-trusted-status" });
   });
 
-  test("two current jobs with the key are never trusted", () => {
+  test("an untrusted newer status cannot hide the bot's result", () => {
     expect(
-      judge({ jobs: [job({ id: "one" }), job({ id: "two" })] })
-    ).toMatchObject({
-      outcome: "not-run",
-      problem: "ambiguous-step",
-    });
+      judge([
+        status({
+          created_at: "2026-12-07T15:00:04Z",
+          creator: { id: 1, login: "someone" },
+          state: "success",
+        }),
+        status({ state: "failure" }),
+      ])
+    ).toMatchObject({ outcome: "failed" });
   });
 
-  test("builds from elsewhere are ignored", () => {
-    expect(
-      judge({
-        pipeline: { id: "ffffffff-89ab-cdef-0123-456789abcdef", slug: "forge" },
-      })
-    ).toEqual({
-      kind: "ignore",
-      reason: "other-pipeline",
-    });
-    expect(judge({ pull_request: null })).toEqual({
-      kind: "ignore",
-      reason: "not-a-pull-request",
-    });
-    expect(
-      judge({
-        pull_request: {
-          id: "42",
-          repository: "https://github.com/someone/forge",
-        },
-      })
-    ).toEqual({
-      kind: "ignore",
-      reason: "other-repository",
-    });
-    for (const repository of [
-      "git://github.com/outfitter-dev/forge.git",
-      "git@github.com:outfitter-dev/forge.git",
-      "https://github.com/outfitter-dev/forge",
-    ]) {
-      expect(judge({ pull_request: { id: "42", repository } })).toMatchObject({
-        kind: "report",
-      });
-    }
-    expect(judge({ source: "api" })).toEqual({
-      kind: "ignore",
-      reason: "not-webhook-source",
-    });
-    expect(judge({ commit: "HEAD" })).toEqual({
-      kind: "ignore",
-      reason: "invalid-commit",
-    });
-  });
-
-  test("a malformed record does not parse", () => {
-    expect(
-      parseBuildkiteBuild({ ...buildRecord(), jobs: [{ id: 1 }] })
-    ).toBeNull();
-    expect(parseBuildkiteBuild(null)).toBeNull();
+  test("malformed entries drop out", () => {
+    expect(parseStatuses([{ context: 1 }, null, status()])).toHaveLength(1);
+    expect(parseStatuses({})).toEqual([]);
   });
 });
 
@@ -286,14 +103,20 @@ interface Harness {
   posted: Record<string, unknown>[];
   pending: Promise<unknown>[];
   requests: string[];
+  tokenBodies: unknown[];
 }
+
+const pull = (overrides: Record<string, unknown> = {}) => ({
+  head: { repo: { full_name: "outfitter-dev/forge" }, sha: HEAD },
+  state: "open",
+  ...overrides,
+});
 
 const harness = async (
   options: {
-    build?: Record<string, unknown>;
-    head?: string;
-    state?: string;
     env?: Partial<GateEnv>;
+    pulls?: unknown[];
+    statuses?: unknown[];
   } = {}
 ): Promise<Harness> => {
   const { privateKey } = await crypto.subtle.generateKey(
@@ -310,13 +133,10 @@ const harness = async (
   const requests: string[] = [];
   const logs: Record<string, unknown>[] = [];
   const pending: Promise<unknown>[] = [];
+  const tokenBodies: unknown[] = [];
   const env: GateEnv = {
-    BUILDKITE_API_TOKEN: "bk-token",
-    BUILDKITE_ORGANIZATION: "outfitter",
-    BUILDKITE_PIPELINE_ID: PIPELINE_ID,
-    BUILDKITE_PIPELINE_SLUG: "forge",
-    BUILDKITE_STEP_KEY: "forge-check",
-    BUILDKITE_WEBHOOK_SECRET: "bk-secret",
+    BUILDKITE_STATUS_CONTEXT: CONTEXT,
+    BUILDKITE_STATUS_CREATOR_ID: String(BOT),
     FORGE_REPOSITORY: "outfitter-dev/forge",
     GITHUB_APP_CLIENT_ID: "Iv1.fixture",
     GITHUB_APP_PRIVATE_KEY: privateKey,
@@ -325,6 +145,7 @@ const harness = async (
     PUBLIC_URL: "https://forge.example",
     ...options.env,
   };
+  const repo = "https://api.github.com/repos/outfitter-dev/forge";
   // oxlint-disable-next-line require-await -- The fake must match the async fetch signature.
   const fetcher = async (
     input: string,
@@ -332,30 +153,20 @@ const harness = async (
   ): Promise<Response> => {
     const method = init?.method ?? "GET";
     requests.push(`${method} ${input}`);
-    if (
-      input ===
-      "https://api.buildkite.com/v2/organizations/outfitter/pipelines/forge/builds/7"
-    ) {
-      return Response.json(options.build ?? buildRecord());
-    }
-    if (
-      input === "https://api.github.com/repos/outfitter-dev/forge/installation"
-    ) {
+    if (input === `${repo}/installation`) {
       return Response.json({ id: 99 });
     }
     if (input === "https://api.github.com/app/installations/99/access_tokens") {
+      tokenBodies.push(JSON.parse(String(init?.body)));
       return Response.json({ token: "ghs_fixture" }, { status: 201 });
     }
-    if (input === "https://api.github.com/repos/outfitter-dev/forge/pulls/42") {
-      return Response.json({
-        head: { sha: options.head ?? HEAD },
-        state: options.state ?? "open",
-      });
+    if (input === `${repo}/commits/${HEAD}/statuses?per_page=100`) {
+      return Response.json(options.statuses ?? [status()]);
     }
-    if (
-      input === "https://api.github.com/repos/outfitter-dev/forge/check-runs" &&
-      method === "POST"
-    ) {
+    if (input === `${repo}/commits/${HEAD}/pulls?per_page=100`) {
+      return Response.json(options.pulls ?? [pull()]);
+    }
+    if (input === `${repo}/check-runs` && method === "POST") {
       posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return Response.json({ id: 5 }, { status: 201 });
     }
@@ -377,17 +188,14 @@ const harness = async (
     pending,
     posted,
     requests,
+    tokenBodies,
   };
 };
 
 describe("evaluation", () => {
-  test("a passing keyed step posts a neutral report-only check on the head", async () => {
+  test("a passing status posts a neutral report-only check on the head", async () => {
     const { deps, posted } = await harness();
-    const result = await evaluateBuild(deps, {
-      buildNumber: 7,
-      pipelineSlug: "forge",
-    });
-    expect(result).toEqual({
+    expect(await evaluateCommit(deps, HEAD)).toEqual({
       checkRunId: 5,
       latencyMs: 3000,
       outcome: "reported",
@@ -395,8 +203,8 @@ describe("evaluation", () => {
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatchObject({
       conclusion: "neutral",
-      details_url: "https://buildkite.com/outfitter/forge/builds/7#job-1",
-      external_id: "buildkite:forge:7",
+      details_url: BUILD_URL,
+      external_id: `status:${HEAD}`,
       head_sha: HEAD,
       name: "Forge gate",
       output: { title: "Report only: the checks passed" },
@@ -404,68 +212,92 @@ describe("evaluation", () => {
     });
   });
 
-  test("the installation token is narrowed to forge and the gate's permissions", async () => {
-    const { deps, requests } = await harness();
-    await evaluateBuild(deps, { buildNumber: 7, pipelineSlug: "forge" });
-    expect(requests).toContain(
-      "POST https://api.github.com/app/installations/99/access_tokens"
-    );
+  test("the installation token is narrowed to forge and read-only statuses", async () => {
+    const { deps, tokenBodies } = await harness();
+    await evaluateCommit(deps, HEAD);
+    expect(tokenBodies).toEqual([
+      {
+        permissions: {
+          checks: "write",
+          metadata: "read",
+          pull_requests: "read",
+          statuses: "read",
+        },
+        repositories: ["forge"],
+      },
+    ]);
   });
 
-  test("a build for an older commit does not touch the new head", async () => {
-    const { deps, posted } = await harness({ head: OTHER });
-    expect(
-      await evaluateBuild(deps, { buildNumber: 7, pipelineSlug: "forge" })
-    ).toEqual({
+  test.each([
+    ["no pull request", []],
+    ["a closed pull request", [pull({ state: "closed" })]],
+    [
+      "an older commit",
+      [
+        pull({
+          head: { repo: { full_name: "outfitter-dev/forge" }, sha: OTHER },
+        }),
+      ],
+    ],
+    [
+      "a fork's pull request",
+      [pull({ head: { repo: { full_name: "someone/forge" }, sha: HEAD } })],
+    ],
+  ])("%s gets no check", async (_name, pulls) => {
+    const { deps, posted } = await harness({ pulls });
+    expect(await evaluateCommit(deps, HEAD)).toEqual({
       outcome: "skipped",
-      reason: "stale-commit",
+      reason: "not-an-open-pull-request-head",
     });
     expect(posted).toHaveLength(0);
   });
 
-  test("a closed pull request gets no check", async () => {
-    const { deps, posted } = await harness({ state: "closed" });
-    expect(
-      await evaluateBuild(deps, { buildNumber: 7, pipelineSlug: "forge" })
-    ).toEqual({
-      outcome: "skipped",
-      reason: "pull-request-closed",
-    });
-    expect(posted).toHaveLength(0);
-  });
-
-  test("a running step posts nothing until it finishes", async () => {
+  test("no trusted status posts nothing", async () => {
     const { deps, posted } = await harness({
-      build: buildRecord({
-        jobs: [job({ finished_at: null, state: "running" })],
-      }),
+      statuses: [status({ creator: { id: 1, login: "someone" } })],
     });
-    expect(
-      await evaluateBuild(deps, { buildNumber: 7, pipelineSlug: "forge" })
-    ).toEqual({ outcome: "skipped", reason: "step-pending" });
+    expect(await evaluateCommit(deps, HEAD)).toEqual({
+      outcome: "skipped",
+      reason: "no-trusted-status",
+    });
     expect(posted).toHaveLength(0);
   });
 
-  test("without the App key nothing is read or posted", async () => {
-    const { deps, requests } = await harness({
-      env: { GITHUB_APP_PRIVATE_KEY: undefined },
-    });
-    expect(
-      await evaluateBuild(deps, { buildNumber: 7, pipelineSlug: "forge" })
-    ).toEqual({
-      outcome: "skipped",
-      reason: "github-app-not-configured",
-    });
+  test.each([
+    ["the App key", { GITHUB_APP_PRIVATE_KEY: undefined }],
+    ["a creator ID", { BUILDKITE_STATUS_CREATOR_ID: "" }],
+  ])("without %s nothing is read or posted", async (_name, env) => {
+    const { deps, requests } = await harness({ env });
+    const result = await evaluateCommit(deps, HEAD);
+    expect(result.outcome).toBe("skipped");
     expect(requests).toEqual([]);
   });
 });
 
-const githubRequest = async (payload: unknown, secret = "gh-secret") => {
+const hmac = async (secret: string, data: string) => {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { hash: "SHA-256", name: "HMAC" },
+    false,
+    ["sign"]
+  );
+  return Array.from(
+    new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(data))),
+    (byte) => byte.toString(16).padStart(2, "0")
+  ).join("");
+};
+
+const githubRequest = async (
+  event: string,
+  payload: unknown,
+  secret = "gh-secret"
+) => {
   const body = JSON.stringify(payload);
   return new Request("https://forge.example/webhooks/github", {
     body,
     headers: {
-      "x-github-event": "check_run",
+      "x-github-event": event,
       "x-hub-signature-256": `sha256=${await hmac(secret, body)}`,
     },
     method: "POST",
@@ -473,22 +305,13 @@ const githubRequest = async (payload: unknown, secret = "gh-secret") => {
 };
 
 describe("routes", () => {
-  test("a signed Buildkite delivery answers at once and evaluates in the background", async () => {
+  test("a signed final status answers at once and evaluates in the background", async () => {
     const { deps, logs, pending, posted } = await harness();
-    const body = JSON.stringify({
-      build: { number: 7 },
-      event: "build.finished",
-      pipeline: { slug: "forge" },
-    });
     const response = await handleRequest(
-      new Request("https://forge.example/webhooks/buildkite", {
-        body,
-        headers: await buildkiteHeaders(
-          body,
-          "bk-secret",
-          Math.floor(NOW / 1000)
-        ),
-        method: "POST",
+      await githubRequest("status", {
+        context: CONTEXT,
+        sha: HEAD,
+        state: "success",
       }),
       deps
     );
@@ -498,15 +321,31 @@ describe("routes", () => {
     expect(logs[0]).toMatchObject({
       event: "gate.evaluated",
       outcome: "reported",
+      sha: HEAD,
+      source: "github:status.success",
     });
   });
 
-  test("Re-evaluate on the check run reads the same build again", async () => {
+  test.each([
+    ["a pending status", { context: CONTEXT, sha: HEAD, state: "pending" }],
+    ["another context", { context: "ci/other", sha: HEAD, state: "success" }],
+    ["a malformed commit", { context: CONTEXT, sha: "HEAD", state: "success" }],
+  ])("%s wakes nothing", async (_name, payload) => {
+    const { deps, pending } = await harness();
+    const response = await handleRequest(
+      await githubRequest("status", payload),
+      deps
+    );
+    expect(response.status).toBe(202);
+    expect(pending).toHaveLength(0);
+  });
+
+  test("Re-evaluate on the check run reads the same commit again", async () => {
     const { deps, pending, posted } = await harness();
     const response = await handleRequest(
-      await githubRequest({
+      await githubRequest("check_run", {
         action: "requested_action",
-        check_run: { external_id: "buildkite:forge:7" },
+        check_run: { external_id: `status:${HEAD}` },
         requested_action: { identifier: "reevaluate" },
       }),
       deps
@@ -520,16 +359,26 @@ describe("routes", () => {
     const { deps, pending } = await harness();
     const response = await handleRequest(
       await githubRequest(
-        {
-          action: "rerequested",
-          check_run: { external_id: "buildkite:forge:7" },
-        },
+        "status",
+        { context: CONTEXT, sha: HEAD, state: "success" },
         "wrong"
       ),
       deps
     );
     expect(response.status).toBe(401);
     expect(pending).toHaveLength(0);
+  });
+
+  test("the Buildkite webhook route is gone", async () => {
+    const { deps } = await harness();
+    const response = await handleRequest(
+      new Request("https://forge.example/webhooks/buildkite", {
+        body: "{}",
+        method: "POST",
+      }),
+      deps
+    );
+    expect(response.status).toBe(404);
   });
 
   test("the manifest form stays off the Worker and asks for no admin rights", async () => {
@@ -541,11 +390,14 @@ describe("routes", () => {
       deps
     );
     expect(setup.status).toBe(404);
+    const manifest = gateAppManifest(
+      "https://forge.example",
+      "http://127.0.0.1:4567/callback"
+    );
+    expect(manifest.default_events).toContain("status");
+    expect(manifest.default_permissions.statuses).toBe("read");
     const html = manifestFormPage({
-      manifest: gateAppManifest(
-        "https://forge.example",
-        "http://127.0.0.1:4567/callback"
-      ),
+      manifest,
       organization: "outfitter-dev",
       state: "s<t>",
     });
@@ -559,11 +411,9 @@ describe("routes", () => {
   });
 
   test("external IDs round-trip and reject other shapes", () => {
-    expect(parseExternalId("buildkite:forge:7")).toEqual({
-      buildNumber: 7,
-      pipelineSlug: "forge",
-    });
-    expect(parseExternalId("buildkite:forge:0")).toBeNull();
+    expect(parseExternalId(`status:${HEAD}`)).toBe(HEAD);
+    expect(parseExternalId("buildkite:forge:7")).toBeNull();
+    expect(parseExternalId("status:HEAD")).toBeNull();
     expect(parseExternalId(7)).toBeNull();
   });
 });

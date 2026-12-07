@@ -1,25 +1,29 @@
 import { isRecord } from "../github-response.ts";
-import { judgeBuild, parseBuildkiteBuild } from "./buildkite-build.ts";
-import type { BuildkitePolicy } from "./buildkite-build.ts";
-import { readBuildkiteDelivery } from "./buildkite-webhook.ts";
-import { parseExternalId, REEVALUATE, renderCheckRun } from "./check-run.ts";
+import {
+  isCommitSha,
+  parseExternalId,
+  REEVALUATE,
+  renderCheckRun,
+  statusLatency,
+} from "./check-run.ts";
 import {
   appJwt,
   createCheckRun,
   installationToken,
-  readPullRequestHead,
+  isOpenPullRequestHead,
+  readCommitStatuses,
 } from "./github-app.ts";
 import type { Fetch } from "./github-app.ts";
 import { verifyGitHubSignature } from "./github-webhook.ts";
+import { judgeStatuses, parseStatuses } from "./status.ts";
+import type { StatusPolicy } from "./status.ts";
 
 /** Worker bindings. Secrets are optional so a missing one fails closed, not at load. */
 export interface GateEnv {
-  BUILDKITE_API_TOKEN?: string;
-  BUILDKITE_ORGANIZATION: string;
-  BUILDKITE_PIPELINE_ID: string;
-  BUILDKITE_PIPELINE_SLUG: string;
-  BUILDKITE_STEP_KEY: string;
-  BUILDKITE_WEBHOOK_SECRET?: string;
+  /** GitHub status context Buildkite posts for the gate pipeline. */
+  BUILDKITE_STATUS_CONTEXT: string;
+  /** GitHub user ID of `buildkite[bot]`, the only author the gate trusts. */
+  BUILDKITE_STATUS_CREATOR_ID: string;
   FORGE_REPOSITORY: string;
   GITHUB_APP_CLIENT_ID?: string;
   /** `secret_key` binding: a non-extractable RS256 signing key. */
@@ -38,70 +42,34 @@ export interface GateDeps {
   waitUntil: (work: Promise<unknown>) => void;
 }
 
-export interface BuildRef {
-  buildNumber: number;
-  pipelineSlug: string;
-}
-
 export type EvaluationResult =
   | { outcome: "reported"; checkRunId: number; latencyMs: number }
   | { outcome: "skipped"; reason: string };
 
-const policyFor = (env: GateEnv): BuildkitePolicy => ({
-  organizationSlug: env.BUILDKITE_ORGANIZATION,
-  pipelineId: env.BUILDKITE_PIPELINE_ID,
-  pipelineSlug: env.BUILDKITE_PIPELINE_SLUG,
-  repository: env.FORGE_REPOSITORY,
-  stepKey: env.BUILDKITE_STEP_KEY,
-});
-
-const readBuild = async (deps: GateDeps, ref: BuildRef): Promise<unknown> => {
-  const { env } = deps;
-  if (!env.BUILDKITE_API_TOKEN) {
-    throw new Error("BUILDKITE_API_TOKEN is not configured");
-  }
-  const path = `/v2/organizations/${env.BUILDKITE_ORGANIZATION}/pipelines/${ref.pipelineSlug}/builds/${ref.buildNumber}`;
-  const response = await deps.fetch(`https://api.buildkite.com${path}`, {
-    headers: {
-      accept: "application/json",
-      authorization: `Bearer ${env.BUILDKITE_API_TOKEN}`,
-    },
-  });
-  if (!response.ok) {
-    throw new Error(`Buildkite build read failed with ${response.status}`);
-  }
-  return response.json();
+const policyFor = (env: GateEnv): StatusPolicy | null => {
+  const creatorId = Number(env.BUILDKITE_STATUS_CREATOR_ID);
+  return Number.isSafeInteger(creatorId) && creatorId > 0
+    ? { context: env.BUILDKITE_STATUS_CONTEXT, creatorId }
+    : null;
 };
 
 /**
- * Reads one build from Buildkite, judges the keyed step, and posts the
- * report-only check run on the pull request head. Webhook payloads only
- * choose which build to read; every fact comes from the REST record.
+ * Reads one commit's statuses with the App's own token, judges the gate
+ * context, and posts the report-only check run when the commit is still
+ * an open pull request's head. Webhook payloads only name the commit;
+ * every fact comes from GitHub's API.
  */
-export const evaluateBuild = async (
+export const evaluateCommit = async (
   deps: GateDeps,
-  ref: BuildRef
+  sha: string
 ): Promise<EvaluationResult> => {
   const { env } = deps;
-  if (ref.pipelineSlug !== env.BUILDKITE_PIPELINE_SLUG) {
-    return { outcome: "skipped", reason: "other-pipeline" };
+  const policy = policyFor(env);
+  if (policy === null) {
+    return { outcome: "skipped", reason: "status-policy-not-configured" };
   }
   if (!env.GITHUB_APP_PRIVATE_KEY || !env.GITHUB_APP_CLIENT_ID) {
     return { outcome: "skipped", reason: "github-app-not-configured" };
-  }
-  const build = parseBuildkiteBuild(await readBuild(deps, ref));
-  if (build === null) {
-    return { outcome: "skipped", reason: "unexpected-build-record" };
-  }
-  const judgment = judgeBuild(build, policyFor(env));
-  if (judgment.kind === "ignore") {
-    return { outcome: "skipped", reason: judgment.reason };
-  }
-  // Check runs are created, never updated, in this slice, so a pending
-  // report would stay pending beside the final one. Report only results;
-  // the keyed step's own job.finished brings the final record.
-  if (judgment.outcome === "pending") {
-    return { outcome: "skipped", reason: "step-pending" };
   }
   const jwt = await appJwt(
     env.GITHUB_APP_PRIVATE_KEY,
@@ -109,34 +77,33 @@ export const evaluateBuild = async (
     deps.now()
   );
   const token = await installationToken(deps.fetch, jwt, env.FORGE_REPOSITORY);
-  const pull = await readPullRequestHead(
-    deps.fetch,
-    token,
-    env.FORGE_REPOSITORY,
-    judgment.pullRequest
-  );
-  if (!pull.open) {
-    return { outcome: "skipped", reason: "pull-request-closed" };
+  const [statuses, isHead] = await Promise.all([
+    readCommitStatuses(deps.fetch, token, env.FORGE_REPOSITORY, sha),
+    isOpenPullRequestHead(deps.fetch, token, env.FORGE_REPOSITORY, sha),
+  ]);
+  if (!isHead) {
+    return { outcome: "skipped", reason: "not-an-open-pull-request-head" };
   }
-  if (pull.headSha !== judgment.commit) {
-    return { outcome: "skipped", reason: "stale-commit" };
+  const judgment = judgeStatuses(parseStatuses(statuses), policy);
+  if (judgment.kind === "ignore") {
+    return { outcome: "skipped", reason: judgment.reason };
   }
   const now = deps.now();
-  const finishedAt = judgment.job?.finishedAt ?? build.finishedAt;
-  const finished = finishedAt === null ? Number.NaN : Date.parse(finishedAt);
-  const checkRun = renderCheckRun(judgment, build, env.BUILDKITE_STEP_KEY, {
-    finishedAt,
-    now,
-  });
   const checkRunId = await createCheckRun(
     deps.fetch,
     token,
     env.FORGE_REPOSITORY,
-    checkRun
+    renderCheckRun({
+      context: policy.context,
+      now,
+      outcome: judgment.outcome,
+      sha,
+      status: judgment.status,
+    })
   );
   return {
     checkRunId,
-    latencyMs: Number.isNaN(finished) ? -1 : Math.max(0, deps.now() - finished),
+    latencyMs: statusLatency(judgment.status, deps.now()) ?? -1,
     outcome: "reported",
   };
 };
@@ -144,61 +111,71 @@ export const evaluateBuild = async (
 const evaluateAndLog = async (
   deps: GateDeps,
   source: string,
-  ref: BuildRef
+  sha: string
 ): Promise<void> => {
   const started = deps.now();
   try {
-    const result = await evaluateBuild(deps, ref);
+    const result = await evaluateCommit(deps, sha);
     deps.log({
-      ...ref,
       ...result,
       event: "gate.evaluated",
+      sha,
       source,
       workMs: deps.now() - started,
     });
   } catch (error) {
     deps.log({
-      ...ref,
       error: error instanceof Error ? error.message : String(error),
       event: "gate.failed",
+      sha,
       source,
     });
   }
 };
 
-const runInBackground = (
-  deps: GateDeps,
-  source: string,
-  ref: BuildRef
-): void => {
-  deps.waitUntil(evaluateAndLog(deps, source, ref));
+const accepted = (deps: GateDeps, source: string, sha: string): Response => {
+  deps.waitUntil(evaluateAndLog(deps, source, sha));
+  return Response.json({ accepted: true }, { status: 202 });
 };
 
-const handleBuildkite = async (
-  request: Request,
+const ignored = (detail: Record<string, unknown>): Response =>
+  Response.json({ ...detail, ignored: true }, { status: 202 });
+
+const FINAL_STATES = new Set(["error", "failure", "success"]);
+
+/** A finished status in the gate context wakes an evaluation of its commit. */
+const handleStatus = (
+  payload: Record<string, unknown>,
   deps: GateDeps
-): Promise<Response> => {
-  const delivery = await readBuildkiteDelivery(
-    request.headers,
-    await request.arrayBuffer(),
-    deps.env.BUILDKITE_WEBHOOK_SECRET,
-    deps.now()
-  );
-  if (!delivery.ok) {
-    return Response.json(
-      { error: delivery.error },
-      { status: delivery.status }
-    );
-  }
-  const { wakeUp } = delivery;
-  if (wakeUp.kind !== "build") {
-    return Response.json({ ok: true, ...wakeUp }, { status: 202 });
-  }
-  runInBackground(deps, `buildkite:${wakeUp.event}`, {
-    buildNumber: wakeUp.buildNumber,
-    pipelineSlug: wakeUp.pipelineSlug,
-  });
-  return Response.json({ accepted: true }, { status: 202 });
+): Response => {
+  const { context, sha, state } = payload;
+  const wanted =
+    context === deps.env.BUILDKITE_STATUS_CONTEXT &&
+    typeof state === "string" &&
+    FINAL_STATES.has(state);
+  return wanted && isCommitSha(sha)
+    ? accepted(deps, `github:status.${String(state)}`, sha)
+    : ignored({ context, event: "status" });
+};
+
+/** Re-run and the Re-evaluate button read the same commit again. */
+const handleCheckRun = (
+  payload: Record<string, unknown>,
+  deps: GateDeps
+): Response => {
+  const { action } = payload;
+  const requested = isRecord(payload.requested_action)
+    ? payload.requested_action.identifier
+    : null;
+  const wanted =
+    action === "rerequested" ||
+    (action === "requested_action" && requested === REEVALUATE);
+  const sha = isRecord(payload.check_run)
+    ? parseExternalId(payload.check_run.external_id)
+    : null;
+  return wanted && sha !== null
+    ? accepted(deps, `github:check_run.${String(action)}`, sha)
+    : ignored({ action, event: "check_run" });
 };
 
 const handleGitHub = async (
@@ -217,33 +194,23 @@ const handleGitHub = async (
       { status: 401 }
     );
   }
-  const event = request.headers.get("x-github-event");
   let payload: unknown = null;
   try {
     payload = JSON.parse(new TextDecoder().decode(body));
   } catch {
     return Response.json({ error: "invalid payload" }, { status: 400 });
   }
-  if (
-    event !== "check_run" ||
-    !isRecord(payload) ||
-    !isRecord(payload.check_run)
-  ) {
-    return Response.json({ event, ignored: true }, { status: 202 });
+  const event = request.headers.get("x-github-event");
+  if (!isRecord(payload)) {
+    return ignored({ event });
   }
-  const { action } = payload;
-  const requested = isRecord(payload.requested_action)
-    ? payload.requested_action.identifier
-    : null;
-  const wanted =
-    action === "rerequested" ||
-    (action === "requested_action" && requested === REEVALUATE);
-  const ref = parseExternalId(payload.check_run.external_id);
-  if (!wanted || ref === null) {
-    return Response.json({ action, event, ignored: true }, { status: 202 });
+  if (event === "status") {
+    return handleStatus(payload, deps);
   }
-  runInBackground(deps, `github:check_run.${String(action)}`, ref);
-  return Response.json({ accepted: true }, { status: 202 });
+  if (event === "check_run") {
+    return handleCheckRun(payload, deps);
+  }
+  return ignored({ event });
 };
 
 export const handleRequest = (
@@ -251,9 +218,6 @@ export const handleRequest = (
   deps: GateDeps
 ): Promise<Response> | Response => {
   const url = new URL(request.url);
-  if (request.method === "POST" && url.pathname === "/webhooks/buildkite") {
-    return handleBuildkite(request, deps);
-  }
   if (request.method === "POST" && url.pathname === "/webhooks/github") {
     return handleGitHub(request, deps);
   }
