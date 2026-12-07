@@ -175,7 +175,10 @@ const harness = async (
       if (reads !== undefined && reads.length > 0) {
         const index = Math.min(pullReads, reads.length - 1);
         pullReads += 1;
-        return Response.json(reads[index]);
+        const body = reads[index];
+        return Array.isArray(body)
+          ? Response.json(body)
+          : new Response("unavailable", { status: 503 });
       }
       return Response.json(options.pulls ?? [pull()]);
     }
@@ -305,6 +308,16 @@ describe("evaluation", () => {
     const result = await evaluateCommit(deps, HEAD);
     expect(posted.map((run) => run.conclusion)).toEqual(["success", "failure"]);
     expect(result).toMatchObject({ corrected: true, outcome: "reported" });
+  });
+
+  test("a failed read after posting keeps the posted check and says so", async () => {
+    const { deps, posted } = await harness({
+      pullReads: [[pull()], "boom" as unknown as unknown[]],
+    });
+    const result = await evaluateCommit(deps, HEAD);
+    expect(posted).toHaveLength(1);
+    expect(result).toMatchObject({ corrected: false, outcome: "reported" });
+    expect(result).toHaveProperty("recheckError");
   });
 
   test("an unchanged read after posting posts nothing more", async () => {

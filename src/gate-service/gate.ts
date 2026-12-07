@@ -53,6 +53,8 @@ export type EvaluationResult =
       /** True when a read after posting changed the verdict and it was posted again. */
       corrected: boolean;
       latencyMs: number;
+      /** Set when the read after posting failed; the posted verdict stands unchecked. */
+      recheckError?: string;
     }
   | { outcome: "skipped"; reason: string };
 
@@ -133,19 +135,31 @@ export const evaluateCommit = async (
     return { outcome: "skipped", reason: first.reason };
   }
   let checkRunId = await post(first);
+  const latencyMs = statusLatency(first.status, deps.now()) ?? -1;
   // Another evaluation of this commit may have read older state and posted
   // after us. Reading again after our own write and correcting a changed
   // verdict means whichever write lands last is followed by a fresh read.
-  const second = await read();
+  let second: Reading;
+  try {
+    second = await read();
+  } catch (error) {
+    return {
+      checkRunId,
+      corrected: false,
+      latencyMs,
+      outcome: "reported",
+      recheckError: error instanceof Error ? error.message : String(error),
+    };
+  }
   const corrected =
     "verdict" in second && !sameVerdict(first.verdict, second.verdict);
-  if (corrected) {
+  if (corrected && "verdict" in second) {
     checkRunId = await post(second);
   }
   return {
     checkRunId,
     corrected,
-    latencyMs: statusLatency(first.status, deps.now()) ?? -1,
+    latencyMs,
     outcome: "reported",
   };
 };
