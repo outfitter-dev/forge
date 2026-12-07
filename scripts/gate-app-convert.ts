@@ -1,4 +1,4 @@
-// Creates the Forge gate App through GitHub's manifest flow and stores its
+// Creates the Outfitter Forge App through GitHub's manifest flow and stores its
 // credentials as secrets on the `forge` Worker.
 //
 // Usage: bun scripts/gate-app-convert.ts
