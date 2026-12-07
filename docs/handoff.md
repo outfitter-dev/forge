@@ -6,7 +6,7 @@ Current milestone: Forge gates its own repository. Buildkite runs the checks, th
 
 - **Buildkite `forge-check`** ([pipeline](https://buildkite.com/outfitter/forge-check)) builds every same-repository pull request on hosted Linux agents in the PR-only `forge-pr` cluster. Its single settings-defined step runs `bun run forge check` and the evaluator CLI tests, as an unprivileged user. It replaced the Actions `check` job ([FOR-76](https://linear.app/outfitter/issue/FOR-76)). See [Forge check](forge-check.md).
 - **Forge gate Worker** at `forge.outfitter.dev` ([gate service](gate-service.md)) reads Buildkite's `buildkite/forge-check` commit status, accepted only from `buildkite[bot]`, and posts the **Forge gate** check run as the Outfitter Forge GitHub App. The check passes only when the build passed, the pull request is ready for review and no pull request on the commit carries `forge:hold`. It holds no Buildkite credentials.
-- **GitHub Actions** runs only CodeQL and the advisory Ropes Markdown job. `npm-publish.yml` stays on Actions because npm trusted publishing accepts only GitHub's identity.
+- **GitHub Actions** runs CodeQL, the advisory Ropes Markdown job and, for fork pull requests only, the project check that Buildkite does not build. `npm-publish.yml` stays on Actions because npm trusted publishing accepts only GitHub's identity.
 
 Fresh checkouts use `./scripts/bootstrap.sh` with the exact Bun pin in `.bun-version`. The repository is public under MIT; the package remains unpublished with `private: true`. [Standing delivery authority](../AGENTS.md#standing-delivery-authority) and [owned failure recovery](../AGENTS.md#owned-failure-recovery) govern scoped delivery.
 

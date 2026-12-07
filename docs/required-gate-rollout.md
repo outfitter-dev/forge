@@ -9,7 +9,7 @@
 - Up-to-date branches (`strict_required_status_checks_policy: true`). Buildkite builds the pull request's head, not a merge with `main`, so a pass only covers the base it was built on. Requiring the branch to be current means a change to `main` forces an update, a new head, a new Buildkite build and a new verdict. Forge uses this instead of a merge queue for now: the gate does not handle `merge_group` events.
 - Squash or rebase merges, matching the repository settings. No bypass actors, so a broken gate blocks every landing until the ruleset is disabled.
 
-CodeQL and the advisory Ropes Markdown job keep running on Actions but are not required. The Actions `check` job ran the same checks as the Buildkite `forge-check` step and was retired under [FOR-76](https://linear.app/outfitter/issue/FOR-76); see [Actions coverage inventory](actions-coverage-inventory.md#retirement).
+CodeQL and the advisory Ropes Markdown job keep running on Actions but are not required. The Actions `check` job ran the same checks as the Buildkite `forge-check` step and was retired for same-repository pull requests under [FOR-76](https://linear.app/outfitter/issue/FOR-76) (forks still run it on Actions); see [Actions coverage inventory](actions-coverage-inventory.md#retirement).
 
 On December 7, 2026 the repository had no rulesets, no effective rules on `main` and no legacy branch protection.
 

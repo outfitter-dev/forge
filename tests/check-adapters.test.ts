@@ -80,6 +80,16 @@ test("package and the Buildkite check invoke the same CLI while retaining evalua
     readFileSync(path.join(source, ".github/workflows/ci.yml"), "utf-8")
   );
   expect(workflow).not.toMatchObject({ jobs: { check: expect.anything() } });
+  expect(workflow).toMatchObject({
+    jobs: {
+      "fork-check": {
+        if: expect.stringContaining(
+          "github.event.pull_request.head.repo.full_name != github.repository"
+        ),
+        steps: expect.arrayContaining([{ run: "bun run forge check" }]),
+      },
+    },
+  });
   const root = fixture();
   roots.push(root);
   writeFileSync(
