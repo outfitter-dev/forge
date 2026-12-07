@@ -24,8 +24,13 @@
     {
       "type": "required_status_checks",
       "parameters": {
-        "strict_required_status_checks_policy": false,
-        "required_status_checks": []
+        "strict_required_status_checks_policy": true,
+        "required_status_checks": [
+          {
+            "context": "Forge gate",
+            "integration_id": 6101844
+          }
+        ]
       }
     }
   ]
