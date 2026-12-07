@@ -25,14 +25,15 @@ Each step below needs an owner's sign-in. Do them in this order, because the Wor
        agents:
          queue: linux-medium
        command: |
+         set -euo pipefail
+         export BUN_INSTALL=/opt/bun
          curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
-         export PATH="$$HOME/.bun/bin:$$PATH"
-         bun install --frozen-lockfile
-         bun run forge check
-         bun test tests/cli.test.ts
+         id forge >/dev/null 2>&1 || useradd --create-home --shell /bin/bash forge
+         chown -R forge:forge .
+         runuser -u forge -- env HOME=/home/forge PATH="/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash -euo pipefail -c 'bun install --frozen-lockfile && bun run forge check && bun test tests/cli.test.ts'
    ```
 
-   Buildkite interpolates `$VAR` in pipeline settings before the job runs, so `$$` escapes the variables the agent must expand at run time.
+   Hosted agents run jobs as root, and Forge's project-check tests refuse root, so the step installs Bun to a shared path and runs the check as an unprivileged `forge` user, as GitHub Actions does. Buildkite interpolates `$VAR` and `${VAR}` in pipeline settings before the job runs, so keep run-time variables out of the step or escape them as `$$VAR`.
 
    Put the new pipeline's UUID and slug in `BUILDKITE_PIPELINE_ID` and `BUILDKITE_PIPELINE_SLUG` in [`cloudflare.config.ts`](../cloudflare.config.ts) (set to `forge-check`, `01a24d62-94ab-4322-9b4c-73ac54809449`, in cluster `forge-pr`).
 
