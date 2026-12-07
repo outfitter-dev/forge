@@ -20,10 +20,10 @@ export const gateAppManifest = (publicUrl: string, redirectUrl: string) => ({
     contents: "read",
     metadata: "read",
     pull_requests: "read",
-    statuses: "write",
+    statuses: "read",
   },
   description:
-    "Posts the Forge gate check run from Buildkite build records. Never runs pull request code.",
+    "Posts the Forge gate check run from the Buildkite commit status. Never runs pull request code.",
   hook_attributes: { active: true, url: `${publicUrl}/webhooks/github` },
   name: "Forge gate",
   public: false,

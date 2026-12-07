@@ -95,6 +95,7 @@ export const installationToken = async (
           checks: "write",
           metadata: "read",
           pull_requests: "read",
+          statuses: "read",
         },
         repositories: [name],
       }),
@@ -108,32 +109,62 @@ export const installationToken = async (
   return body.token;
 };
 
-export interface PullRequestHead {
-  headSha: string;
-  open: boolean;
-}
+const readJson = async (
+  fetcher: Fetch,
+  token: string,
+  path: string,
+  step: string
+): Promise<unknown> => {
+  const response = await request(fetcher, path, token);
+  if (!response.ok) {
+    throw new GitHubAppError(step, response.status);
+  }
+  return response.json();
+};
 
-export const readPullRequestHead = async (
+/**
+ * True when `sha` is the head of an open pull request from a branch in
+ * `repository` itself. Fork pull requests and older commits do not count.
+ */
+export const isOpenPullRequestHead = async (
   fetcher: Fetch,
   token: string,
   repository: string,
-  number: number
-): Promise<PullRequestHead> => {
-  const response = await request(
+  sha: string
+): Promise<boolean> => {
+  const pulls = await readJson(
     fetcher,
-    `/repos/${repository}/pulls/${number}`,
-    token
+    token,
+    `/repos/${repository}/commits/${sha}/pulls?per_page=100`,
+    "commit pull requests read"
   );
-  const body: unknown = response.ok ? await response.json() : null;
-  if (
-    !isRecord(body) ||
-    !isRecord(body.head) ||
-    typeof body.head.sha !== "string"
-  ) {
-    throw new GitHubAppError("pull request read", response.status);
-  }
-  return { headSha: body.head.sha, open: body.state === "open" };
+  return (
+    Array.isArray(pulls) &&
+    pulls.some(
+      (pull) =>
+        isRecord(pull) &&
+        pull.state === "open" &&
+        isRecord(pull.head) &&
+        pull.head.sha === sha &&
+        isRecord(pull.head.repo) &&
+        pull.head.repo.full_name === repository
+    )
+  );
 };
+
+/** Reads a commit's statuses, newest first, as GitHub returns them. */
+export const readCommitStatuses = (
+  fetcher: Fetch,
+  token: string,
+  repository: string,
+  sha: string
+): Promise<unknown> =>
+  readJson(
+    fetcher,
+    token,
+    `/repos/${repository}/commits/${sha}/statuses?per_page=100`,
+    "commit statuses read"
+  );
 
 export const createCheckRun = async (
   fetcher: Fetch,
