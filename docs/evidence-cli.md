@@ -60,14 +60,14 @@ Offline subprocess tests run the actual entry point with an empty environment an
 
 ## CI adapter qualification
 
-The [CI workflow](../.github/workflows/ci.yml) includes a named `Qualify evaluator CLI on offline fixtures` step. It runs the same command locally and in Actions:
+The Buildkite `forge-check` step ([gate service](gate-service.md)) runs it after `bun run forge check` on every pull request, and it runs the same way locally:
 
 ```sh
 bun test tests/cli.test.ts
 ```
 
-The [subprocess suite](../tests/cli.test.ts) launches the real `src/cli.ts` entry point through the installed Bun executable, with an empty child environment. The committed passing, blocked, and invalid-contract fixtures must respectively return `0`, `1`, and `2`, with matching structured result status and eligibility. The version 2 examples must return their documented exit codes and review dispositions, and a mixed-version pair must return `2`. Additional cases cover syntactically malformed JSON and unexpected evaluation failure. Library/CLI parity tests compare complete structured results with direct calls to the same evaluator. A deliberately blocked or malformed fixture passes its test only when the CLI returns the expected failure; expected negative cases therefore do not fail the Actions job. An unexpected exit or output does fail the job.
+The [subprocess suite](../tests/cli.test.ts) launches the real `src/cli.ts` entry point through the installed Bun executable, with an empty child environment. The committed passing, blocked, and invalid-contract fixtures must respectively return `0`, `1`, and `2`, with matching structured result status and eligibility. The version 2 examples must return their documented exit codes and review dispositions, and a mixed-version pair must return `2`. Additional cases cover syntactically malformed JSON and unexpected evaluation failure. Library/CLI parity tests compare complete structured results with direct calls to the same evaluator. A deliberately blocked or malformed fixture passes its test only when the CLI returns the expected failure; expected negative cases therefore do not fail the build. An unexpected exit or output does fail it.
 
-This reuses the local adapter and its assertions instead of implementing gate logic or a second fixture runner in YAML. The focused suite also remains part of `bun run check`; the extra named step makes the adopted CLI qualification visible in Actions. Existing checkout/setup actions stay pinned, Bun and dependencies stay pinned, permissions remain `contents: read`, and neither the step nor its child processes need privileged secrets. No consumer workflow or service integration is introduced.
+This reuses the local adapter and its assertions instead of implementing gate logic or a second fixture runner in pipeline settings. The focused suite also remains part of `bun run check`; the extra command keeps the adopted CLI qualification visible in the build log. Bun and dependencies stay pinned, and neither the step nor its child processes need secrets. No consumer workflow or service integration is introduced.
 
 A green fixture step proves that the CLI adapter and pure evaluator agree on these offline inputs in CI. It does **not** prove authenticated collection, proposed-code isolation, private cross-owner access, live provider review, queue admission/landing, or production adoption. Those require separately scoped qualification before replacing any consumer.

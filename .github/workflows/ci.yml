@@ -9,7 +9,10 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  check:
+  fork-check:
+    name: check (fork pull requests)
+    # Buildkite forge-check builds same-repository pull requests only, so forks keep their CI feedback here.
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
