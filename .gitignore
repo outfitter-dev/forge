@@ -9,3 +9,4 @@ coverage/
 .ranger/
 *.log
 /.archive/
+.cloudflare/

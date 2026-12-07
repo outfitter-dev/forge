@@ -39,7 +39,7 @@ Each step below needs an owner's sign-in. Do them in this order, because the Wor
 
    Add a repository webhook on `outfitter-dev/forge` pointing at the pipeline's Buildkite webhook URL, sending **Pull requests** and **Pushes**. Buildkite builds a pull request from its `opened` delivery, but later commits on a same-repo pull request build from the `push` event; `synchronize` alone creates no build ([Buildkite docs](https://buildkite.com/docs/pipelines/source-control/github)). Keep **Build branches** off so pushes only build branches with an open pull request.
 
-2. **Deploy.** From a clean checkout of `main`, run `bunx cf deploy --tag "$(git rev-parse HEAD)"`. No Buildkite token or webhook is needed.
+2. **Deploy.** From a clean checkout of `main`, run `bun install --frozen-lockfile`, then `bunx cf deploy --tag "$(git rev-parse HEAD)"`. `cf` builds the Worker with Vite through [`vite.config.ts`](../vite.config.ts). No Buildkite token or webhook is needed.
 3. **Create the App.** From a forge checkout signed in to `cf`, run `bun scripts/gate-app-convert.ts`. It prints a loopback address; open it as an org owner and click Create on GitHub. GitHub returns the one-time code to that loopback address, never to the Worker, so the code stays out of Cloudflare logs. The script exchanges the code and pipes the private key, client ID and webhook secret to `cf` on stdin (never as arguments). The key lands in a non-extractable `secret_key` binding. Nothing is written to disk.
 4. **Install** the App on `outfitter-dev/forge` only.
 
