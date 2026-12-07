@@ -10,13 +10,15 @@ import {
   appJwt,
   createCheckRun,
   installationToken,
-  isOpenPullRequestHead,
+  readCommitPullRequests,
   readCommitStatuses,
 } from "./github-app.ts";
 import type { Fetch } from "./github-app.ts";
 import { verifyGitHubSignature } from "./github-webhook.ts";
 import { judgeStatuses, parseStatuses } from "./status.ts";
-import type { StatusPolicy } from "./status.ts";
+import type { CommitStatus, StatusPolicy } from "./status.ts";
+import { decide, headPullRequests, sameVerdict } from "./verdict.ts";
+import type { Verdict } from "./verdict.ts";
 
 /** Worker bindings. Secrets are optional so a missing one fails closed, not at load. */
 export interface GateEnv {
@@ -24,6 +26,8 @@ export interface GateEnv {
   BUILDKITE_STATUS_CONTEXT: string;
   /** GitHub user ID of `buildkite[bot]`, the only author the gate trusts. */
   BUILDKITE_STATUS_CREATOR_ID: string;
+  /** Label that holds a pull request: the gate fails while it is applied. */
+  FORGE_HOLD_LABEL: string;
   FORGE_REPOSITORY: string;
   GITHUB_APP_CLIENT_ID?: string;
   /** `secret_key` binding: a non-extractable RS256 signing key. */
@@ -43,8 +47,22 @@ export interface GateDeps {
 }
 
 export type EvaluationResult =
-  | { outcome: "reported"; checkRunId: number; latencyMs: number }
+  | {
+      outcome: "reported";
+      checkRunId: number;
+      /** True when a read after posting changed the verdict and it was posted again. */
+      corrected: boolean;
+      latencyMs: number;
+      /** Set when the read after posting failed; the posted verdict stands unchecked. */
+      recheckError?: string;
+    }
   | { outcome: "skipped"; reason: string };
+
+interface Decided {
+  status: CommitStatus;
+  verdict: Verdict;
+}
+type Reading = Decided | { reason: string };
 
 const policyFor = (env: GateEnv): StatusPolicy | null => {
   const creatorId = Number(env.BUILDKITE_STATUS_CREATOR_ID);
@@ -54,9 +72,9 @@ const policyFor = (env: GateEnv): StatusPolicy | null => {
 };
 
 /**
- * Reads one commit's statuses with the App's own token, judges the gate
- * context, and posts the report-only check run when the commit is still
- * an open pull request's head. Webhook payloads only name the commit;
+ * Reads one commit's statuses and pull requests with the App's own token,
+ * decides the gate, and posts the check run when the commit is still an
+ * open pull request's head. Webhook payloads only name the commit;
  * every fact comes from GitHub's API.
  */
 export const evaluateCommit = async (
@@ -68,6 +86,9 @@ export const evaluateCommit = async (
   if (policy === null) {
     return { outcome: "skipped", reason: "status-policy-not-configured" };
   }
+  if (env.FORGE_HOLD_LABEL.trim() === "") {
+    return { outcome: "skipped", reason: "hold-label-not-configured" };
+  }
   if (!env.GITHUB_APP_PRIVATE_KEY || !env.GITHUB_APP_CLIENT_ID) {
     return { outcome: "skipped", reason: "github-app-not-configured" };
   }
@@ -77,33 +98,68 @@ export const evaluateCommit = async (
     deps.now()
   );
   const token = await installationToken(deps.fetch, jwt, env.FORGE_REPOSITORY);
-  const [statuses, isHead] = await Promise.all([
-    readCommitStatuses(deps.fetch, token, env.FORGE_REPOSITORY, sha),
-    isOpenPullRequestHead(deps.fetch, token, env.FORGE_REPOSITORY, sha),
-  ]);
-  if (!isHead) {
-    return { outcome: "skipped", reason: "not-an-open-pull-request-head" };
-  }
-  const judgment = judgeStatuses(parseStatuses(statuses), policy);
-  if (judgment.kind === "ignore") {
-    return { outcome: "skipped", reason: judgment.reason };
-  }
-  const now = deps.now();
-  const checkRunId = await createCheckRun(
-    deps.fetch,
-    token,
-    env.FORGE_REPOSITORY,
-    renderCheckRun({
-      context: policy.context,
-      now,
-      outcome: judgment.outcome,
-      sha,
+  const read = async (): Promise<Reading> => {
+    const [statuses, pulls] = await Promise.all([
+      readCommitStatuses(deps.fetch, token, env.FORGE_REPOSITORY, sha),
+      readCommitPullRequests(deps.fetch, token, env.FORGE_REPOSITORY, sha),
+    ]);
+    const heads = headPullRequests(pulls, env.FORGE_REPOSITORY, sha);
+    if (heads.length === 0) {
+      return { reason: "not-an-open-pull-request-head" };
+    }
+    const judgment = judgeStatuses(parseStatuses(statuses), policy);
+    if (judgment.kind === "ignore") {
+      return { reason: judgment.reason };
+    }
+    return {
       status: judgment.status,
-    })
-  );
+      verdict: decide(judgment.outcome, heads, env.FORGE_HOLD_LABEL),
+    };
+  };
+  const post = (decided: Decided): Promise<number> =>
+    createCheckRun(
+      deps.fetch,
+      token,
+      env.FORGE_REPOSITORY,
+      renderCheckRun({
+        context: policy.context,
+        holdLabel: env.FORGE_HOLD_LABEL,
+        now: deps.now(),
+        sha,
+        status: decided.status,
+        verdict: decided.verdict,
+      })
+    );
+  const first = await read();
+  if (!("verdict" in first)) {
+    return { outcome: "skipped", reason: first.reason };
+  }
+  let checkRunId = await post(first);
+  const latencyMs = statusLatency(first.status, deps.now()) ?? -1;
+  // Another evaluation of this commit may have read older state and posted
+  // after us. Reading again after our own write and correcting a changed
+  // verdict means whichever write lands last is followed by a fresh read.
+  let second: Reading;
+  try {
+    second = await read();
+  } catch (error) {
+    return {
+      checkRunId,
+      corrected: false,
+      latencyMs,
+      outcome: "reported",
+      recheckError: error instanceof Error ? error.message : String(error),
+    };
+  }
+  const corrected =
+    "verdict" in second && !sameVerdict(first.verdict, second.verdict);
+  if (corrected && "verdict" in second) {
+    checkRunId = await post(second);
+  }
   return {
     checkRunId,
-    latencyMs: statusLatency(judgment.status, deps.now()) ?? -1,
+    corrected,
+    latencyMs,
     outcome: "reported",
   };
 };
@@ -178,6 +234,31 @@ const handleCheckRun = (
     : ignored({ action, event: "check_run" });
 };
 
+const PULL_REQUEST_ACTIONS = new Set([
+  "converted_to_draft",
+  "labeled",
+  "ready_for_review",
+  "reopened",
+  "unlabeled",
+]);
+
+/** Draft and hold changes re-decide the pull request's current head. */
+const handlePullRequest = (
+  payload: Record<string, unknown>,
+  deps: GateDeps
+): Response => {
+  const { action } = payload;
+  const sha =
+    isRecord(payload.pull_request) && isRecord(payload.pull_request.head)
+      ? payload.pull_request.head.sha
+      : null;
+  return typeof action === "string" &&
+    PULL_REQUEST_ACTIONS.has(action) &&
+    isCommitSha(sha)
+    ? accepted(deps, `github:pull_request.${action}`, sha)
+    : ignored({ action, event: "pull_request" });
+};
+
 const handleGitHub = async (
   request: Request,
   deps: GateDeps
@@ -209,6 +290,9 @@ const handleGitHub = async (
   }
   if (event === "check_run") {
     return handleCheckRun(payload, deps);
+  }
+  if (event === "pull_request") {
+    return handlePullRequest(payload, deps);
   }
   return ignored({ event });
 };

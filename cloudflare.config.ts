@@ -5,7 +5,7 @@ const accountId = "a99f870938c35bab699690600efd5a35";
 
 /**
  * The Forge gate service. It reads the `buildkite/forge-check` commit status
- * that `buildkite[bot]` posts and the report-only "Forge gate" check run.
+ * that `buildkite[bot]` posts and posts the "Forge gate" check run.
  * It holds no Buildkite credentials. Secrets set outside this file, by
  * `scripts/gate-app-convert.ts`: GITHUB_APP_PRIVATE_KEY (a `secret_key`
  * binding), GITHUB_APP_CLIENT_ID and GITHUB_WEBHOOK_SECRET.
@@ -21,6 +21,8 @@ export default defineConfig({
       // GitHub user ID, the only author whose status counts.
       BUILDKITE_STATUS_CONTEXT: bindings.text("buildkite/forge-check"),
       BUILDKITE_STATUS_CREATOR_ID: bindings.text("157537426"),
+      // The label that holds a pull request, from forge-gate.json.
+      FORGE_HOLD_LABEL: bindings.text("forge:hold"),
       FORGE_REPOSITORY: bindings.text("outfitter-dev/forge"),
       GITHUB_ORGANIZATION: bindings.text("outfitter-dev"),
       PUBLIC_URL: bindings.text("https://forge.outfitter.dev"),

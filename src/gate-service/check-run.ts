@@ -1,13 +1,20 @@
-import type { StatusOutcome, CommitStatus } from "./status.ts";
+import type { CommitStatus } from "./status.ts";
+import type { Blocker, Verdict } from "./verdict.ts";
 
 export const CHECK_NAME = "Forge gate";
 export const REEVALUATE = "reevaluate";
 
-const TITLES: Record<StatusOutcome, string> = {
-  errored: "Report only: the checks errored or were canceled",
-  failed: "Report only: the checks failed",
-  passed: "Report only: the checks passed",
+const BLOCKERS: Record<Blocker, string> = {
+  "checks-errored": "the checks errored or were canceled",
+  "checks-failed": "the checks failed",
+  draft: "the pull request is a draft",
+  held: "the pull request is on hold",
 };
+
+const title = (verdict: Verdict): string =>
+  verdict.conclusion === "success"
+    ? "Passed: the checks passed"
+    : `Blocked: ${verdict.blockers.map((blocker) => BLOCKERS[blocker]).join(", ")}`;
 
 const SHA = /^[0-9a-f]{40}$/u;
 
@@ -35,17 +42,18 @@ export const statusLatency = (
 };
 
 /**
- * Renders the report-only check run. The conclusion is always `neutral`
- * until the gate becomes required; the title carries the result.
+ * Renders the Forge gate check run. Its conclusion is the gate's verdict:
+ * `success` only when nothing blocks the pull request.
  */
 export const renderCheckRun = (options: {
   context: string;
+  holdLabel: string;
   now: number;
-  outcome: StatusOutcome;
   sha: string;
   status: CommitStatus;
+  verdict: Verdict;
 }): Record<string, unknown> => {
-  const { context, now, outcome, sha, status } = options;
+  const { context, holdLabel, now, sha, status, verdict } = options;
   const ms = statusLatency(status, now);
   const build =
     status.targetUrl === null
@@ -53,11 +61,17 @@ export const renderCheckRun = (options: {
       : `[Buildkite](${status.targetUrl})`;
   const lines = [
     `${build} reported \`${status.state}\` for \`${context}\` on \`${sha}\`${status.description === null ? "." : `: ${status.description}.`}`,
+    verdict.blockers.includes("draft")
+      ? "The pull request is a draft. Mark it ready for review to pass."
+      : null,
+    verdict.blockers.includes("held")
+      ? `The \`${holdLabel}\` label holds the pull request. Remove it to pass.`
+      : null,
     ms === null
       ? null
-      : `Reported ${(ms / 1000).toFixed(1)}s after Buildkite posted its status.`,
+      : `Decided ${(ms / 1000).toFixed(1)}s after Buildkite posted its status.`,
     "",
-    `This check is report-only. It counts only the \`${context}\` status posted by \`${status.creatorLogin ?? "the Buildkite bot"}\`, and does not block merging yet.`,
+    `Only the \`${context}\` status posted by \`${status.creatorLogin ?? "the Buildkite bot"}\` counts.`,
   ].filter((line): line is string => line !== null);
   return {
     actions: [
@@ -68,12 +82,12 @@ export const renderCheckRun = (options: {
       },
     ],
     completed_at: new Date(now).toISOString(),
-    conclusion: "neutral",
+    conclusion: verdict.conclusion,
     ...(status.targetUrl === null ? {} : { details_url: status.targetUrl }),
     external_id: externalId(sha),
     head_sha: sha,
     name: CHECK_NAME,
-    output: { summary: lines.join("\n"), title: TITLES[outcome] },
+    output: { summary: lines.join("\n"), title: title(verdict) },
     status: "completed",
   };
 };

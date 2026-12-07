@@ -122,35 +122,19 @@ const readJson = async (
   return response.json();
 };
 
-/**
- * True when `sha` is the head of an open pull request from a branch in
- * `repository` itself. Fork pull requests and older commits do not count.
- */
-export const isOpenPullRequestHead = async (
+/** Lists the pull requests GitHub associates with a commit. */
+export const readCommitPullRequests = (
   fetcher: Fetch,
   token: string,
   repository: string,
   sha: string
-): Promise<boolean> => {
-  const pulls = await readJson(
+): Promise<unknown> =>
+  readJson(
     fetcher,
     token,
     `/repos/${repository}/commits/${sha}/pulls?per_page=100`,
     "commit pull requests read"
   );
-  return (
-    Array.isArray(pulls) &&
-    pulls.some(
-      (pull) =>
-        isRecord(pull) &&
-        pull.state === "open" &&
-        isRecord(pull.head) &&
-        pull.head.sha === sha &&
-        isRecord(pull.head.repo) &&
-        pull.head.repo.full_name === repository
-    )
-  );
-};
 
 /** Reads a commit's statuses, newest first, as GitHub returns them. */
 export const readCommitStatuses = (
