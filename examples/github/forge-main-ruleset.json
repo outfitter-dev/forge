@@ -5,9 +5,7 @@
   "bypass_actors": [],
   "conditions": {
     "ref_name": {
-      "include": [
-        "refs/heads/main"
-      ],
+      "include": ["refs/heads/main"],
       "exclude": []
     }
   },
@@ -20,11 +18,8 @@
         "require_last_push_approval": false,
         "required_approving_review_count": 0,
         "required_review_thread_resolution": true,
-        "allowed_merge_methods": [
-          "squash",
-          "rebase"
-        ],
-        "require_extra_approval_for_unattributed_changes": true
+        "require_extra_approval_for_unattributed_changes": true,
+        "allowed_merge_methods": ["squash", "rebase"]
       }
     },
     {
