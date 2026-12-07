@@ -245,3 +245,8 @@ test("unexpected evaluator failure exits 2 without leaking exception text", () =
     marker
   );
 });
+
+// Temporary: proves the Forge gate reports a failed build. Reverted in the next commit.
+test("gate live test: deliberate failure", () => {
+  expect(1).toBe(2);
+});
