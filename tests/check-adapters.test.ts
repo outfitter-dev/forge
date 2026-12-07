@@ -70,14 +70,16 @@ test("real lefthook adapter runs the declared command once without installing ho
   );
 });
 
-test("package and CI invoke the same CLI while retaining evaluator qualification", () => {
+test("package and the Buildkite check invoke the same CLI while retaining evaluator qualification", () => {
   expect(manifest.scripts.forge).toBe("bun src/forge-cli.ts");
-  const workflow = readFileSync(
-    path.join(source, ".github/workflows/ci.yml"),
-    "utf-8"
+  const step = readFileSync(path.join(source, "docs/gate-service.md"), "utf-8");
+  expect(step).toContain(
+    "bun install --frozen-lockfile && bun run forge check && bun test tests/cli.test.ts"
   );
-  expect(workflow).toContain("- run: bun run forge check");
-  expect(workflow).toContain("run: bun test tests/cli.test.ts");
+  const workflow: unknown = Bun.YAML.parse(
+    readFileSync(path.join(source, ".github/workflows/ci.yml"), "utf-8")
+  );
+  expect(workflow).not.toMatchObject({ jobs: { check: expect.anything() } });
   const root = fixture();
   roots.push(root);
   writeFileSync(
@@ -95,7 +97,7 @@ test("package and CI invoke the same CLI while retaining evaluator qualification
   });
 });
 
-test("Markdown advice runs independently of the existing CI check", () => {
+test("Markdown advice stays an advisory Actions job", () => {
   const workflow: unknown = Bun.YAML.parse(
     readFileSync(path.join(source, ".github/workflows/ci.yml"), "utf-8")
   );
@@ -111,9 +113,6 @@ test("Markdown advice runs independently of the existing CI check", () => {
   );
   expect(workflow).toMatchObject({
     jobs: {
-      check: {
-        steps: expect.arrayContaining([{ run: "bun run forge check" }]),
-      },
       "ropes-markdown": {
         "continue-on-error": true,
         steps: expect.arrayContaining([
@@ -127,7 +126,7 @@ test("Markdown advice runs independently of the existing CI check", () => {
     },
   });
   expect(workflow).not.toMatchObject({
-    jobs: { check: { needs: expect.anything() } },
+    jobs: { "ropes-markdown": { needs: expect.anything() } },
   });
 });
 
