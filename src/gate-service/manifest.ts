@@ -1,5 +1,5 @@
 /**
- * The Forge gate App, as a GitHub App manifest. Release-slice permissions
+ * The Outfitter Forge App, as a GitHub App manifest. Release-slice permissions
  * (Actions read, Deployments write) are added later; workflows and
  * administration are never requested.
  *
@@ -25,7 +25,7 @@ export const gateAppManifest = (publicUrl: string, redirectUrl: string) => ({
   description:
     "Posts the Forge gate check run from the Buildkite commit status. Never runs pull request code.",
   hook_attributes: { active: true, url: `${publicUrl}/webhooks/github` },
-  name: "Forge gate",
+  name: "Outfitter Forge",
   public: false,
   redirect_url: redirectUrl,
   url: "https://github.com/outfitter-dev/forge",
@@ -46,7 +46,7 @@ export const manifestFormPage = (options: {
 }): string => {
   const action = `https://github.com/organizations/${encodeURIComponent(options.organization)}/settings/apps/new?state=${encodeURIComponent(options.state)}`;
   const manifest = escapeHtml(JSON.stringify(options.manifest));
-  return `<!doctype html><meta charset="utf-8"><title>Forge gate setup</title><body style="font:16px system-ui;max-width:40rem;margin:3rem auto"><h1>Create the Forge gate App</h1>
-<p>This opens GitHub with the Forge gate App manifest filled in. Click Create there; GitHub then returns to this machine and the setup script finishes.</p>
+  return `<!doctype html><meta charset="utf-8"><title>Outfitter Forge setup</title><body style="font:16px system-ui;max-width:40rem;margin:3rem auto"><h1>Create the Outfitter Forge App</h1>
+<p>This opens GitHub with the Outfitter Forge App manifest filled in. Click Create there; GitHub then returns to this machine and the setup script finishes.</p>
 <form action="${escapeHtml(action)}" method="post"><input type="hidden" name="manifest" value="${manifest}"><button type="submit">Create on GitHub</button></form></body>`;
 };
