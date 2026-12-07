@@ -9,12 +9,36 @@ export interface GatePullRequest {
 }
 
 /** Why the gate refuses a pull request. Order is the order shown. */
-export type Blocker = "checks-failed" | "checks-errored" | "draft" | "held";
+export type Blocker =
+  | "checks-failed"
+  | "checks-errored"
+  | "checks-pending"
+  | "draft"
+  | "held"
+  | "candidate-invalid"
+  | "candidate-refresh-pending"
+  | "pr-checks-unavailable"
+  | "pr-checks-pending"
+  | "review-unresolved";
 
 export interface Verdict {
   blockers: readonly Blocker[];
-  conclusion: "failure" | "success";
+  conclusion: "failure" | "pending" | "success";
 }
+
+/** Pending evidence blocks landing while leaving the native queue waiting. */
+export const verdictFor = (blockers: readonly Blocker[]): Verdict => {
+  if (blockers.length === 0) {
+    return { blockers, conclusion: "success" };
+  }
+  const waiting = blockers.every(
+    (blocker) =>
+      blocker === "checks-pending" ||
+      blocker === "pr-checks-pending" ||
+      blocker === "candidate-refresh-pending"
+  );
+  return { blockers, conclusion: waiting ? "pending" : "failure" };
+};
 
 /**
  * Lists every open pull request from `repository` whose head is `sha`.
@@ -70,6 +94,9 @@ export const decide = (
   holdLabel: string
 ): Verdict => {
   const blockers: Blocker[] = [];
+  if (outcome === "pending") {
+    blockers.push("checks-pending");
+  }
   if (outcome === "failed") {
     blockers.push("checks-failed");
   }
@@ -82,10 +109,7 @@ export const decide = (
   if (pulls.some((pull) => isHeld(pull, holdLabel))) {
     blockers.push("held");
   }
-  return {
-    blockers,
-    conclusion: blockers.length === 0 ? "success" : "failure",
-  };
+  return verdictFor(blockers);
 };
 
 export const sameVerdict = (a: Verdict, b: Verdict): boolean =>

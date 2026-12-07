@@ -5,16 +5,22 @@ export const CHECK_NAME = "Forge gate";
 export const REEVALUATE = "reevaluate";
 
 const BLOCKERS: Record<Blocker, string> = {
+  "candidate-invalid": "the live merge candidate could not be qualified",
+  "candidate-refresh-pending": "the merge candidate awaits a fresh evaluation",
   "checks-errored": "the checks errored or were canceled",
   "checks-failed": "the checks failed",
+  "checks-pending": "the checks are still running",
   draft: "the pull request is a draft",
   held: "the pull request is on hold",
+  "pr-checks-pending": "the pull request's checks are still running",
+  "pr-checks-unavailable": "the pull request's current checks have not passed",
+  "review-unresolved": "the pull request has unresolved review findings",
 };
 
 const title = (verdict: Verdict): string =>
   verdict.conclusion === "success"
     ? "Passed: the checks passed"
-    : `Blocked: ${verdict.blockers.map((blocker) => BLOCKERS[blocker]).join(", ")}`;
+    : `${verdict.conclusion === "pending" ? "Waiting" : "Blocked"}: ${verdict.blockers.map((blocker) => BLOCKERS[blocker]).join(", ")}`;
 
 const SHA = /^[0-9a-f]{40}$/u;
 
@@ -81,13 +87,17 @@ export const renderCheckRun = (options: {
         label: "Re-evaluate",
       },
     ],
-    completed_at: new Date(now).toISOString(),
-    conclusion: verdict.conclusion,
+    ...(verdict.conclusion === "pending"
+      ? {}
+      : {
+          completed_at: new Date(now).toISOString(),
+          conclusion: verdict.conclusion,
+        }),
     ...(status.targetUrl === null ? {} : { details_url: status.targetUrl }),
     external_id: externalId(sha),
     head_sha: sha,
     name: CHECK_NAME,
     output: { summary: lines.join("\n"), title: title(verdict) },
-    status: "completed",
+    status: verdict.conclusion === "pending" ? "in_progress" : "completed",
   };
 };

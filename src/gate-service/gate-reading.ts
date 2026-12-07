@@ -1,0 +1,145 @@
+import { isRecord } from "../github-response.ts";
+import type { GateDeps } from "./gate.ts";
+import {
+  readCommitPullRequests,
+  readCommitStatuses,
+  readMergeQueue,
+} from "./github-app.ts";
+import { mergeCandidates } from "./merge-candidate.ts";
+import type { MergeCandidate } from "./merge-candidate.ts";
+import { judgeStatuses, latestTrustedStatus, parseStatuses } from "./status.ts";
+import type { CommitStatus, StatusOutcome, StatusPolicy } from "./status.ts";
+import { decide, headPullRequests, verdictFor } from "./verdict.ts";
+import type { Verdict } from "./verdict.ts";
+
+export interface Decided {
+  status: CommitStatus;
+  verdict: Verdict;
+  candidate?: boolean;
+  candidatePullHead?: string;
+  candidatePullNumber?: number;
+  candidateBase?: string | null;
+  retiredCandidate?: boolean;
+}
+export type Reading = Decided | { reason: string };
+
+const readCandidate = async (
+  deps: Pick<GateDeps, "fetch" | "env">,
+  token: string,
+  candidate: MergeCandidate,
+  status: CommitStatus,
+  outcome: StatusOutcome,
+  policy: StatusPolicy
+): Promise<Decided> => {
+  const verdict = decide(outcome, [candidate.pull], deps.env.FORGE_HOLD_LABEL);
+  const prStatus = judgeStatuses(
+    parseStatuses(
+      await readCommitStatuses(
+        deps.fetch,
+        token,
+        deps.env.FORGE_REPOSITORY,
+        candidate.pullSha
+      )
+    ),
+    policy
+  );
+  const blockers = [...verdict.blockers];
+  if (candidate.invalid) {
+    blockers.push("candidate-invalid");
+  }
+  if (candidate.unresolved) {
+    blockers.push("review-unresolved");
+  }
+  if (prStatus.kind === "ignore" && prStatus.reason === "status-pending") {
+    blockers.push("pr-checks-pending");
+  } else if (prStatus.kind !== "report" || prStatus.outcome !== "passed") {
+    blockers.push("pr-checks-unavailable");
+  }
+  return {
+    candidate: true,
+    candidateBase: candidate.baseSha,
+    candidatePullHead: candidate.pullSha,
+    candidatePullNumber: candidate.pull.number,
+    status,
+    verdict: verdictFor(blockers),
+  };
+};
+
+/** Classifies candidate SHAs before considering commit-associated PR heads. */
+export const readGateCommit = async (
+  deps: Pick<GateDeps, "fetch" | "env" | "knownCandidate">,
+  token: string,
+  sha: string,
+  policy: StatusPolicy
+): Promise<Reading> => {
+  const { env } = deps;
+  const [statuses, pulls] = await Promise.all([
+    readCommitStatuses(deps.fetch, token, env.FORGE_REPOSITORY, sha),
+    readCommitPullRequests(deps.fetch, token, env.FORGE_REPOSITORY, sha),
+  ]);
+  const parsed = parseStatuses(statuses);
+  const judgment = judgeStatuses(parsed, policy);
+  const status = latestTrustedStatus(parsed, policy);
+  const heads = headPullRequests(pulls, env.FORGE_REPOSITORY, sha);
+  const known = deps.knownCandidate?.(sha);
+  let queue: unknown;
+  try {
+    queue = await readMergeQueue(deps.fetch, token, env.FORGE_REPOSITORY);
+  } catch (error) {
+    // A readable negative source status can revoke an old PR pass while
+    // queue classification is unavailable. An unknown SHA cannot turn green.
+    const adverse = decide(
+      judgment.kind === "report" ? judgment.outcome : "pending",
+      heads,
+      env.FORGE_HOLD_LABEL
+    );
+    if (
+      status !== undefined &&
+      heads.length > 0 &&
+      known === undefined &&
+      adverse.conclusion !== "success"
+    ) {
+      return { status, verdict: adverse };
+    }
+    throw error;
+  }
+  const candidate = mergeCandidates(queue, env.FORGE_REPOSITORY).find(
+    (entry) => entry.sha === sha
+  );
+  const entries =
+    isRecord(queue) &&
+    isRecord(queue.mergeQueue) &&
+    isRecord(queue.mergeQueue.entries)
+      ? queue.mergeQueue.entries.nodes
+      : [];
+  if (
+    candidate === undefined &&
+    Array.isArray(entries) &&
+    entries.some(
+      (entry) =>
+        isRecord(entry) &&
+        isRecord(entry.headCommit) &&
+        entry.headCommit.oid === sha
+    )
+  ) {
+    throw new Error("The live candidate identity is incomplete");
+  }
+  if (candidate === undefined && known !== undefined) {
+    return {
+      ...known,
+      retiredCandidate: true,
+      verdict: verdictFor(["candidate-invalid"]),
+    };
+  }
+  if (status === undefined) {
+    return { reason: "no-trusted-status" };
+  }
+  const outcome = judgment.kind === "report" ? judgment.outcome : "pending";
+  if (candidate !== undefined) {
+    return readCandidate(deps, token, candidate, status, outcome, policy);
+  }
+  if (heads.length === 0) {
+    return { reason: "not-an-open-pull-request-head" };
+  }
+  return { status, verdict: decide(outcome, heads, env.FORGE_HOLD_LABEL) };
+};

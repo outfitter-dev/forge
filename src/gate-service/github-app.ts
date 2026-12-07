@@ -1,4 +1,5 @@
 import { isRecord } from "../github-response.ts";
+import { isCommitSha } from "./check-run.ts";
 
 const API = "https://api.github.com";
 const USER_AGENT = "forge-gate";
@@ -93,6 +94,7 @@ export const installationToken = async (
       body: JSON.stringify({
         permissions: {
           checks: "write",
+          contents: "read",
           metadata: "read",
           pull_requests: "read",
           statuses: "read",
@@ -120,6 +122,49 @@ const readJson = async (
     throw new GitHubAppError(step, response.status);
   }
   return response.json();
+};
+
+/** Reads the live singleton merge candidate and its PR from GitHub. */
+export const readMergeQueue = async (
+  fetcher: Fetch,
+  token: string,
+  repository: string
+): Promise<unknown> => {
+  const [owner, name] = repository.split("/");
+  const response = await request(fetcher, "/graphql", token, {
+    body: JSON.stringify({
+      query: `query ForgeMergeQueue($owner:String!,$name:String!){repository(owner:$owner,name:$name){ref(qualifiedName:"refs/heads/main"){target{oid}} mergeQueue(branch:"main"){configuration{maximumEntriesToBuild maximumEntriesToMerge} entries(first:100){pageInfo{hasNextPage} nodes{id position state headCommit{oid} baseCommit{oid} pullRequest{number state isDraft headRefOid baseRefOid baseRefName reviewDecision headRepository{nameWithOwner} labels(first:100){pageInfo{hasNextPage} nodes{name}} reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}}}}}}}`,
+      variables: { name, owner },
+    }),
+    method: "POST",
+  });
+  const body: unknown = response.ok ? await response.json() : null;
+  if (!isRecord(body) || body.errors !== undefined || !isRecord(body.data)) {
+    throw new GitHubAppError("merge queue read", response.status);
+  }
+  const repositoryData = body.data.repository;
+  if (!isRecord(repositoryData) || !("mergeQueue" in repositoryData)) {
+    throw new GitHubAppError("merge queue classification", response.status);
+  }
+  if (repositoryData.mergeQueue !== null) {
+    const queue = repositoryData.mergeQueue;
+    const entries = isRecord(queue) ? queue.entries : null;
+    if (
+      !isRecord(entries) ||
+      !isRecord(entries.pageInfo) ||
+      entries.pageInfo.hasNextPage !== false ||
+      !Array.isArray(entries.nodes) ||
+      !entries.nodes.every(
+        (entry) =>
+          isRecord(entry) &&
+          (entry.headCommit === null ||
+            (isRecord(entry.headCommit) && isCommitSha(entry.headCommit.oid)))
+      )
+    ) {
+      throw new GitHubAppError("merge queue classification", response.status);
+    }
+  }
+  return repositoryData;
 };
 
 /** Lists the pull requests GitHub associates with a commit. */

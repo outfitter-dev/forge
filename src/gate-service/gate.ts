@@ -6,19 +6,19 @@ import {
   renderCheckRun,
   statusLatency,
 } from "./check-run.ts";
+import { readGateCommit } from "./gate-reading.ts";
+import type { Decided, Reading } from "./gate-reading.ts";
 import {
   appJwt,
   createCheckRun,
   installationToken,
-  readCommitPullRequests,
-  readCommitStatuses,
+  readMergeQueue,
 } from "./github-app.ts";
 import type { Fetch } from "./github-app.ts";
 import { verifyGitHubSignature } from "./github-webhook.ts";
-import { judgeStatuses, parseStatuses } from "./status.ts";
-import type { CommitStatus, StatusPolicy } from "./status.ts";
-import { decide, headPullRequests, sameVerdict } from "./verdict.ts";
-import type { Verdict } from "./verdict.ts";
+import { mergeCandidates } from "./merge-candidate.ts";
+import type { StatusPolicy } from "./status.ts";
+import { sameVerdict } from "./verdict.ts";
 
 /** Worker bindings. Secrets are optional so a missing one fails closed, not at load. */
 export interface GateEnv {
@@ -38,6 +38,13 @@ export interface GateEnv {
 }
 
 export interface GateDeps {
+  knownCandidate?: (sha: string) => Decided | undefined;
+  publish?: (
+    sha: string,
+    decided: Decided,
+    write: (value: Decided) => Promise<number>
+  ) => Promise<number>;
+  dispatch?: (job: GateJob) => Promise<void>;
   env: GateEnv;
   fetch: Fetch;
   now: () => number;
@@ -46,6 +53,12 @@ export interface GateDeps {
   sleep: (ms: number) => Promise<void>;
   /** Keeps work alive after the response (Worker `ctx.waitUntil`). */
   waitUntil: (work: Promise<unknown>) => void;
+}
+
+export interface GateJob {
+  source: string;
+  sha: string;
+  options: EvaluateOptions;
 }
 
 export type EvaluationResult =
@@ -63,24 +76,23 @@ export type EvaluationResult =
   | { outcome: "skipped"; reason: string; lagRetries?: number };
 
 export interface EvaluateOptions {
+  /** A PR event also refreshes its live queue candidate, if there is one. */
+  refreshPull?: number;
+  /** A source-head rebuild also refreshes the candidate built from that head. */
+  refreshHead?: boolean;
   /**
    * Set when a webhook announced a final status for the commit. GitHub can
    * send that event before its API lists the status, so a read that still
    * sees no final trusted status is repeated after short waits.
    */
   awaitFinal?: boolean;
+  refreshAll?: boolean;
 }
 
 /** Waits between re-reads when the API lags a final-status webhook. */
 export const LAGGED_STATUS_WAITS_MS = [1000, 2000, 4000] as const;
 
 const LAGGING_REASONS = new Set(["no-trusted-status", "status-pending"]);
-
-interface Decided {
-  status: CommitStatus;
-  verdict: Verdict;
-}
-type Reading = Decided | { reason: string };
 
 const policyFor = (env: GateEnv): StatusPolicy | null => {
   const creatorId = Number(env.BUILDKITE_STATUS_CREATOR_ID);
@@ -92,7 +104,7 @@ const policyFor = (env: GateEnv): StatusPolicy | null => {
 /**
  * Reads one commit's statuses and pull requests with the App's own token,
  * decides the gate, and posts the check run when the commit is still an
- * open pull request's head. Webhook payloads only name the commit;
+ * open pull request's head or a qualified live queue candidate. Payloads name the commit;
  * every fact comes from GitHub's API.
  */
 export const evaluateCommit = async (
@@ -117,25 +129,8 @@ export const evaluateCommit = async (
     deps.now()
   );
   const token = await installationToken(deps.fetch, jwt, env.FORGE_REPOSITORY);
-  const read = async (): Promise<Reading> => {
-    const [statuses, pulls] = await Promise.all([
-      readCommitStatuses(deps.fetch, token, env.FORGE_REPOSITORY, sha),
-      readCommitPullRequests(deps.fetch, token, env.FORGE_REPOSITORY, sha),
-    ]);
-    const heads = headPullRequests(pulls, env.FORGE_REPOSITORY, sha);
-    if (heads.length === 0) {
-      return { reason: "not-an-open-pull-request-head" };
-    }
-    const judgment = judgeStatuses(parseStatuses(statuses), policy);
-    if (judgment.kind === "ignore") {
-      return { reason: judgment.reason };
-    }
-    return {
-      status: judgment.status,
-      verdict: decide(judgment.outcome, heads, env.FORGE_HOLD_LABEL),
-    };
-  };
-  const post = (decided: Decided): Promise<number> =>
+  const read = (): Promise<Reading> => readGateCommit(deps, token, sha, policy);
+  const write = (decided: Decided): Promise<number> =>
     createCheckRun(
       deps.fetch,
       token,
@@ -149,6 +144,10 @@ export const evaluateCommit = async (
         verdict: decided.verdict,
       })
     );
+  const post = (decided: Decided): Promise<number> =>
+    deps.publish === undefined
+      ? write(decided)
+      : deps.publish(sha, decided, write);
   // Each re-read waits for the one before it, so the reads are sequential.
   const readUntilFinal = async (
     reading: Reading,
@@ -158,8 +157,9 @@ export const evaluateCommit = async (
     const [wait, ...rest] = waits;
     if (
       wait === undefined ||
-      "verdict" in reading ||
-      !LAGGING_REASONS.has(reading.reason)
+      ("verdict" in reading
+        ? reading.status.state !== "pending"
+        : !LAGGING_REASONS.has(reading.reason))
     ) {
       return { reading, retries };
     }
@@ -186,13 +186,31 @@ export const evaluateCommit = async (
   try {
     second = await read();
   } catch (error) {
+    // A candidate may disappear or become unreadable between the decision
+    // and the write. Replace its success with a failure after that read.
+    if (first.candidate === true) {
+      checkRunId = await post({
+        ...first,
+        verdict: { blockers: ["candidate-invalid"], conclusion: "failure" },
+      });
+    }
     return {
       checkRunId,
-      corrected: false,
+      corrected: first.candidate === true,
       latencyMs,
       outcome: "reported",
       recheckError: error instanceof Error ? error.message : String(error),
       ...retried,
+    };
+  }
+  if (
+    first.candidate === true &&
+    (!("verdict" in second) ||
+      second.candidatePullHead !== first.candidatePullHead)
+  ) {
+    second = {
+      ...first,
+      verdict: { blockers: ["candidate-invalid"], conclusion: "failure" },
     };
   }
   const corrected =
@@ -235,14 +253,79 @@ const evaluateAndLog = async (
   }
 };
 
+/** Queue API failures leave the ordinary PR evaluation independent. */
+const refreshQueuedPull = async (
+  deps: GateDeps,
+  subject: { pullNumber: number } | { pullHead: string }
+): Promise<void> => {
+  const { env } = deps;
+  if (!env.GITHUB_APP_PRIVATE_KEY || !env.GITHUB_APP_CLIENT_ID) {
+    return;
+  }
+  try {
+    const jwt = await appJwt(
+      env.GITHUB_APP_PRIVATE_KEY,
+      env.GITHUB_APP_CLIENT_ID,
+      deps.now()
+    );
+    const token = await installationToken(
+      deps.fetch,
+      jwt,
+      env.FORGE_REPOSITORY
+    );
+    const candidates = mergeCandidates(
+      await readMergeQueue(deps.fetch, token, env.FORGE_REPOSITORY),
+      env.FORGE_REPOSITORY
+    );
+    await Promise.all(
+      candidates
+        .filter((entry) =>
+          "pullNumber" in subject
+            ? entry.pull.number === subject.pullNumber
+            : entry.pullSha === subject.pullHead
+        )
+        .map((candidate) =>
+          evaluateAndLog(
+            deps,
+            "github:queued-pull-request-refresh",
+            candidate.sha,
+            {}
+          )
+        )
+    );
+  } catch (error) {
+    deps.log({
+      error: error instanceof Error ? error.message : String(error),
+      event: "gate.queue-refresh-failed",
+      ...subject,
+    });
+  }
+};
+
 const accepted = (
   deps: GateDeps,
   source: string,
   sha: string,
   options: EvaluateOptions = {}
-): Response => {
-  deps.waitUntil(evaluateAndLog(deps, source, sha, options));
-  return Response.json({ accepted: true }, { status: 202 });
+): Promise<Response> => {
+  if (deps.dispatch !== undefined) {
+    return deps
+      .dispatch({ options, sha, source })
+      .then(() => Response.json({ accepted: true }, { status: 202 }));
+  }
+  const work = async () => {
+    await evaluateAndLog(deps, source, sha, options);
+    // Let a final-status evaluation settle API lag before reading its
+    // source PR checks for a candidate refresh.
+    if (options.refreshPull !== undefined) {
+      await refreshQueuedPull(deps, { pullNumber: options.refreshPull });
+    }
+    if (options.refreshHead === true) {
+      await refreshQueuedPull(deps, { pullHead: sha });
+    }
+  };
+  deps.waitUntil(work());
+  return Promise.resolve(Response.json({ accepted: true }, { status: 202 }));
 };
 
 const ignored = (detail: Record<string, unknown>): Response =>
@@ -254,15 +337,16 @@ const FINAL_STATES = new Set(["error", "failure", "success"]);
 const handleStatus = (
   payload: Record<string, unknown>,
   deps: GateDeps
-): Response => {
+): Response | Promise<Response> => {
   const { context, sha, state } = payload;
   const wanted =
     context === deps.env.BUILDKITE_STATUS_CONTEXT &&
     typeof state === "string" &&
-    FINAL_STATES.has(state);
+    (FINAL_STATES.has(state) || state === "pending");
   return wanted && isCommitSha(sha)
     ? accepted(deps, `github:status.${String(state)}`, sha, {
-        awaitFinal: true,
+        awaitFinal: state !== "pending",
+        refreshHead: true,
       })
     : ignored({ context, event: "status" });
 };
@@ -271,7 +355,7 @@ const handleStatus = (
 const handleCheckRun = (
   payload: Record<string, unknown>,
   deps: GateDeps
-): Response => {
+): Response | Promise<Response> => {
   const { action } = payload;
   const requested = isRecord(payload.requested_action)
     ? payload.requested_action.identifier
@@ -293,22 +377,40 @@ const PULL_REQUEST_ACTIONS = new Set([
   "ready_for_review",
   "reopened",
   "unlabeled",
+  "synchronize",
+  "closed",
+  "enqueued",
+  "dequeued",
 ]);
 
 /** Draft and hold changes re-decide the pull request's current head. */
 const handlePullRequest = (
   payload: Record<string, unknown>,
-  deps: GateDeps
-): Response => {
+  deps: GateDeps,
+  event = "pull_request"
+): Response | Promise<Response> => {
   const { action } = payload;
   const sha =
     isRecord(payload.pull_request) && isRecord(payload.pull_request.head)
       ? payload.pull_request.head.sha
       : null;
   return typeof action === "string" &&
-    PULL_REQUEST_ACTIONS.has(action) &&
+    (event !== "pull_request" || PULL_REQUEST_ACTIONS.has(action)) &&
     isCommitSha(sha)
-    ? accepted(deps, `github:pull_request.${action}`, sha)
+    ? accepted(
+        deps,
+        `github:${event}.${action}`,
+        sha,
+        isRecord(payload.pull_request) &&
+          typeof payload.pull_request.number === "number"
+          ? {
+              refreshPull: payload.pull_request.number,
+              ...(action === "enqueued" || action === "dequeued"
+                ? { refreshAll: true }
+                : {}),
+            }
+          : {}
+      )
     : ignored({ action, event: "pull_request" });
 };
 
@@ -338,6 +440,12 @@ const handleGitHub = async (
   if (!isRecord(payload)) {
     return ignored({ event });
   }
+  if (
+    !isRecord(payload.repository) ||
+    payload.repository.full_name !== deps.env.FORGE_REPOSITORY
+  ) {
+    return ignored({ event, reason: "repository-not-configured" });
+  }
   if (event === "status") {
     return handleStatus(payload, deps);
   }
@@ -346,6 +454,23 @@ const handleGitHub = async (
   }
   if (event === "pull_request") {
     return handlePullRequest(payload, deps);
+  }
+  if (
+    event === "push" &&
+    payload.ref === "refs/heads/main" &&
+    isCommitSha(payload.after)
+  ) {
+    return accepted(deps, "github:push.main", payload.after, {
+      refreshAll: true,
+    });
+  }
+  if (
+    event === "pull_request_review" ||
+    event === "pull_request_review_thread"
+  ) {
+    // Review events carry the PR as well. Its head and any queue candidate
+    // are re-read regardless of the review payload's claimed disposition.
+    return handlePullRequest(payload, deps, event);
   }
   return ignored({ event });
 };

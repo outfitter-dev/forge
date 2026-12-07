@@ -1,17 +1,25 @@
 # Gate service
 
-The gate service is the Cloudflare Worker that posts the "Forge gate" check run on forge pull requests. It is slice one of [Design: Forge as a GitHub App](https://linear.app/outfitter/document/design-forge-as-a-github-app-buildkite-runs-forge-judges-e0064d0a1dd2), tracked in [FOR-73](https://linear.app/outfitter/issue/FOR-73). The check's conclusion is the gate's verdict. It is `success` only when Buildkite's check passed, the pull request is ready for review, and it does not carry the `forge:hold` label; anything else is `failure`. Until [FOR-39](https://linear.app/outfitter/issue/FOR-39) requires the check on `main`, a failure is visible but blocks nothing.
+The Forge Worker posts the required `Forge gate` on Forge pull requests. Buildkite runs the project checks, and the Outfitter Forge App judges their result with the PR's draft and hold state. The active [main ruleset](https://github.com/outfitter-dev/forge/rules/28955745) pins the check to App `6101844`. [FOR-39](https://linear.app/outfitter/issue/FOR-39) records activation.
 
 ## How a result is reported
 
-1. Buildkite posts the `buildkite/forge-check` commit status on the pull request's commit as `buildkite[bot]`. GitHub sends the Forge App a signed `status` event to `/webhooks/github`. The payload is used only to name the commit, and only finished states (`success`, `failure`, `error`) wake an evaluation.
+1. Buildkite posts the `buildkite/forge-check` commit status on the pull request's commit as `buildkite[bot]`. GitHub sends the Forge App a signed `status` event to `/webhooks/github`. The payload is used only to name the commit, and finished states (`success`, `failure`, `error`) and `pending` wake an evaluation.
 2. The Worker mints a one-hour installation token narrowed to forge with checks write and pull request and status read, then reads the commit's statuses and the pull requests that contain it.
-3. [`judgeStatuses`](../src/gate-service/status.ts) takes the newest status in the gate context whose author is `buildkite[bot]` (user ID `157537426`). Statuses from any other author never count, even with the same context. A rebuild posts a newer status, so its result replaces the earlier one. GitHub can deliver the `status` event before its API lists that status, so when a finished-status event finds the newest trusted status still pending, or finds none, the Worker reads again after 1, 2 and 4 seconds and logs the extra reads as `lagRetries`. If the API still lags after the last read, the evaluation is skipped as before and Re-evaluate or the next pull request event decides it. Pull request events and Re-evaluate do not wait.
-4. The commit must be the head of an open pull request from a branch in forge itself. An older commit or a fork's pull request gets no check.
+3. [`judgeStatuses`](../src/gate-service/status.ts) takes the newest status in the gate context whose author is `buildkite[bot]` (user ID `157537426`). Statuses from any other author never count, even with the same context. A rebuild posts a newer status, so its result replaces the earlier one. GitHub can deliver the `status` event before its API lists that status, so when a finished-status event finds the newest trusted status still pending, or finds none, the Worker reads again after 1, 2 and 4 seconds and logs the extra reads as `lagRetries`. If the last read still reports a trusted pending build, the gate reports a blocking pending verdict. If no trusted status is readable, it posts nothing. Re-evaluate or the next pull request event decides it again. Pull request events and Re-evaluate do not wait.
+4. For an ordinary pull request, the commit must be the head of an open pull request from a branch in forge itself. An older commit or a fork's pull request gets no check.
 5. [`decide`](../src/gate-service/verdict.ts) fails the gate when the build failed, errored or was canceled, when the pull request is a draft, or when it carries the hold label (`FORGE_HOLD_LABEL`, `forge:hold` as in `forge-gate.json`, matched ignoring ASCII case as GitHub does). A check run belongs to the commit, so when several open pull requests share the head, any one of them that is a draft or on hold fails the gate. The title names every reason.
 6. It posts the check run on that commit, with a link to the Buildkite build, the time since Buildkite posted its status, and a Re-evaluate button. Re-evaluate and GitHub's re-run arrive at `/webhooks/github` and read the same commit's statuses again. Marking a pull request draft or ready, and adding or removing a label, re-decide its current head the same way. A new push gets no check until Buildkite posts the new commit's status. After posting, the gate reads the commit once more and posts again if the verdict changed, so an evaluation that read the pull request just before a hold corrects its own stale pass. This narrows the race rather than serializing evaluations; a failed second read is logged as `recheckError`, and Re-evaluate reads the commit again.
 
 The gate holds no Buildkite credentials. It trusts the status because of who posted it: only Buildkite's App can post as `buildkite[bot]`, and GitHub records the author. The pipeline must keep custom statuses off the `buildkite/` prefix and run no `pipeline upload`, so no uploaded step can post its own `buildkite/forge-check` status. The check step runs the pull request's own code, so a pull request can make that step pass honestly; the gate reports the result, and review judges the code.
+
+## Merge queue candidate preparation
+
+The service can also evaluate a generated merge-queue commit when the existing trusted Buildkite status event names that exact SHA. It reads GitHub's live `main` queue through GraphQL and accepts one entrant at position one, with queue build concurrency and maximum entries per merge both set to one. Additional waiting entrants hold this first rollout. The entry's head must match the build SHA and its base must match the current `main` commit. Its same-repository pull request must target that base, have passing current Buildkite checks, be ready for review, carry no hold, and have no unresolved review threads or requested changes. Incomplete pagination, malformed data and mismatched identity cannot pass.
+
+PR draft, hold and review events, and status updates on its source head, refresh that PR's queued candidate. A pending build leaves the check in progress. A later hold or rebuild asks the Forge-main Durable Object to refresh the generated commit as well as its source. The object persists the candidate's identity before publishing a pass. It can replace an earlier green check using that stored identity even when the live queue lookup fails. Pending invalidations survive restart and an alarm retries failed work. If GitHub cannot accept check writes, the last published check remains visible until an update succeeds.
+
+The queue rollout, evidence required for the first landing, and recovery procedure are in [Forge main queue rollout](merge-queue-rollout.md). [FOR-71](https://linear.app/outfitter/issue/FOR-71) tracks production qualification.
 
 ## Setup
 
@@ -50,7 +58,9 @@ The App created this way is [Outfitter Forge](https://github.com/apps/outfitter-
 
 Each evaluation logs `gate.evaluated` with `latencyMs`, the time from Buildkite posting its final status to the check run being posted. The budget is 10 seconds at p95, with a target of about 5 seconds. Read it from Workers observability.
 
-## Rollback
+## Retire the entire gate service
+
+For a queue rollback, use the [queue recovery procedure](merge-queue-rollout.md#roll-back). Full retirement requires separate authorization and a replacement for the required check on `main`.
 
 - Uninstall and delete the Outfitter Forge App in the org settings. That revokes its key.
 - Delete the `forge` Worker and its route with `cf`.
