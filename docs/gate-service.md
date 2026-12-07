@@ -43,13 +43,15 @@ Each step below needs an owner's sign-in. Do them in this order, because the Wor
 3. **Create the App.** From a forge checkout signed in to `cf`, run `bun scripts/gate-app-convert.ts`. It prints a loopback address; open it as an org owner and click Create on GitHub. GitHub returns the one-time code to that loopback address, never to the Worker, so the code stays out of Cloudflare logs. The script exchanges the code and pipes the private key, client ID and webhook secret to `cf` on stdin (never as arguments). The key lands in a non-extractable `secret_key` binding. Nothing is written to disk.
 4. **Install** the App on `outfitter-dev/forge` only.
 
+The App created this way is [`forge-gate`](https://github.com/apps/forge-gate) (App ID 6101844). The Worker was first deployed from `e4554b4` on 2026-12-07. Narrow an installation that covers more repositories under the org's installed GitHub Apps settings; the Worker only mints tokens for `outfitter-dev/forge`, so a wider installation changes no gate result.
+
 ## Latency
 
 Each evaluation logs `gate.evaluated` with `latencyMs`, the time from Buildkite posting its final status to the check run being posted. The budget is 10 seconds at p95, with a target of about 5 seconds. Read it from Workers observability.
 
 ## Rollback
 
-- Uninstall and delete the Forge gate App in the org settings. That revokes its key.
+- Uninstall and delete the `forge-gate` App in the org settings. That revokes its key.
 - Delete the `forge` Worker and its route with `cf`.
 - Delete the repo webhook on `outfitter-dev/forge` that points at the `forge-check` pipeline (hook 721587547, pull request and push events), then the `forge-check` pipeline and the `forge-pr` cluster (`73ca74b3-93ae-472b-913d-d5799ea8b268`). The older `forge` pipeline is separate and untouched.
 - Nothing else depends on the Worker while the check is report-only.
