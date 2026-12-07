@@ -1,5 +1,5 @@
 import type { CommitStatus } from "./status.ts";
-import type { Blocker, GatePullRequest, Verdict } from "./verdict.ts";
+import type { Blocker, Verdict } from "./verdict.ts";
 
 export const CHECK_NAME = "Forge gate";
 export const REEVALUATE = "reevaluate";
@@ -49,12 +49,11 @@ export const renderCheckRun = (options: {
   context: string;
   holdLabel: string;
   now: number;
-  pull: GatePullRequest;
   sha: string;
   status: CommitStatus;
   verdict: Verdict;
 }): Record<string, unknown> => {
-  const { context, holdLabel, now, pull, sha, status, verdict } = options;
+  const { context, holdLabel, now, sha, status, verdict } = options;
   const ms = statusLatency(status, now);
   const build =
     status.targetUrl === null
@@ -62,7 +61,7 @@ export const renderCheckRun = (options: {
       : `[Buildkite](${status.targetUrl})`;
   const lines = [
     `${build} reported \`${status.state}\` for \`${context}\` on \`${sha}\`${status.description === null ? "." : `: ${status.description}.`}`,
-    pull.draft
+    verdict.blockers.includes("draft")
       ? "The pull request is a draft. Mark it ready for review to pass."
       : null,
     verdict.blockers.includes("held")

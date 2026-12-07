@@ -119,6 +119,8 @@ const harness = async (
   options: {
     env?: Partial<GateEnv>;
     pulls?: unknown[];
+    /** Successive reads of the pull requests; the last one repeats. */
+    pullReads?: unknown[][];
     statuses?: unknown[];
   } = {}
 ): Promise<Harness> => {
@@ -137,6 +139,7 @@ const harness = async (
   const logs: Record<string, unknown>[] = [];
   const pending: Promise<unknown>[] = [];
   const tokenBodies: unknown[] = [];
+  let pullReads = 0;
   const env: GateEnv = {
     BUILDKITE_STATUS_CONTEXT: CONTEXT,
     BUILDKITE_STATUS_CREATOR_ID: String(BOT),
@@ -168,6 +171,12 @@ const harness = async (
       return Response.json(options.statuses ?? [status()]);
     }
     if (input === `${repo}/commits/${HEAD}/pulls?per_page=100`) {
+      const reads = options.pullReads;
+      if (reads !== undefined && reads.length > 0) {
+        const index = Math.min(pullReads, reads.length - 1);
+        pullReads += 1;
+        return Response.json(reads[index]);
+      }
       return Response.json(options.pulls ?? [pull()]);
     }
     if (input === `${repo}/check-runs` && method === "POST") {
@@ -201,6 +210,7 @@ describe("evaluation", () => {
     const { deps, posted } = await harness();
     expect(await evaluateCommit(deps, HEAD)).toEqual({
       checkRunId: 5,
+      corrected: false,
       latencyMs: 3000,
       outcome: "reported",
     });
@@ -252,6 +262,56 @@ describe("evaluation", () => {
       conclusion: "failure",
       output: { title },
     });
+  });
+
+  test("the hold label matches regardless of ASCII case", async () => {
+    const { deps, posted } = await harness({
+      pulls: [pull({ labels: [{ name: "Forge:HOLD" }] })],
+    });
+    await evaluateCommit(deps, HEAD);
+    expect(posted[0]).toMatchObject({
+      conclusion: "failure",
+      output: { title: "Blocked: the pull request is on hold" },
+    });
+  });
+
+  test.each([
+    [
+      "a draft",
+      pull({ draft: true, number: 13 }),
+      "the pull request is a draft",
+    ],
+    [
+      "on hold",
+      pull({ labels: [{ name: "forge:hold" }], number: 13 }),
+      "the pull request is on hold",
+    ],
+  ])(
+    "a second pull request on the same commit that is %s blocks it",
+    async (_name, second, reason) => {
+      const { deps, posted } = await harness({ pulls: [pull(), second] });
+      await evaluateCommit(deps, HEAD);
+      expect(posted[0]).toMatchObject({
+        conclusion: "failure",
+        output: { title: `Blocked: ${reason}` },
+      });
+    }
+  );
+
+  test("a hold that lands while posting is corrected by the read after", async () => {
+    const { deps, posted } = await harness({
+      pullReads: [[pull()], [pull({ labels: [{ name: "forge:hold" }] })]],
+    });
+    const result = await evaluateCommit(deps, HEAD);
+    expect(posted.map((run) => run.conclusion)).toEqual(["success", "failure"]);
+    expect(result).toMatchObject({ corrected: true, outcome: "reported" });
+  });
+
+  test("an unchanged read after posting posts nothing more", async () => {
+    const { deps, posted } = await harness();
+    const result = await evaluateCommit(deps, HEAD);
+    expect(posted).toHaveLength(1);
+    expect(result).toMatchObject({ corrected: false });
   });
 
   test("a hold label on another name does not hold", async () => {

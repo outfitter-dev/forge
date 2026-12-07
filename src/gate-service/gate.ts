@@ -16,8 +16,9 @@ import {
 import type { Fetch } from "./github-app.ts";
 import { verifyGitHubSignature } from "./github-webhook.ts";
 import { judgeStatuses, parseStatuses } from "./status.ts";
-import type { StatusPolicy } from "./status.ts";
-import { decide, pullRequestForHead } from "./verdict.ts";
+import type { CommitStatus, StatusPolicy } from "./status.ts";
+import { decide, headPullRequests, sameVerdict } from "./verdict.ts";
+import type { Verdict } from "./verdict.ts";
 
 /** Worker bindings. Secrets are optional so a missing one fails closed, not at load. */
 export interface GateEnv {
@@ -46,8 +47,20 @@ export interface GateDeps {
 }
 
 export type EvaluationResult =
-  | { outcome: "reported"; checkRunId: number; latencyMs: number }
+  | {
+      outcome: "reported";
+      checkRunId: number;
+      /** True when a read after posting changed the verdict and it was posted again. */
+      corrected: boolean;
+      latencyMs: number;
+    }
   | { outcome: "skipped"; reason: string };
+
+interface Decided {
+  status: CommitStatus;
+  verdict: Verdict;
+}
+type Reading = Decided | { reason: string };
 
 const policyFor = (env: GateEnv): StatusPolicy | null => {
   const creatorId = Number(env.BUILDKITE_STATUS_CREATOR_ID);
@@ -57,7 +70,7 @@ const policyFor = (env: GateEnv): StatusPolicy | null => {
 };
 
 /**
- * Reads one commit's statuses and pull request with the App's own token,
+ * Reads one commit's statuses and pull requests with the App's own token,
  * decides the gate, and posts the check run when the commit is still an
  * open pull request's head. Webhook payloads only name the commit;
  * every fact comes from GitHub's API.
@@ -83,36 +96,56 @@ export const evaluateCommit = async (
     deps.now()
   );
   const token = await installationToken(deps.fetch, jwt, env.FORGE_REPOSITORY);
-  const [statuses, pulls] = await Promise.all([
-    readCommitStatuses(deps.fetch, token, env.FORGE_REPOSITORY, sha),
-    readCommitPullRequests(deps.fetch, token, env.FORGE_REPOSITORY, sha),
-  ]);
-  const pull = pullRequestForHead(pulls, env.FORGE_REPOSITORY, sha);
-  if (pull === null) {
-    return { outcome: "skipped", reason: "not-an-open-pull-request-head" };
-  }
-  const judgment = judgeStatuses(parseStatuses(statuses), policy);
-  if (judgment.kind === "ignore") {
-    return { outcome: "skipped", reason: judgment.reason };
-  }
-  const now = deps.now();
-  const checkRunId = await createCheckRun(
-    deps.fetch,
-    token,
-    env.FORGE_REPOSITORY,
-    renderCheckRun({
-      context: policy.context,
-      holdLabel: env.FORGE_HOLD_LABEL,
-      now,
-      pull,
-      sha,
+  const read = async (): Promise<Reading> => {
+    const [statuses, pulls] = await Promise.all([
+      readCommitStatuses(deps.fetch, token, env.FORGE_REPOSITORY, sha),
+      readCommitPullRequests(deps.fetch, token, env.FORGE_REPOSITORY, sha),
+    ]);
+    const heads = headPullRequests(pulls, env.FORGE_REPOSITORY, sha);
+    if (heads.length === 0) {
+      return { reason: "not-an-open-pull-request-head" };
+    }
+    const judgment = judgeStatuses(parseStatuses(statuses), policy);
+    if (judgment.kind === "ignore") {
+      return { reason: judgment.reason };
+    }
+    return {
       status: judgment.status,
-      verdict: decide(judgment.outcome, pull, env.FORGE_HOLD_LABEL),
-    })
-  );
+      verdict: decide(judgment.outcome, heads, env.FORGE_HOLD_LABEL),
+    };
+  };
+  const post = (decided: Decided): Promise<number> =>
+    createCheckRun(
+      deps.fetch,
+      token,
+      env.FORGE_REPOSITORY,
+      renderCheckRun({
+        context: policy.context,
+        holdLabel: env.FORGE_HOLD_LABEL,
+        now: deps.now(),
+        sha,
+        status: decided.status,
+        verdict: decided.verdict,
+      })
+    );
+  const first = await read();
+  if (!("verdict" in first)) {
+    return { outcome: "skipped", reason: first.reason };
+  }
+  let checkRunId = await post(first);
+  // Another evaluation of this commit may have read older state and posted
+  // after us. Reading again after our own write and correcting a changed
+  // verdict means whichever write lands last is followed by a fresh read.
+  const second = await read();
+  const corrected =
+    "verdict" in second && !sameVerdict(first.verdict, second.verdict);
+  if (corrected) {
+    checkRunId = await post(second);
+  }
   return {
     checkRunId,
-    latencyMs: statusLatency(judgment.status, deps.now()) ?? -1,
+    corrected,
+    latencyMs: statusLatency(first.status, deps.now()) ?? -1,
     outcome: "reported",
   };
 };

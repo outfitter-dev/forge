@@ -17,17 +17,19 @@ export interface Verdict {
 }
 
 /**
- * Picks the open pull request from `repository` whose head is `sha`.
- * Fork pull requests, closed ones and older commits do not count.
+ * Lists every open pull request from `repository` whose head is `sha`.
+ * Fork pull requests, closed ones and older commits do not count. A check
+ * run belongs to the commit, so all of them share one verdict.
  */
-export const pullRequestForHead = (
+export const headPullRequests = (
   pulls: unknown,
   repository: string,
   sha: string
-): GatePullRequest | null => {
+): GatePullRequest[] => {
   if (!Array.isArray(pulls)) {
-    return null;
+    return [];
   }
+  const heads: GatePullRequest[] = [];
   for (const pull of pulls) {
     if (
       isRecord(pull) &&
@@ -43,19 +45,28 @@ export const pullRequestForHead = (
             .map((label) => (isRecord(label) ? label.name : null))
             .filter((name): name is string => typeof name === "string")
         : [];
-      return { draft: pull.draft === true, labels, number: pull.number };
+      heads.push({ draft: pull.draft === true, labels, number: pull.number });
     }
   }
-  return null;
+  return heads;
 };
 
+/** Lower-cases ASCII `A` to `Z` only, as GitHub compares label names. */
+const asciiLower = (value: string): string =>
+  value.replaceAll(/[A-Z]/gu, (letter) => letter.toLowerCase());
+
+/** A label holds when it equals the hold label, ignoring ASCII case. */
+export const isHeld = (pull: GatePullRequest, holdLabel: string): boolean =>
+  pull.labels.some((label) => asciiLower(label) === asciiLower(holdLabel));
+
 /**
- * The gate passes only when Buildkite's check passed, the pull request is
- * ready for review and nobody has put it on hold. Anything else fails.
+ * The gate passes only when Buildkite's check passed and every pull request
+ * on the commit is ready for review and not on hold. Anything else fails,
+ * so pull requests that share a commit can only make the verdict stricter.
  */
 export const decide = (
   outcome: StatusOutcome,
-  pull: GatePullRequest,
+  pulls: readonly GatePullRequest[],
   holdLabel: string
 ): Verdict => {
   const blockers: Blocker[] = [];
@@ -65,10 +76,10 @@ export const decide = (
   if (outcome === "errored") {
     blockers.push("checks-errored");
   }
-  if (pull.draft) {
+  if (pulls.some((pull) => pull.draft)) {
     blockers.push("draft");
   }
-  if (pull.labels.includes(holdLabel)) {
+  if (pulls.some((pull) => isHeld(pull, holdLabel))) {
     blockers.push("held");
   }
   return {
@@ -76,3 +87,7 @@ export const decide = (
     conclusion: blockers.length === 0 ? "success" : "failure",
   };
 };
+
+export const sameVerdict = (a: Verdict, b: Verdict): boolean =>
+  a.conclusion === b.conclusion &&
+  a.blockers.join(",") === b.blockers.join(",");
