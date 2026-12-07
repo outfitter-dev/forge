@@ -26,11 +26,13 @@ Each step below needs an owner's sign-in. Do them in this order, because the Wor
          queue: linux-medium
        command: |
          curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
-         export PATH="$HOME/.bun/bin:$PATH"
+         export PATH="$$HOME/.bun/bin:$$PATH"
          bun install --frozen-lockfile
          bun run forge check
          bun test tests/cli.test.ts
    ```
+
+   Buildkite interpolates `$VAR` in pipeline settings before the job runs, so `$$` escapes the variables the agent must expand at run time.
 
    Put the new pipeline's UUID and slug in `BUILDKITE_PIPELINE_ID` and `BUILDKITE_PIPELINE_SLUG` in [`cloudflare.config.ts`](../cloudflare.config.ts) (set to `forge-check`, `01a24d62-94ab-4322-9b4c-73ac54809449`, in cluster `forge-pr`).
 
