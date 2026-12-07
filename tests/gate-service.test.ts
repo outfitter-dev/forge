@@ -173,6 +173,9 @@ const harness = async (
     if (input === `${repo}/installation`) {
       return Response.json({ id: 99 });
     }
+    if (input === "https://api.github.com/graphql") {
+      return Response.json({ data: { repository: { mergeQueue: null } } });
+    }
     if (input === "https://api.github.com/app/installations/99/access_tokens") {
       tokenBodies.push(JSON.parse(String(init?.body)));
       return Response.json({ token: "ghs_fixture" }, { status: 201 });
@@ -363,6 +366,7 @@ describe("evaluation", () => {
       {
         permissions: {
           checks: "write",
+          contents: "read",
           metadata: "read",
           pull_requests: "read",
           statuses: "read",
@@ -435,10 +439,13 @@ const hmac = async (secret: string, data: string) => {
 
 const githubRequest = async (
   event: string,
-  payload: unknown,
+  payload: Record<string, unknown>,
   secret = "gh-secret"
 ) => {
-  const body = JSON.stringify(payload);
+  const body = JSON.stringify({
+    repository: { full_name: "outfitter-dev/forge" },
+    ...payload,
+  });
   return new Request("https://forge.example/webhooks/github", {
     body,
     headers: {
@@ -450,6 +457,20 @@ const githubRequest = async (
 };
 
 describe("routes", () => {
+  test("a signed delivery for another repository mints no token", async () => {
+    const { deps, pending, requests } = await harness();
+    await handleRequest(
+      await githubRequest("status", {
+        context: CONTEXT,
+        repository: { full_name: "other/repository" },
+        sha: HEAD,
+        state: "success",
+      }),
+      deps
+    );
+    expect(pending).toHaveLength(0);
+    expect(requests).toHaveLength(0);
+  });
   test("a signed final status answers at once and evaluates in the background", async () => {
     const { deps, logs, pending, posted } = await harness();
     const response = await handleRequest(
@@ -472,7 +493,6 @@ describe("routes", () => {
   });
 
   test.each([
-    ["a pending status", { context: CONTEXT, sha: HEAD, state: "pending" }],
     ["another context", { context: "ci/other", sha: HEAD, state: "success" }],
     ["a malformed commit", { context: CONTEXT, sha: "HEAD", state: "success" }],
   ])("%s wakes nothing", async (_name, payload) => {
@@ -512,7 +532,7 @@ describe("routes", () => {
     expect(logs[0]).toMatchObject({ lagRetries: 2, outcome: "reported" });
   });
 
-  test("a lag that never clears gives up after the last wait", async () => {
+  test("a lag that never clears reports blocking pending after the last wait", async () => {
     const { deps, logs, pending, posted, slept } = await harness({
       statuses: [status({ state: "pending" })],
     });
@@ -526,11 +546,13 @@ describe("routes", () => {
     );
     await Promise.all(pending);
     expect(slept).toEqual([...LAGGED_STATUS_WAITS_MS]);
-    expect(posted).toHaveLength(0);
+    expect(posted[0]).toMatchObject({
+      conclusion: "failure",
+      output: { title: "Blocked: the checks are still running" },
+    });
     expect(logs[0]).toMatchObject({
       lagRetries: LAGGED_STATUS_WAITS_MS.length,
-      outcome: "skipped",
-      reason: "status-pending",
+      outcome: "reported",
     });
   });
 
@@ -547,7 +569,7 @@ describe("routes", () => {
     );
     await Promise.all(pending);
     expect(slept).toEqual([]);
-    expect(posted).toHaveLength(0);
+    expect(posted[0]).toMatchObject({ conclusion: "failure" });
   });
 
   test("Re-evaluate on the check run reads the same commit again", async () => {

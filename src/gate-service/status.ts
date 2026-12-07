@@ -18,7 +18,7 @@ export interface CommitStatus {
   targetUrl: string | null;
 }
 
-export type StatusOutcome = "passed" | "failed" | "errored";
+export type StatusOutcome = "passed" | "failed" | "errored" | "pending";
 
 export type StatusJudgment =
   | { kind: "ignore"; reason: "no-trusted-status" | "status-pending" }
@@ -68,10 +68,10 @@ const OUTCOMES: Record<string, StatusOutcome> = {
  * are ignored. The newest trusted status wins, so a rebuild's result
  * replaces the build before it.
  */
-export const judgeStatuses = (
+export const latestTrustedStatus = (
   statuses: readonly CommitStatus[],
   policy: StatusPolicy
-): StatusJudgment => {
+): CommitStatus | undefined => {
   const trusted = statuses
     .filter(
       (status) =>
@@ -80,6 +80,14 @@ export const judgeStatuses = (
     )
     .toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
   const [newest] = trusted;
+  return newest;
+};
+
+export const judgeStatuses = (
+  statuses: readonly CommitStatus[],
+  policy: StatusPolicy
+): StatusJudgment => {
+  const newest = latestTrustedStatus(statuses, policy);
   if (newest === undefined) {
     return { kind: "ignore", reason: "no-trusted-status" };
   }

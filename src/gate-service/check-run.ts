@@ -5,10 +5,14 @@ export const CHECK_NAME = "Forge gate";
 export const REEVALUATE = "reevaluate";
 
 const BLOCKERS: Record<Blocker, string> = {
+  "candidate-invalid": "the live merge candidate could not be qualified",
   "checks-errored": "the checks errored or were canceled",
   "checks-failed": "the checks failed",
+  "checks-pending": "the checks are still running",
   draft: "the pull request is a draft",
   held: "the pull request is on hold",
+  "pr-checks-unavailable": "the pull request's current checks have not passed",
+  "review-unresolved": "the pull request has unresolved review findings",
 };
 
 const title = (verdict: Verdict): string =>

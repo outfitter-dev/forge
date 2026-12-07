@@ -1,0 +1,322 @@
+import { expect, test } from "bun:test";
+
+import { evaluateCommit, handleRequest } from "../src/gate-service/gate.ts";
+import type { GateDeps } from "../src/gate-service/gate.ts";
+import { mergeCandidates } from "../src/gate-service/merge-candidate.ts";
+
+const CANDIDATE = "c".repeat(40);
+const HEAD = "a".repeat(40);
+const BASE = "b".repeat(40);
+const REPO = "outfitter-dev/forge";
+const connection = <T>(nodes: T[]) => ({
+  nodes,
+  pageInfo: { hasNextPage: false },
+});
+const queue = () => ({
+  mergeQueue: {
+    configuration: { maximumEntriesToBuild: 1, maximumEntriesToMerge: 1 },
+    entries: connection([
+      {
+        baseCommit: { oid: BASE },
+        headCommit: { oid: CANDIDATE },
+        id: "entry",
+        position: 1,
+        pullRequest: {
+          baseRefName: "main",
+          baseRefOid: BASE,
+          headRefOid: HEAD,
+          headRepository: { nameWithOwner: REPO },
+          isDraft: false,
+          labels: connection<{ name: string }>([]),
+          number: 12,
+          reviewDecision: null,
+          reviewThreads: connection<{ isResolved: boolean }>([]),
+          state: "OPEN",
+        },
+        state: "AWAITING_CHECKS",
+      },
+    ]),
+  },
+  ref: { target: { oid: BASE } },
+});
+
+const firstEntry = (value: ReturnType<typeof queue>) => {
+  const [entry] = value.mergeQueue.entries.nodes;
+  if (entry === undefined) {
+    throw new Error("fixture has no queue entry");
+  }
+  return entry;
+};
+
+test("only a complete singleton entry binds the generated SHA to its current PR", () => {
+  expect(mergeCandidates(queue(), REPO)).toEqual([
+    {
+      invalid: false,
+      pull: { draft: false, labels: [], number: 12 },
+      pullSha: HEAD,
+      sha: CANDIDATE,
+      unresolved: false,
+    },
+  ]);
+  const multi = queue();
+  multi.mergeQueue.entries.nodes.push(firstEntry(multi));
+  expect(mergeCandidates(multi, REPO).every((entry) => entry.invalid)).toBe(
+    true
+  );
+});
+
+test.each(["base", "position", "state", "repository", "pagination"])(
+  "a changed %s blocks the candidate",
+  (change) => {
+    const changed = queue();
+    const entry = firstEntry(changed);
+    if (change === "base") {
+      changed.ref.target.oid = HEAD;
+    }
+    if (change === "position") {
+      entry.position = 2;
+    }
+    if (change === "state") {
+      entry.state = "QUEUED";
+    }
+    if (change === "repository") {
+      entry.pullRequest.headRepository.nameWithOwner = "other/repo";
+    }
+    if (change === "pagination") {
+      entry.pullRequest.labels.pageInfo.hasNextPage = true;
+    }
+    expect(mergeCandidates(changed, REPO)[0]?.invalid).toBe(true);
+  }
+);
+
+const harness = async (reads: unknown[] = [queue()], prState = "success") => {
+  const key = await crypto.subtle.generateKey(
+    {
+      hash: "SHA-256",
+      modulusLength: 2048,
+      name: "RSASSA-PKCS1-v1_5",
+      publicExponent: new Uint8Array([1, 0, 1]),
+    },
+    false,
+    ["sign", "verify"]
+  );
+  const posted: Record<string, unknown>[] = [];
+  const pending: Promise<unknown>[] = [];
+  let currentPrState = prState;
+  let candidateState = "success";
+  let read = 0;
+  const deps: GateDeps = {
+    env: {
+      BUILDKITE_STATUS_CONTEXT: "buildkite/forge-check",
+      BUILDKITE_STATUS_CREATOR_ID: "157537426",
+      FORGE_HOLD_LABEL: "forge:hold",
+      FORGE_REPOSITORY: REPO,
+      GITHUB_APP_CLIENT_ID: "fixture",
+      GITHUB_APP_PRIVATE_KEY: key.privateKey,
+      GITHUB_ORGANIZATION: "outfitter-dev",
+      GITHUB_WEBHOOK_SECRET: "fixture",
+      PUBLIC_URL: "https://example.com",
+    },
+    fetch: (input, init) => {
+      if (input.endsWith("/installation")) {
+        return Promise.resolve(Response.json({ id: 1 }));
+      }
+      if (input.endsWith("/access_tokens")) {
+        return Promise.resolve(Response.json({ token: "fixture" }));
+      }
+      if (input.endsWith("/graphql")) {
+        const value = reads[Math.min(read, reads.length - 1)];
+        read += 1;
+        return Promise.resolve(
+          value === "error"
+            ? new Response("unavailable", { status: 503 })
+            : Response.json({ data: { repository: value } })
+        );
+      }
+      if (input.includes("/pulls?")) {
+        return Promise.resolve(
+          Response.json(
+            input.includes(HEAD)
+              ? [
+                  {
+                    draft: false,
+                    head: { repo: { full_name: REPO }, sha: HEAD },
+                    labels: [],
+                    number: 12,
+                    state: "open",
+                  },
+                ]
+              : []
+          )
+        );
+      }
+      if (input.includes("/statuses?")) {
+        return Promise.resolve(
+          Response.json([
+            {
+              context: "buildkite/forge-check",
+              created_at: "2026-12-07T15:00:00Z",
+              creator: { id: 157_537_426 },
+              state: input.includes(HEAD) ? currentPrState : candidateState,
+            },
+          ])
+        );
+      }
+      if (input.endsWith("/check-runs")) {
+        posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return Promise.resolve(Response.json({ id: posted.length }));
+      }
+      return Promise.resolve(new Response("unexpected", { status: 500 }));
+    },
+    log: () => {},
+    now: () => Date.parse("2026-12-07T15:00:05Z"),
+    sleep: () => Promise.resolve(),
+    waitUntil: (work) => {
+      pending.push(work);
+    },
+  };
+  return {
+    deps,
+    pending,
+    posted,
+    setCandidateState: (state: string) => {
+      candidateState = state;
+    },
+    setPrState: (state: string) => {
+      currentPrState = state;
+    },
+  };
+};
+
+test("passing generated and PR builds report on the generated SHA", async () => {
+  const { deps, posted } = await harness();
+  await evaluateCommit(deps, CANDIDATE);
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({
+    conclusion: "success",
+    head_sha: CANDIDATE,
+  });
+});
+
+test("ordinary PR evaluation succeeds independently of an unavailable queue API", async () => {
+  const { deps, posted } = await harness(["error"]);
+  await evaluateCommit(deps, HEAD);
+  expect(posted[0]).toMatchObject({ conclusion: "success", head_sha: HEAD });
+});
+
+test.each(["failure", "pending"])(
+  "a %s current PR build blocks a green generated build",
+  async (state) => {
+    const { deps, posted } = await harness([queue()], state);
+    await evaluateCommit(deps, CANDIDATE);
+    expect(posted[0]).toMatchObject({ conclusion: "failure" });
+  }
+);
+
+test.each(["removed", "error", "held", "thread", "new-head", "draft"])(
+  "a candidate %s during the write is corrected to failure",
+  async (change) => {
+    const changed = queue();
+    if (change === "new-head") {
+      firstEntry(changed).pullRequest.headRefOid = "d".repeat(40);
+    }
+    if (change === "draft") {
+      firstEntry(changed).pullRequest.isDraft = true;
+    }
+    if (change === "held") {
+      firstEntry(changed).pullRequest.labels = connection([
+        { name: "forge:hold" },
+      ]);
+    }
+    if (change === "thread") {
+      firstEntry(changed).pullRequest.reviewThreads = connection([
+        { isResolved: false },
+      ]);
+    }
+    let after: unknown = changed;
+    if (change === "removed") {
+      after = { mergeQueue: null };
+    }
+    if (change === "error") {
+      after = "error";
+    }
+    const { deps, posted } = await harness([queue(), after]);
+    const result = await evaluateCommit(deps, CANDIDATE);
+    expect(result).toMatchObject({ corrected: true, outcome: "reported" });
+    expect(posted.map((check) => check.conclusion)).toEqual([
+      "success",
+      "failure",
+    ]);
+  }
+);
+
+const statusRequest = async (state: string, sha = HEAD) => {
+  const body = JSON.stringify({
+    context: "buildkite/forge-check",
+    repository: { full_name: REPO },
+    sha,
+    state,
+  });
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode("fixture"),
+    { hash: "SHA-256", name: "HMAC" },
+    false,
+    ["sign"]
+  );
+  const signature = Array.from(
+    new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(body))),
+    (byte) => byte.toString(16).padStart(2, "0")
+  ).join("");
+  return new Request("https://example.com/webhooks/github", {
+    body,
+    headers: {
+      "x-github-event": "status",
+      "x-hub-signature-256": `sha256=${signature}`,
+    },
+    method: "POST",
+  });
+};
+
+test.each(["failure", "pending"])(
+  "a source PR rebuild becoming %s invalidates an existing candidate pass",
+  async (state) => {
+    const { deps, pending, posted, setPrState } = await harness();
+    await evaluateCommit(deps, CANDIDATE);
+    setPrState(state);
+    await handleRequest(await statusRequest(state), deps);
+    await Promise.all(pending);
+    expect(
+      posted
+        .filter((check) => check.head_sha === CANDIDATE)
+        .map((check) => check.conclusion)
+    ).toEqual(["success", "failure"]);
+  }
+);
+
+test("a pending generated build invalidates its previous gate pass", async () => {
+  const { deps, pending, posted, setCandidateState } = await harness();
+  await evaluateCommit(deps, CANDIDATE);
+  setCandidateState("pending");
+  await handleRequest(await statusRequest("pending", CANDIDATE), deps);
+  await Promise.all(pending);
+  expect(
+    posted
+      .filter((check) => check.head_sha === CANDIDATE)
+      .map((check) => check.conclusion)
+  ).toEqual(["success", "failure"]);
+});
+
+test("a pending PR build invalidates its previous gate pass", async () => {
+  const { deps, pending, posted, setPrState } = await harness();
+  await evaluateCommit(deps, HEAD);
+  setPrState("pending");
+  await handleRequest(await statusRequest("pending"), deps);
+  await Promise.all(pending);
+  expect(
+    posted
+      .filter((check) => check.head_sha === HEAD)
+      .map((check) => check.conclusion)
+  ).toEqual(["success", "failure"]);
+});

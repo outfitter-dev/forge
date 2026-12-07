@@ -93,6 +93,7 @@ export const installationToken = async (
       body: JSON.stringify({
         permissions: {
           checks: "write",
+          contents: "read",
           metadata: "read",
           pull_requests: "read",
           statuses: "read",
@@ -120,6 +121,27 @@ const readJson = async (
     throw new GitHubAppError(step, response.status);
   }
   return response.json();
+};
+
+/** Reads the live singleton merge candidate and its PR from GitHub. */
+export const readMergeQueue = async (
+  fetcher: Fetch,
+  token: string,
+  repository: string
+): Promise<unknown> => {
+  const [owner, name] = repository.split("/");
+  const response = await request(fetcher, "/graphql", token, {
+    body: JSON.stringify({
+      query: `query ForgeMergeQueue($owner:String!,$name:String!){repository(owner:$owner,name:$name){ref(qualifiedName:"refs/heads/main"){target{oid}} mergeQueue(branch:"main"){configuration{maximumEntriesToBuild maximumEntriesToMerge} entries(first:100){pageInfo{hasNextPage} nodes{id position state headCommit{oid} baseCommit{oid} pullRequest{number state isDraft headRefOid baseRefOid baseRefName reviewDecision headRepository{nameWithOwner} labels(first:100){pageInfo{hasNextPage} nodes{name}} reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}}}}}}}`,
+      variables: { name, owner },
+    }),
+    method: "POST",
+  });
+  const body: unknown = response.ok ? await response.json() : null;
+  if (!isRecord(body) || body.errors !== undefined || !isRecord(body.data)) {
+    throw new GitHubAppError("merge queue read", response.status);
+  }
+  return body.data.repository;
 };
 
 /** Lists the pull requests GitHub associates with a commit. */

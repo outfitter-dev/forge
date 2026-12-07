@@ -9,7 +9,15 @@ export interface GatePullRequest {
 }
 
 /** Why the gate refuses a pull request. Order is the order shown. */
-export type Blocker = "checks-failed" | "checks-errored" | "draft" | "held";
+export type Blocker =
+  | "checks-failed"
+  | "checks-errored"
+  | "checks-pending"
+  | "draft"
+  | "held"
+  | "candidate-invalid"
+  | "pr-checks-unavailable"
+  | "review-unresolved";
 
 export interface Verdict {
   blockers: readonly Blocker[];
@@ -70,6 +78,9 @@ export const decide = (
   holdLabel: string
 ): Verdict => {
   const blockers: Blocker[] = [];
+  if (outcome === "pending") {
+    blockers.push("checks-pending");
+  }
   if (outcome === "failed") {
     blockers.push("checks-failed");
   }
