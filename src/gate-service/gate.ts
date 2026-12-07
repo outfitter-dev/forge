@@ -42,6 +42,8 @@ export interface GateDeps {
   fetch: Fetch;
   now: () => number;
   log: (event: Record<string, unknown>) => void;
+  /** Waits before a re-read; tests pass a fake that does not wait. */
+  sleep: (ms: number) => Promise<void>;
   /** Keeps work alive after the response (Worker `ctx.waitUntil`). */
   waitUntil: (work: Promise<unknown>) => void;
 }
@@ -55,8 +57,24 @@ export type EvaluationResult =
       latencyMs: number;
       /** Set when the read after posting failed; the posted verdict stands unchecked. */
       recheckError?: string;
+      /** Extra reads made because GitHub's API had not yet shown the final status. */
+      lagRetries?: number;
     }
-  | { outcome: "skipped"; reason: string };
+  | { outcome: "skipped"; reason: string; lagRetries?: number };
+
+export interface EvaluateOptions {
+  /**
+   * Set when a webhook announced a final status for the commit. GitHub can
+   * send that event before its API lists the status, so a read that still
+   * sees no final trusted status is repeated after short waits.
+   */
+  awaitFinal?: boolean;
+}
+
+/** Waits between re-reads when the API lags a final-status webhook. */
+export const LAGGED_STATUS_WAITS_MS = [1000, 2000, 4000] as const;
+
+const LAGGING_REASONS = new Set(["no-trusted-status", "status-pending"]);
 
 interface Decided {
   status: CommitStatus;
@@ -79,7 +97,8 @@ const policyFor = (env: GateEnv): StatusPolicy | null => {
  */
 export const evaluateCommit = async (
   deps: GateDeps,
-  sha: string
+  sha: string,
+  options: EvaluateOptions = {}
 ): Promise<EvaluationResult> => {
   const { env } = deps;
   const policy = policyFor(env);
@@ -130,9 +149,33 @@ export const evaluateCommit = async (
         verdict: decided.verdict,
       })
     );
-  const first = await read();
+  // Each re-read waits for the one before it, so the reads are sequential.
+  const readUntilFinal = async (
+    reading: Reading,
+    waits: readonly number[],
+    retries: number
+  ): Promise<{ reading: Reading; retries: number }> => {
+    const [wait, ...rest] = waits;
+    if (
+      wait === undefined ||
+      "verdict" in reading ||
+      !LAGGING_REASONS.has(reading.reason)
+    ) {
+      return { reading, retries };
+    }
+    await deps.sleep(wait);
+    return readUntilFinal(await read(), rest, retries + 1);
+  };
+  const settled = await readUntilFinal(
+    await read(),
+    options.awaitFinal === true ? LAGGED_STATUS_WAITS_MS : [],
+    0
+  );
+  const first = settled.reading;
+  const lagRetries = settled.retries;
+  const retried = lagRetries > 0 ? { lagRetries } : {};
   if (!("verdict" in first)) {
-    return { outcome: "skipped", reason: first.reason };
+    return { outcome: "skipped", reason: first.reason, ...retried };
   }
   let checkRunId = await post(first);
   const latencyMs = statusLatency(first.status, deps.now()) ?? -1;
@@ -149,6 +192,7 @@ export const evaluateCommit = async (
       latencyMs,
       outcome: "reported",
       recheckError: error instanceof Error ? error.message : String(error),
+      ...retried,
     };
   }
   const corrected =
@@ -161,17 +205,19 @@ export const evaluateCommit = async (
     corrected,
     latencyMs,
     outcome: "reported",
+    ...retried,
   };
 };
 
 const evaluateAndLog = async (
   deps: GateDeps,
   source: string,
-  sha: string
+  sha: string,
+  options: EvaluateOptions
 ): Promise<void> => {
   const started = deps.now();
   try {
-    const result = await evaluateCommit(deps, sha);
+    const result = await evaluateCommit(deps, sha, options);
     deps.log({
       ...result,
       event: "gate.evaluated",
@@ -189,8 +235,13 @@ const evaluateAndLog = async (
   }
 };
 
-const accepted = (deps: GateDeps, source: string, sha: string): Response => {
-  deps.waitUntil(evaluateAndLog(deps, source, sha));
+const accepted = (
+  deps: GateDeps,
+  source: string,
+  sha: string,
+  options: EvaluateOptions = {}
+): Response => {
+  deps.waitUntil(evaluateAndLog(deps, source, sha, options));
   return Response.json({ accepted: true }, { status: 202 });
 };
 
@@ -210,7 +261,9 @@ const handleStatus = (
     typeof state === "string" &&
     FINAL_STATES.has(state);
   return wanted && isCommitSha(sha)
-    ? accepted(deps, `github:status.${String(state)}`, sha)
+    ? accepted(deps, `github:status.${String(state)}`, sha, {
+        awaitFinal: true,
+      })
     : ignored({ context, event: "status" });
 };
 

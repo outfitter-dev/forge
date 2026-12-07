@@ -16,6 +16,11 @@ export default {
       fetch: (input, init) => fetch(input, init),
       log: (event) => console.log(JSON.stringify(event)),
       now: () => Date.now(),
+      sleep: (ms) =>
+        // oxlint-disable-next-line promise/avoid-new -- Workers have no promise-returning timer.
+        new Promise((resolve) => {
+          setTimeout(resolve, ms);
+        }),
       waitUntil: (work) => context.waitUntil(work),
     });
   },
