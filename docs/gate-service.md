@@ -1,6 +1,6 @@
 # Gate service
 
-The gate service is the Cloudflare Worker that posts the "Forge gate" check run on forge pull requests. It is slice one of [Design: Forge as a GitHub App](https://linear.app/outfitter/document/design-forge-as-a-github-app-buildkite-runs-forge-judges-e0064d0a1dd2), tracked in [FOR-73](https://linear.app/outfitter/issue/FOR-73). The check is report-only: its conclusion is always `neutral` and the title carries the result.
+The gate service is the Cloudflare Worker that posts the "Forge gate" check run on forge pull requests. It is slice one of [Design: Forge as a GitHub App](https://linear.app/outfitter/document/design-forge-as-a-github-app-buildkite-runs-forge-judges-e0064d0a1dd2), tracked in [FOR-73](https://linear.app/outfitter/issue/FOR-73). The check's conclusion is the gate's verdict. It is `success` only when Buildkite's check passed, the pull request is ready for review, and it does not carry the `forge:hold` label; anything else is `failure`. Until [FOR-39](https://linear.app/outfitter/issue/FOR-39) requires the check on `main`, a failure is visible but blocks nothing.
 
 ## How a result is reported
 
@@ -8,7 +8,8 @@ The gate service is the Cloudflare Worker that posts the "Forge gate" check run 
 2. The Worker mints a one-hour installation token narrowed to forge with checks write and pull request and status read, then reads the commit's statuses and the pull requests that contain it.
 3. [`judgeStatuses`](../src/gate-service/status.ts) takes the newest status in the gate context whose author is `buildkite[bot]` (user ID `157537426`). Statuses from any other author never count, even with the same context. A rebuild posts a newer status, so its result replaces the earlier one.
 4. The commit must be the head of an open pull request from a branch in forge itself. An older commit or a fork's pull request gets no check.
-5. It posts the check run on that commit, with a link to the Buildkite build, the time since Buildkite posted its status, and a Re-evaluate button. Re-evaluate and GitHub's re-run arrive at `/webhooks/github` and read the same commit's statuses again.
+5. [`decide`](../src/gate-service/verdict.ts) fails the gate when the build failed, errored or was canceled, when the pull request is a draft, or when it carries the hold label (`FORGE_HOLD_LABEL`, `forge:hold` as in `forge-gate.json`). The title names every reason.
+6. It posts the check run on that commit, with a link to the Buildkite build, the time since Buildkite posted its status, and a Re-evaluate button. Re-evaluate and GitHub's re-run arrive at `/webhooks/github` and read the same commit's statuses again. Marking a pull request draft or ready, and adding or removing a label, re-decide its current head the same way. A new push gets no check until Buildkite posts the new commit's status.
 
 The gate holds no Buildkite credentials. It trusts the status because of who posted it: only Buildkite's App can post as `buildkite[bot]`, and GitHub records the author. The pipeline must keep custom statuses off the `buildkite/` prefix and run no `pipeline upload`, so no uploaded step can post its own `buildkite/forge-check` status. The check step runs the pull request's own code, so a pull request can make that step pass honestly; the gate reports the result, and review judges the code.
 
@@ -54,4 +55,4 @@ Each evaluation logs `gate.evaluated` with `latencyMs`, the time from Buildkite 
 - Uninstall and delete the Outfitter Forge App in the org settings. That revokes its key.
 - Delete the `forge` Worker and its route with `cf`.
 - Delete the repo webhook on `outfitter-dev/forge` that points at the `forge-check` pipeline (hook 721587547, pull request and push events), then the `forge-check` pipeline and the `forge-pr` cluster (`73ca74b3-93ae-472b-913d-d5799ea8b268`). The older `forge` pipeline is separate and untouched.
-- Nothing else depends on the Worker while the check is report-only.
+- Until a ruleset requires the check, nothing else depends on the Worker. Once [FOR-39](https://linear.app/outfitter/issue/FOR-39) requires it, disable that ruleset first, or no pull request can merge.

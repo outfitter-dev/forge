@@ -10,13 +10,14 @@ import {
   appJwt,
   createCheckRun,
   installationToken,
-  isOpenPullRequestHead,
+  readCommitPullRequests,
   readCommitStatuses,
 } from "./github-app.ts";
 import type { Fetch } from "./github-app.ts";
 import { verifyGitHubSignature } from "./github-webhook.ts";
 import { judgeStatuses, parseStatuses } from "./status.ts";
 import type { StatusPolicy } from "./status.ts";
+import { decide, pullRequestForHead } from "./verdict.ts";
 
 /** Worker bindings. Secrets are optional so a missing one fails closed, not at load. */
 export interface GateEnv {
@@ -24,6 +25,8 @@ export interface GateEnv {
   BUILDKITE_STATUS_CONTEXT: string;
   /** GitHub user ID of `buildkite[bot]`, the only author the gate trusts. */
   BUILDKITE_STATUS_CREATOR_ID: string;
+  /** Label that holds a pull request: the gate fails while it is applied. */
+  FORGE_HOLD_LABEL: string;
   FORGE_REPOSITORY: string;
   GITHUB_APP_CLIENT_ID?: string;
   /** `secret_key` binding: a non-extractable RS256 signing key. */
@@ -54,9 +57,9 @@ const policyFor = (env: GateEnv): StatusPolicy | null => {
 };
 
 /**
- * Reads one commit's statuses with the App's own token, judges the gate
- * context, and posts the report-only check run when the commit is still
- * an open pull request's head. Webhook payloads only name the commit;
+ * Reads one commit's statuses and pull request with the App's own token,
+ * decides the gate, and posts the check run when the commit is still an
+ * open pull request's head. Webhook payloads only name the commit;
  * every fact comes from GitHub's API.
  */
 export const evaluateCommit = async (
@@ -68,6 +71,9 @@ export const evaluateCommit = async (
   if (policy === null) {
     return { outcome: "skipped", reason: "status-policy-not-configured" };
   }
+  if (env.FORGE_HOLD_LABEL.trim() === "") {
+    return { outcome: "skipped", reason: "hold-label-not-configured" };
+  }
   if (!env.GITHUB_APP_PRIVATE_KEY || !env.GITHUB_APP_CLIENT_ID) {
     return { outcome: "skipped", reason: "github-app-not-configured" };
   }
@@ -77,11 +83,12 @@ export const evaluateCommit = async (
     deps.now()
   );
   const token = await installationToken(deps.fetch, jwt, env.FORGE_REPOSITORY);
-  const [statuses, isHead] = await Promise.all([
+  const [statuses, pulls] = await Promise.all([
     readCommitStatuses(deps.fetch, token, env.FORGE_REPOSITORY, sha),
-    isOpenPullRequestHead(deps.fetch, token, env.FORGE_REPOSITORY, sha),
+    readCommitPullRequests(deps.fetch, token, env.FORGE_REPOSITORY, sha),
   ]);
-  if (!isHead) {
+  const pull = pullRequestForHead(pulls, env.FORGE_REPOSITORY, sha);
+  if (pull === null) {
     return { outcome: "skipped", reason: "not-an-open-pull-request-head" };
   }
   const judgment = judgeStatuses(parseStatuses(statuses), policy);
@@ -95,10 +102,12 @@ export const evaluateCommit = async (
     env.FORGE_REPOSITORY,
     renderCheckRun({
       context: policy.context,
+      holdLabel: env.FORGE_HOLD_LABEL,
       now,
-      outcome: judgment.outcome,
+      pull,
       sha,
       status: judgment.status,
+      verdict: decide(judgment.outcome, pull, env.FORGE_HOLD_LABEL),
     })
   );
   return {
@@ -178,6 +187,31 @@ const handleCheckRun = (
     : ignored({ action, event: "check_run" });
 };
 
+const PULL_REQUEST_ACTIONS = new Set([
+  "converted_to_draft",
+  "labeled",
+  "ready_for_review",
+  "reopened",
+  "unlabeled",
+]);
+
+/** Draft and hold changes re-decide the pull request's current head. */
+const handlePullRequest = (
+  payload: Record<string, unknown>,
+  deps: GateDeps
+): Response => {
+  const { action } = payload;
+  const sha =
+    isRecord(payload.pull_request) && isRecord(payload.pull_request.head)
+      ? payload.pull_request.head.sha
+      : null;
+  return typeof action === "string" &&
+    PULL_REQUEST_ACTIONS.has(action) &&
+    isCommitSha(sha)
+    ? accepted(deps, `github:pull_request.${action}`, sha)
+    : ignored({ action, event: "pull_request" });
+};
+
 const handleGitHub = async (
   request: Request,
   deps: GateDeps
@@ -209,6 +243,9 @@ const handleGitHub = async (
   }
   if (event === "check_run") {
     return handleCheckRun(payload, deps);
+  }
+  if (event === "pull_request") {
+    return handlePullRequest(payload, deps);
   }
   return ignored({ event });
 };
