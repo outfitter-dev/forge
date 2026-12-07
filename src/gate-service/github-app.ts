@@ -1,0 +1,158 @@
+import { isRecord } from "../github-response.ts";
+
+const API = "https://api.github.com";
+const USER_AGENT = "forge-gate";
+const encoder = new TextEncoder();
+
+export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+const base64url = (data: ArrayBuffer | string): string => {
+  const bytes =
+    typeof data === "string" ? encoder.encode(data) : new Uint8Array(data);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCodePoint(byte);
+  }
+  return btoa(binary)
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replace(/[=]+$/u, "");
+};
+
+/**
+ * Signs a ten-minute App JWT (RS256). `key` is the non-extractable key from
+ * the Worker's `secret_key` binding, so the PEM never reaches Worker memory.
+ * `issuer` is the App's client ID, which GitHub accepts in place of its ID.
+ */
+export const appJwt = async (
+  key: CryptoKey,
+  issuer: string,
+  now: number
+): Promise<string> => {
+  const iat = Math.floor(now / 1000) - 60;
+  const header = base64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const payload = base64url(
+    JSON.stringify({ exp: iat + 600, iat, iss: issuer })
+  );
+  const signature = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    key,
+    encoder.encode(`${header}.${payload}`)
+  );
+  return `${header}.${payload}.${base64url(signature)}`;
+};
+
+export class GitHubAppError extends Error {
+  constructor(step: string, status: number) {
+    super(`GitHub ${step} failed with ${status}`);
+    this.name = "GitHubAppError";
+  }
+}
+
+const request = (
+  fetcher: Fetch,
+  path: string,
+  token: string,
+  init: RequestInit = {}
+) =>
+  fetcher(`${API}${path}`, {
+    ...init,
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      "user-agent": USER_AGENT,
+      "x-github-api-version": "2022-11-28",
+    },
+  });
+
+/**
+ * Mints a one-hour installation token narrowed to one repository and the
+ * permissions the gate uses. The App may hold more; this token never does.
+ */
+export const installationToken = async (
+  fetcher: Fetch,
+  jwt: string,
+  repository: string
+): Promise<string> => {
+  const installation = await request(
+    fetcher,
+    `/repos/${repository}/installation`,
+    jwt
+  );
+  const found: unknown = installation.ok ? await installation.json() : null;
+  if (!isRecord(found) || typeof found.id !== "number") {
+    throw new GitHubAppError("installation lookup", installation.status);
+  }
+  const [, name] = repository.split("/");
+  const minted = await request(
+    fetcher,
+    `/app/installations/${found.id}/access_tokens`,
+    jwt,
+    {
+      body: JSON.stringify({
+        permissions: {
+          checks: "write",
+          metadata: "read",
+          pull_requests: "read",
+        },
+        repositories: [name],
+      }),
+      method: "POST",
+    }
+  );
+  const body: unknown = minted.ok ? await minted.json() : null;
+  if (!isRecord(body) || typeof body.token !== "string") {
+    throw new GitHubAppError("installation token", minted.status);
+  }
+  return body.token;
+};
+
+export interface PullRequestHead {
+  headSha: string;
+  open: boolean;
+}
+
+export const readPullRequestHead = async (
+  fetcher: Fetch,
+  token: string,
+  repository: string,
+  number: number
+): Promise<PullRequestHead> => {
+  const response = await request(
+    fetcher,
+    `/repos/${repository}/pulls/${number}`,
+    token
+  );
+  const body: unknown = response.ok ? await response.json() : null;
+  if (
+    !isRecord(body) ||
+    !isRecord(body.head) ||
+    typeof body.head.sha !== "string"
+  ) {
+    throw new GitHubAppError("pull request read", response.status);
+  }
+  return { headSha: body.head.sha, open: body.state === "open" };
+};
+
+export const createCheckRun = async (
+  fetcher: Fetch,
+  token: string,
+  repository: string,
+  checkRun: Record<string, unknown>
+): Promise<number> => {
+  const response = await request(
+    fetcher,
+    `/repos/${repository}/check-runs`,
+    token,
+    {
+      body: JSON.stringify(checkRun),
+      method: "POST",
+    }
+  );
+  const body: unknown = response.ok ? await response.json() : null;
+  if (!isRecord(body) || typeof body.id !== "number") {
+    throw new GitHubAppError("check run create", response.status);
+  }
+  return body.id;
+};
