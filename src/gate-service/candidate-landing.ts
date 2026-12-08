@@ -159,6 +159,15 @@ export const reconcileCandidate = async (
     return retired();
   }
   const pull = observedPull ?? (await readCandidatePull(deps, token, decision));
+  if (
+    !matchingPull(pull, decision, deps.env.FORGE_REPOSITORY) ||
+    (known.passed !== undefined &&
+      !matchingPull(pull, known.passed, deps.env.FORGE_REPOSITORY))
+  ) {
+    throw new Error(
+      "Candidate merge evidence differs from its stored passing identity"
+    );
+  }
   if (pull.merged === true && pull.state === "closed") {
     return retired(
       await verifiedLanding(deps, token, sha, known, pull, current, policy)

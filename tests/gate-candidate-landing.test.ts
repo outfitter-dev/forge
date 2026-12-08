@@ -353,3 +353,42 @@ test("uncertain live publication confirmation retains proof and retries to confi
   expect(candidateWrites(fx).at(-1)).toMatchObject({ conclusion: "success" });
   expect(fx.alarmAt()).toBeNull();
 });
+
+test.each(["source-head", "PR-number"])(
+  "a listed merged candidate cannot reuse a pass after %s drift",
+  async (kind) => {
+    const fx = await coordinatorFixture();
+    await fx.deliver(candidateJob());
+    merged(fx);
+    fx.control.queuePresent = true;
+    fx.control.queueRulePresent = true;
+    if (kind === "source-head") {
+      fx.control.queueSourceHead = "d".repeat(40);
+    } else {
+      fx.control.queuePullNumber = 13;
+      fx.control.pullNumber = 13;
+    }
+    await fx.deliver(mainPush());
+    expect(candidateWrites(fx).at(-1)).toMatchObject({ status: "in_progress" });
+    expect(fx.store.read()?.candidates[CANDIDATE]?.dirty).toBe(true);
+    expect(
+      fx.store.read()?.candidates[CANDIDATE]?.passed?.candidatePullNumber
+    ).toBe(12);
+    expect(
+      fx.store.read()?.candidates[CANDIDATE]?.passed?.candidatePullHead
+    ).toBe("a".repeat(40));
+    expect(fx.alarmAt()).not.toBeNull();
+  }
+);
+
+test("live queue identity drift cannot replace the earlier pass identity", async () => {
+  const fx = await coordinatorFixture();
+  await fx.deliver(candidateJob());
+  fx.control.queueSourceHead = "d".repeat(40);
+  await fx.deliver(candidateJob());
+  expect(candidateWrites(fx).at(-1)).toMatchObject({ status: "in_progress" });
+  expect(
+    fx.store.read()?.candidates[CANDIDATE]?.passed?.candidatePullHead
+  ).toBe("a".repeat(40));
+  expect(fx.alarmAt()).not.toBeNull();
+});

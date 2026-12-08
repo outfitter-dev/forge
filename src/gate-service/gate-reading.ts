@@ -117,6 +117,15 @@ const readListedCandidate = async (
     candidatePullHead: candidate.pullSha,
     candidatePullNumber: candidate.pull.number,
   };
+  if (
+    known !== undefined &&
+    (identity.candidatePullHead !== known.decision.candidatePullHead ||
+      identity.candidatePullNumber !== known.decision.candidatePullNumber)
+  ) {
+    throw new Error(
+      "The live candidate identity differs from its stored identity"
+    );
+  }
   const pull = await readCandidatePull(deps, token, identity);
   if (known === undefined && exactMergedPull(pull, sha, deps.now())) {
     return { reason: "candidate-already-landed" };

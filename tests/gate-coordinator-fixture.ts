@@ -48,6 +48,8 @@ export const coordinatorFixture = async () => {
     maxEntriesToMerge: number;
     queueHead: string | null;
     queueSourceHead: string;
+    queuePullNumber: number;
+    pullNumber: number;
     secondEntrant: boolean;
     queueState: string;
     sourceState: string;
@@ -66,10 +68,12 @@ export const coordinatorFixture = async () => {
     mergeAt: null,
     mergeSha: null,
     merged: false,
+    pullNumber: 12,
     pullReadable: true,
     queueAvailable: true,
     queueHead: CANDIDATE,
     queuePresent: true,
+    queuePullNumber: 12,
     queueSourceHead: HEAD,
     queueState: "AWAITING_CHECKS",
     rulesAvailable: true,
@@ -120,7 +124,7 @@ export const coordinatorFixture = async () => {
                       labels: connection(
                         control.held ? [{ name: "forge:hold" }] : []
                       ),
-                      number: 12,
+                      number: control.queuePullNumber,
                       reviewDecision: null,
                       reviewThreads: connection([]),
                       state: "OPEN",
@@ -203,7 +207,7 @@ export const coordinatorFixture = async () => {
       merge_commit_sha: control.mergeSha,
       merged: control.merged,
       merged_at: control.mergeAt,
-      number: 12,
+      number: control.pullNumber,
       state: control.closed ? "closed" : "open",
     });
   };
