@@ -31,6 +31,9 @@ test("effective rules replace configuration while entries are read independently
         expect(printed).not.toContain("maximumEntriesToBuild");
         expect(printed).toContain("headCommit{oid}");
       }
+      if (input.startsWith(rulesUrl)) {
+        expect(init?.redirect).toBe("manual");
+      }
       return fx.deps.fetch(input, init);
     },
     "fixture-token",
@@ -283,5 +286,35 @@ test.each([undefined, {}, { oid: "invalid" }])(
     await expect(
       readMergeQueue(fetcher, "fixture-token", REPOSITORY)
     ).rejects.toThrow("classification");
+  }
+);
+
+test.each([300, 301, 302, 303, 304, 305, 306, 307, 308, 399])(
+  "branch rules reject HTTP %i without following the credentialed redirect",
+  async (status) => {
+    const fx = await coordinatorFixture();
+    const requests: string[] = [];
+    const fetcher: typeof fx.deps.fetch = (input, init) => {
+      requests.push(input);
+      if (input.startsWith(rulesUrl)) {
+        expect(init?.redirect).toBe("manual");
+        return Promise.resolve(
+          new Response(null, {
+            headers: {
+              location: "https://fixture.invalid/redirect-destination",
+            },
+            status,
+          })
+        );
+      }
+      return fx.deps.fetch(input, init);
+    };
+    await expect(
+      readMergeQueue(fetcher, "fixture-token", REPOSITORY)
+    ).rejects.toThrow(`main branch rules read failed with ${status}`);
+    expect(requests).toEqual([
+      "https://api.github.com/graphql",
+      `${rulesUrl}?per_page=100&page=1`,
+    ]);
   }
 );
