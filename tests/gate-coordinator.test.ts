@@ -13,6 +13,22 @@ import {
 const candidateWrites = (posted: Record<string, unknown>[]) =>
   posted.filter((check) => check.head_sha === CANDIDATE);
 
+test("an unrelated refresh with unreadable queue classification revokes a stored candidate pass", async () => {
+  const fx = await coordinatorFixture();
+  await fx.deliver(candidateJob());
+  fx.control.queueAvailable = false;
+  await fx.deliver({
+    options: {},
+    sha: "d".repeat(40),
+    source: "fixture:unrelated",
+  });
+  expect(candidateWrites(fx.posted).at(-1)).toMatchObject({
+    status: "in_progress",
+  });
+  expect(fx.store.read()?.candidates[CANDIDATE]?.dirty).toBe(true);
+  expect(fx.alarmAt()).not.toBeNull();
+});
+
 test("the candidate binding is durable before its first green publication", async () => {
   const fx = await coordinatorFixture();
   await fx.deliver(candidateJob());
@@ -292,3 +308,101 @@ test.each(["held", "draft"])(
     ).toMatchObject({ conclusion: "failure" });
   }
 );
+
+test.each(["rulesAvailable", "queueAvailable"])(
+  "unrelated work with %s unavailable invalidates the stored candidate",
+  async (capability) => {
+    const fx = await coordinatorFixture();
+    await fx.deliver(candidateJob());
+    fx.control[capability] = false;
+    await fx.deliver({
+      options: {},
+      sha: "d".repeat(40),
+      source: "fixture:unrelated",
+    });
+    expect(candidateWrites(fx.posted).at(-1)).toMatchObject({
+      status: "in_progress",
+    });
+    expect(fx.store.read()?.candidates[CANDIDATE]?.dirty).toBe(true);
+    expect(fx.alarmAt()).not.toBeNull();
+  }
+);
+
+test("unrelated work with unsupported effective limits revokes an earlier candidate pass", async () => {
+  const fx = await coordinatorFixture();
+  await fx.deliver(candidateJob());
+  const before = fx.posted.length;
+  fx.control.maxEntriesToBuild = 2;
+  await fx.deliver({
+    options: {},
+    sha: "d".repeat(40),
+    source: "fixture:unrelated",
+  });
+  expect(candidateWrites(fx.posted).at(-1)).toMatchObject({
+    conclusion: "failure",
+  });
+  expect(fx.posted[before]).toMatchObject({
+    head_sha: CANDIDATE,
+    status: "in_progress",
+  });
+});
+
+test("a malformed source binding on unrelated work cannot retire a stored candidate", async () => {
+  const fx = await coordinatorFixture();
+  await fx.deliver(candidateJob());
+  fx.control.queueSourceHead = "malformed";
+  await fx.deliver({
+    options: {},
+    sha: "d".repeat(40),
+    source: "fixture:unrelated",
+  });
+  expect(candidateWrites(fx.posted).at(-1)).toMatchObject({
+    status: "in_progress",
+  });
+  expect(fx.store.read()?.candidates[CANDIDATE]?.dirty).toBe(true);
+  expect(fx.alarmAt()).not.toBeNull();
+});
+
+test("an unbuilt null-head entry retains a stored candidate until identity is readable", async () => {
+  const fx = await coordinatorFixture();
+  await fx.deliver(candidateJob());
+  fx.control.queueHead = null;
+  await fx.deliver({
+    options: {},
+    sha: "d".repeat(40),
+    source: "fixture:unrelated",
+  });
+  expect(
+    fx.posted.findLast((check) => check.head_sha === "d".repeat(40))
+  ).toMatchObject({
+    conclusion: "success",
+  });
+  expect(candidateWrites(fx.posted).at(-1)).toMatchObject({
+    status: "in_progress",
+  });
+  expect(fx.store.read()?.candidates[CANDIDATE]?.dirty).toBe(true);
+  expect(fx.alarmAt()).not.toBeNull();
+});
+
+test("a waiting entry retains candidate revocation across restart and recovers when built", async () => {
+  const fx = await coordinatorFixture();
+  await fx.deliver(candidateJob());
+  fx.control.queueHead = null;
+  await fx.deliver(holdJob());
+  const restarted = fx.restart();
+  await restarted.recover();
+  await restarted.drain();
+  expect(candidateWrites(fx.posted).at(-1)).toMatchObject({
+    status: "in_progress",
+  });
+  expect(fx.store.read()?.candidates[CANDIDATE]?.dirty).toBe(true);
+  expect(fx.alarmAt()).not.toBeNull();
+  fx.control.queueHead = CANDIDATE;
+  fx.control.held = true;
+  await restarted.drain();
+  expect(candidateWrites(fx.posted).at(-1)).toMatchObject({
+    conclusion: "failure",
+  });
+  expect(fx.store.read()?.candidates[CANDIDATE]).toBeDefined();
+  expect(fx.alarmAt()).toBeNull();
+});

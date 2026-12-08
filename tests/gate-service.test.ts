@@ -173,6 +173,9 @@ const harness = async (
     if (input === `${repo}/installation`) {
       return Response.json({ id: 99 });
     }
+    if (input === `${repo}/rules/branches/main?per_page=100&page=1`) {
+      return Response.json([]);
+    }
     if (input === "https://api.github.com/graphql") {
       return Response.json({ data: { repository: { mergeQueue: null } } });
     }

@@ -6,9 +6,18 @@ import {
 } from "../src/gate-service/github-app.ts";
 import { graphQLErrorDiagnostics } from "../src/gate-service/graphql-errors.ts";
 
-const queueRead = (body: unknown) =>
+const singletonRules = [
+  {
+    parameters: { max_entries_to_build: 1, max_entries_to_merge: 1 },
+    type: "merge_queue",
+  },
+];
+const queueRead = (body: unknown, rules: unknown = singletonRules) =>
   readMergeQueue(
-    () => Promise.resolve(Response.json(body)),
+    (input) =>
+      Promise.resolve(
+        Response.json(input.includes("/rules/branches/main?") ? rules : body)
+      ),
     "fixture-installation-token",
     "outfitter-dev/forge"
   );
@@ -78,7 +87,7 @@ test("diagnostics redact unknown values and never retain upstream message or ext
 test("diagnostic entry count, path depth and total output stay bounded", () => {
   const input = Array.from({ length: 1000 }, () => ({
     code: "x".repeat(10_000),
-    path: Array.from({ length: 1000 }, () => "maximumEntriesToBuild"),
+    path: Array.from({ length: 1000 }, () => "headRepository"),
     type: "x".repeat(10_000),
   }));
   const diagnostics = graphQLErrorDiagnostics(input);
@@ -124,5 +133,13 @@ test.each([
     },
   },
 ])("successful queue responses are unchanged", async (repository) => {
-  expect(await queueRead({ data: { repository } })).toEqual(repository);
+  const disabled = repository.mergeQueue === null;
+  const snapshot = await queueRead(
+    { data: { repository } },
+    disabled ? [] : singletonRules
+  );
+  expect(snapshot.repository).toEqual(repository);
+  expect(snapshot.policy).toEqual(
+    disabled ? { kind: "disabled" } : { kind: "enabled", singleton: true }
+  );
 });
