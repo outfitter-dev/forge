@@ -81,6 +81,7 @@ const readGateQueue = async (
       snapshot.policy
     );
     if (
+      snapshot.waitingEntries > 0 ||
       snapshot.policy.kind === "disabled" ||
       !snapshot.policy.singleton ||
       candidates.some((candidate) => candidate.invalid)
@@ -137,6 +138,11 @@ export const readGateCommit = async (
   }
   const candidate = snapshot.candidates.find((entry) => entry.sha === sha);
   if (candidate === undefined && known !== undefined) {
+    if (snapshot.waitingEntries > 0) {
+      throw new Error(
+        "A waiting queue entry cannot prove candidate retirement"
+      );
+    }
     return {
       ...known,
       retiredCandidate: true,

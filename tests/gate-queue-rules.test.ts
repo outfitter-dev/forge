@@ -242,3 +242,46 @@ test("an incomplete later page cannot reuse an earlier singleton decision", asyn
     )
   ).rejects.toThrow("incomplete");
 });
+
+test("an explicit null generated head is readable as a waiting entry", async () => {
+  const fx = await coordinatorFixture();
+  fx.control.queueHead = null;
+  const result = await readMergeQueue(
+    fx.deps.fetch,
+    "fixture-token",
+    REPOSITORY
+  );
+  expect(result.waitingEntries).toBe(1);
+  expect(mergeCandidates(result.repository, REPOSITORY, result.policy)).toEqual(
+    []
+  );
+});
+
+test.each([undefined, {}, { oid: "invalid" }])(
+  "malformed head shape cannot masquerade as a waiting entry: %j",
+  async (headCommit) => {
+    const fx = await coordinatorFixture();
+    const fetcher: typeof fx.deps.fetch = async (input, init) => {
+      const response = await fx.deps.fetch(input, init);
+      if (!input.endsWith("/graphql")) {
+        return response;
+      }
+      const body = (await response.json()) as {
+        data: {
+          repository: {
+            mergeQueue: { entries: { nodes: { headCommit: unknown }[] } };
+          };
+        };
+      };
+      const [entry] = body.data.repository.mergeQueue.entries.nodes;
+      if (entry === undefined) {
+        throw new Error("Fixture entry missing");
+      }
+      entry.headCommit = headCommit;
+      return Response.json(body);
+    };
+    await expect(
+      readMergeQueue(fetcher, "fixture-token", REPOSITORY)
+    ).rejects.toThrow("classification");
+  }
+);

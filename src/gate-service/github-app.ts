@@ -130,6 +130,7 @@ const readJson = async (
 export interface MergeQueueRead {
   repository: unknown;
   policy: MainQueuePolicy;
+  waitingEntries: number;
 }
 
 const queueResponse = async (
@@ -195,6 +196,7 @@ export const readMergeQueue = async (
       response.status
     );
   }
+  let waitingEntries = 0;
   if (repositoryData.mergeQueue !== null) {
     const queue = repositoryData.mergeQueue;
     const entries = isRecord(queue) ? queue.entries : null;
@@ -206,14 +208,17 @@ export const readMergeQueue = async (
       !entries.nodes.every(
         (entry) =>
           isRecord(entry) &&
-          isRecord(entry.headCommit) &&
-          isCommitSha(entry.headCommit.oid)
+          (entry.headCommit === null ||
+            (isRecord(entry.headCommit) && isCommitSha(entry.headCommit.oid)))
       )
     ) {
       throw new GitHubAppError("merge queue classification", response.status);
     }
+    waitingEntries = entries.nodes.filter(
+      (entry) => isRecord(entry) && entry.headCommit === null
+    ).length;
   }
-  return { policy, repository: repositoryData };
+  return { policy, repository: repositoryData, waitingEntries };
 };
 
 /** Lists the pull requests GitHub associates with a commit. */

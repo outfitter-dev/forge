@@ -372,9 +372,37 @@ test("an unbuilt null-head entry retains a stored candidate until identity is re
     sha: "d".repeat(40),
     source: "fixture:unrelated",
   });
+  expect(
+    fx.posted.findLast((check) => check.head_sha === "d".repeat(40))
+  ).toMatchObject({
+    conclusion: "success",
+  });
   expect(candidateWrites(fx.posted).at(-1)).toMatchObject({
     status: "in_progress",
   });
   expect(fx.store.read()?.candidates[CANDIDATE]?.dirty).toBe(true);
   expect(fx.alarmAt()).not.toBeNull();
+});
+
+test("a waiting entry retains candidate revocation across restart and recovers when built", async () => {
+  const fx = await coordinatorFixture();
+  await fx.deliver(candidateJob());
+  fx.control.queueHead = null;
+  await fx.deliver(holdJob());
+  const restarted = fx.restart();
+  await restarted.recover();
+  await restarted.drain();
+  expect(candidateWrites(fx.posted).at(-1)).toMatchObject({
+    status: "in_progress",
+  });
+  expect(fx.store.read()?.candidates[CANDIDATE]?.dirty).toBe(true);
+  expect(fx.alarmAt()).not.toBeNull();
+  fx.control.queueHead = CANDIDATE;
+  fx.control.held = true;
+  await restarted.drain();
+  expect(candidateWrites(fx.posted).at(-1)).toMatchObject({
+    conclusion: "failure",
+  });
+  expect(fx.store.read()?.candidates[CANDIDATE]).toBeDefined();
+  expect(fx.alarmAt()).toBeNull();
 });

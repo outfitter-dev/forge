@@ -130,11 +130,26 @@ export const mergeCandidates = (
       : null;
   const singleton =
     entries.length === 1 && policy.kind === "enabled" && policy.singleton;
-  return entries.map((entry) => {
+  return entries.flatMap((entry) => {
+    // An explicit null is a valid waiting entry. It still counts against the
+    // singleton policy, but cannot establish a generated commit's identity.
+    if (isRecord(entry) && entry.headCommit === null) {
+      const pull = entry.pullRequest;
+      if (
+        !isRecord(pull) ||
+        !isCommitSha(pull.headRefOid) ||
+        typeof pull.number !== "number" ||
+        !Number.isSafeInteger(pull.number) ||
+        pull.number < 1
+      ) {
+        throw new Error("The waiting queue entry identity is incomplete");
+      }
+      return [];
+    }
     const candidate = parseCandidate(entry, main, fullName, singleton);
     if (candidate === null) {
       throw new Error("The live queue candidate identity is incomplete");
     }
-    return candidate;
+    return [candidate];
   });
 };

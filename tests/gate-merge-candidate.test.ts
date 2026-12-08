@@ -356,3 +356,55 @@ test("a live entry advancing to MERGEABLE preserves its passing gate", async () 
   expect(posted).toHaveLength(1);
   expect(posted[0]).toMatchObject({ conclusion: "success" });
 });
+
+test("a null-head waiting entry counts against singleton without binding a generated SHA", () => {
+  const built = queue();
+  const waiting = { ...firstEntry(built), headCommit: null, position: 2 };
+  const repository = {
+    ...built,
+    mergeQueue: { entries: connection([firstEntry(built), waiting]) },
+  };
+  expect(
+    mergeCandidates(repository, REPO, { kind: "enabled", singleton: true })
+  ).toMatchObject([{ invalid: true, sha: CANDIDATE }]);
+  repository.mergeQueue.entries.nodes = [waiting];
+  expect(
+    mergeCandidates(repository, REPO, { kind: "enabled", singleton: true })
+  ).toEqual([]);
+});
+
+test.each([undefined, {}, { oid: "invalid" }])(
+  "a malformed head identity stays fail closed: %j",
+  (headCommit) => {
+    const built = queue();
+    const repository = {
+      ...built,
+      mergeQueue: {
+        entries: connection([{ ...firstEntry(built), headCommit }]),
+      },
+    };
+    expect(() =>
+      mergeCandidates(repository, REPO, { kind: "enabled", singleton: true })
+    ).toThrow("identity is incomplete");
+  }
+);
+
+test("a null-head entry with malformed PR identity stays fail closed", () => {
+  const built = queue();
+  const entry = firstEntry(built);
+  const repository = {
+    ...built,
+    mergeQueue: {
+      entries: connection([
+        {
+          ...entry,
+          headCommit: null,
+          pullRequest: { ...entry.pullRequest, headRefOid: "invalid" },
+        },
+      ]),
+    },
+  };
+  expect(() =>
+    mergeCandidates(repository, REPO, { kind: "enabled", singleton: true })
+  ).toThrow("identity is incomplete");
+});
