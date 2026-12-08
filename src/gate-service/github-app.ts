@@ -180,7 +180,9 @@ export const readMergeQueue = async (
       fetcher,
       `/repos/${repository}/rules/branches/main?per_page=100&page=${page}`,
       token,
-      { redirect: "error" }
+      // Workers at the production compatibility date do not support "error".
+      // Inspect the first response so credentials never follow a redirect.
+      { redirect: "manual" }
     );
     if (rules.status !== 200 || rules.redirected) {
       throw new GitHubAppError("main branch rules read", rules.status);
