@@ -4,7 +4,7 @@ Forge separates fast inner-loop checks (`static`, `behavioral`) from heavier `ad
 
 ## Policy and lanes
 
-Under schema version 2, `policy.verificationTiers` declares named checks (`id`), their category (`tier`: `"static" | "behavioral" | "adversarial"`), the lanes on which each check is required (`requiredOn`: `"pull_request" | "merge_group" | "scheduled" | "advisory"`), and optional thresholds (`minRuns`, `minMutationScore`, `requireSeed`, `requireHermetic`).
+Under schema version 2, `policy.verificationTiers` declares named checks (`id`), their category (`tier`: `"static" | "behavioral" | "adversarial"`), the blocking lanes on which each check is required (`requiredOn`: `("pull_request" | "merge_group" | "scheduled")[]`, or `[]` for advisory-only checks), and optional thresholds (`minRuns`, `minMutationScore`, `requireSeed`, `requireHermetic`).
 
 - Missing, stale, duplicate, non-passing, or under-threshold evidence for a check required on the evaluated lane fails closed.
 - Checks whose `requiredOn` excludes the evaluated lane remain visible in `tieredVerification` as `"not-required"`, `"advisory-pass"`, or `"advisory-fail"` without blocking PR eligibility.
