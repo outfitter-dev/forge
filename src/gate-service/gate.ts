@@ -38,6 +38,8 @@ export interface GateEnv {
 }
 
 export interface GateDeps {
+  /** Retains revocation work when current queue eligibility becomes unsafe. */
+  invalidateCandidates?: () => Promise<void>;
   knownCandidate?: (sha: string) => Decided | undefined;
   publish?: (
     sha: string,
@@ -273,9 +275,11 @@ const refreshQueuedPull = async (
       jwt,
       env.FORGE_REPOSITORY
     );
+    const queue = await readMergeQueue(deps.fetch, token, env.FORGE_REPOSITORY);
     const candidates = mergeCandidates(
-      await readMergeQueue(deps.fetch, token, env.FORGE_REPOSITORY),
-      env.FORGE_REPOSITORY
+      queue.repository,
+      env.FORGE_REPOSITORY,
+      queue.policy
     );
     await Promise.all(
       candidates

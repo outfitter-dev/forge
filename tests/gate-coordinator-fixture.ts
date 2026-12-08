@@ -35,7 +35,12 @@ export const coordinatorFixture = async () => {
     draft: boolean;
     queueAvailable: boolean;
     queuePresent: boolean;
-    queueHead: string;
+    queueRulePresent?: boolean;
+    rulesAvailable: boolean;
+    maxEntriesToBuild: number;
+    maxEntriesToMerge: number;
+    queueHead: string | null;
+    queueSourceHead: string;
     secondEntrant: boolean;
     queueState: string;
     sourceState: string;
@@ -47,10 +52,14 @@ export const coordinatorFixture = async () => {
     candidateState: "success",
     draft: false,
     held: false,
+    maxEntriesToBuild: 1,
+    maxEntriesToMerge: 1,
     queueAvailable: true,
     queueHead: CANDIDATE,
     queuePresent: true,
+    queueSourceHead: HEAD,
     queueState: "AWAITING_CHECKS",
+    rulesAvailable: true,
     secondEntrant: false,
     sourceState: "success",
     writesAvailable: true,
@@ -79,20 +88,19 @@ export const coordinatorFixture = async () => {
         repository: {
           mergeQueue: control.queuePresent
             ? {
-                configuration: {
-                  maximumEntriesToBuild: 1,
-                  maximumEntriesToMerge: 1,
-                },
                 entries: connection([
                   {
                     baseCommit: { oid: BASE },
-                    headCommit: { oid: control.queueHead },
+                    headCommit:
+                      control.queueHead === null
+                        ? null
+                        : { oid: control.queueHead },
                     id: "entry",
                     position: 1,
                     pullRequest: {
                       baseRefName: "main",
                       baseRefOid: BASE,
-                      headRefOid: HEAD,
+                      headRefOid: control.queueSourceHead,
                       headRepository: { nameWithOwner: REPOSITORY },
                       isDraft: false,
                       labels: connection(
@@ -150,6 +158,24 @@ export const coordinatorFixture = async () => {
     posted.push(body);
     return Response.json({ id: posted.length });
   };
+  const rulesResponse = (): Response => {
+    if (!control.rulesAvailable) {
+      return new Response("unavailable", { status: 503 });
+    }
+    return Response.json(
+      (control.queueRulePresent ?? control.queuePresent)
+        ? [
+            {
+              parameters: {
+                max_entries_to_build: control.maxEntriesToBuild,
+                max_entries_to_merge: control.maxEntriesToMerge,
+              },
+              type: "merge_queue",
+            },
+          ]
+        : []
+    );
+  };
   const deps: GateDeps = {
     env: {
       BUILDKITE_STATUS_CONTEXT: "buildkite/forge-check",
@@ -172,6 +198,9 @@ export const coordinatorFixture = async () => {
       }
       if (input.includes(control.failingSha ?? "never-match-fixture")) {
         return new Response("unavailable", { status: 503 });
+      }
+      if (input.includes("/rules/branches/main?")) {
+        return rulesResponse();
       }
       if (input.endsWith("/graphql")) {
         return queueResponse();

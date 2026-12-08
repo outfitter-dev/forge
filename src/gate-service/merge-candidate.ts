@@ -1,5 +1,6 @@
 import { isRecord } from "../github-response.ts";
 import { isCommitSha } from "./check-run.ts";
+import type { MainQueuePolicy } from "./queue-rules.ts";
 import type { GatePullRequest } from "./verdict.ts";
 
 export interface MergeCandidate {
@@ -112,7 +113,8 @@ const parseCandidate = (
  */
 export const mergeCandidates = (
   repository: unknown,
-  fullName: string
+  fullName: string,
+  policy: MainQueuePolicy
 ): MergeCandidate[] => {
   if (!isRecord(repository) || !isRecord(repository.mergeQueue)) {
     return [];
@@ -126,13 +128,13 @@ export const mergeCandidates = (
     isRecord(repository.ref) && isRecord(repository.ref.target)
       ? repository.ref.target.oid
       : null;
-  const config = queue.configuration;
   const singleton =
-    entries.length === 1 &&
-    isRecord(config) &&
-    config.maximumEntriesToBuild === 1 &&
-    config.maximumEntriesToMerge === 1;
-  return entries
-    .map((entry) => parseCandidate(entry, main, fullName, singleton))
-    .filter((candidate): candidate is MergeCandidate => candidate !== null);
+    entries.length === 1 && policy.kind === "enabled" && policy.singleton;
+  return entries.map((entry) => {
+    const candidate = parseCandidate(entry, main, fullName, singleton);
+    if (candidate === null) {
+      throw new Error("The live queue candidate identity is incomplete");
+    }
+    return candidate;
+  });
 };

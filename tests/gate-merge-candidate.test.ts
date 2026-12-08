@@ -14,7 +14,6 @@ const connection = <T>(nodes: T[]) => ({
 });
 const queue = () => ({
   mergeQueue: {
-    configuration: { maximumEntriesToBuild: 1, maximumEntriesToMerge: 1 },
     entries: connection([
       {
         baseCommit: { oid: BASE },
@@ -49,7 +48,9 @@ const firstEntry = (value: ReturnType<typeof queue>) => {
 };
 
 test("only a complete singleton entry binds the generated SHA to its current PR", () => {
-  expect(mergeCandidates(queue(), REPO)).toEqual([
+  expect(
+    mergeCandidates(queue(), REPO, { kind: "enabled", singleton: true })
+  ).toEqual([
     {
       baseSha: BASE,
       invalid: false,
@@ -61,9 +62,11 @@ test("only a complete singleton entry binds the generated SHA to its current PR"
   ]);
   const multi = queue();
   multi.mergeQueue.entries.nodes.push(firstEntry(multi));
-  expect(mergeCandidates(multi, REPO).every((entry) => entry.invalid)).toBe(
-    true
-  );
+  expect(
+    mergeCandidates(multi, REPO, { kind: "enabled", singleton: true }).every(
+      (entry) => entry.invalid
+    )
+  ).toBe(true);
 });
 
 test.each(["base", "position", "state", "repository", "pagination"])(
@@ -86,7 +89,10 @@ test.each(["base", "position", "state", "repository", "pagination"])(
     if (change === "pagination") {
       entry.pullRequest.labels.pageInfo.hasNextPage = true;
     }
-    expect(mergeCandidates(changed, REPO)[0]?.invalid).toBe(true);
+    expect(
+      mergeCandidates(changed, REPO, { kind: "enabled", singleton: true })[0]
+        ?.invalid
+    ).toBe(true);
   }
 );
 
@@ -124,6 +130,16 @@ const harness = async (reads: unknown[] = [queue()], prState = "success") => {
       }
       if (input.endsWith("/access_tokens")) {
         return Promise.resolve(Response.json({ token: "fixture" }));
+      }
+      if (input.includes("/rules/branches/main?")) {
+        return Promise.resolve(
+          Response.json([
+            {
+              parameters: { max_entries_to_build: 1, max_entries_to_merge: 1 },
+              type: "merge_queue",
+            },
+          ])
+        );
       }
       if (input.endsWith("/graphql")) {
         const value = reads[Math.min(read, reads.length - 1)];

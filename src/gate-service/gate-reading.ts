@@ -1,10 +1,10 @@
-import { isRecord } from "../github-response.ts";
 import type { GateDeps } from "./gate.ts";
 import {
   readCommitPullRequests,
   readCommitStatuses,
   readMergeQueue,
 } from "./github-app.ts";
+import type { MergeQueueRead } from "./github-app.ts";
 import { mergeCandidates } from "./merge-candidate.ts";
 import type { MergeCandidate } from "./merge-candidate.ts";
 import { judgeStatuses, latestTrustedStatus, parseStatuses } from "./status.ts";
@@ -65,9 +65,41 @@ const readCandidate = async (
   };
 };
 
+const readGateQueue = async (
+  deps: Pick<GateDeps, "fetch" | "env" | "invalidateCandidates">,
+  token: string
+): Promise<MergeQueueRead & { candidates: MergeCandidate[] }> => {
+  try {
+    const snapshot = await readMergeQueue(
+      deps.fetch,
+      token,
+      deps.env.FORGE_REPOSITORY
+    );
+    const candidates = mergeCandidates(
+      snapshot.repository,
+      deps.env.FORGE_REPOSITORY,
+      snapshot.policy
+    );
+    if (
+      snapshot.policy.kind === "disabled" ||
+      !snapshot.policy.singleton ||
+      candidates.some((candidate) => candidate.invalid)
+    ) {
+      await deps.invalidateCandidates?.();
+    }
+    return { ...snapshot, candidates };
+  } catch (error) {
+    await deps.invalidateCandidates?.();
+    throw error;
+  }
+};
+
 /** Classifies candidate SHAs before considering commit-associated PR heads. */
 export const readGateCommit = async (
-  deps: Pick<GateDeps, "fetch" | "env" | "knownCandidate">,
+  deps: Pick<
+    GateDeps,
+    "fetch" | "env" | "knownCandidate" | "invalidateCandidates"
+  >,
   token: string,
   sha: string,
   policy: StatusPolicy
@@ -82,9 +114,9 @@ export const readGateCommit = async (
   const status = latestTrustedStatus(parsed, policy);
   const heads = headPullRequests(pulls, env.FORGE_REPOSITORY, sha);
   const known = deps.knownCandidate?.(sha);
-  let queue: unknown;
+  let snapshot: MergeQueueRead & { candidates: MergeCandidate[] };
   try {
-    queue = await readMergeQueue(deps.fetch, token, env.FORGE_REPOSITORY);
+    snapshot = await readGateQueue(deps, token);
   } catch (error) {
     // A readable negative source status can revoke an old PR pass while
     // queue classification is unavailable. An unknown SHA cannot turn green.
@@ -103,27 +135,7 @@ export const readGateCommit = async (
     }
     throw error;
   }
-  const candidate = mergeCandidates(queue, env.FORGE_REPOSITORY).find(
-    (entry) => entry.sha === sha
-  );
-  const entries =
-    isRecord(queue) &&
-    isRecord(queue.mergeQueue) &&
-    isRecord(queue.mergeQueue.entries)
-      ? queue.mergeQueue.entries.nodes
-      : [];
-  if (
-    candidate === undefined &&
-    Array.isArray(entries) &&
-    entries.some(
-      (entry) =>
-        isRecord(entry) &&
-        isRecord(entry.headCommit) &&
-        entry.headCommit.oid === sha
-    )
-  ) {
-    throw new Error("The live candidate identity is incomplete");
-  }
+  const candidate = snapshot.candidates.find((entry) => entry.sha === sha);
   if (candidate === undefined && known !== undefined) {
     return {
       ...known,

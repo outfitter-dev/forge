@@ -185,10 +185,26 @@ export class GateCoordinator {
   private evaluationDeps(generation: number): GateDeps {
     return {
       ...this.deps,
+      invalidateCandidates: () => this.invalidateCandidatePolicy(),
       knownCandidate: (sha) => this.read().candidates[sha]?.decision,
       publish: (sha, decision, write) =>
         this.publish(generation, sha, decision, write),
     };
+  }
+
+  private async invalidateCandidatePolicy(): Promise<void> {
+    const state = this.read();
+    const candidates = Object.values(state.candidates).filter(
+      (candidate) =>
+        !candidate.dirty && candidate.decision.verdict.conclusion === "success"
+    );
+    if (candidates.length > 0) {
+      for (const candidate of candidates) {
+        candidate.dirty = true;
+      }
+      await this.save(state);
+    }
+    await this.invalidateKnown();
   }
 
   private async invalidateKnown(): Promise<void> {
