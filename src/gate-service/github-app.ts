@@ -1,5 +1,6 @@
 import { isRecord } from "../github-response.ts";
 import { isCommitSha } from "./check-run.ts";
+import { graphQLErrorDiagnostics } from "./graphql-errors.ts";
 
 const API = "https://api.github.com";
 const USER_AGENT = "forge-gate";
@@ -140,7 +141,14 @@ export const readMergeQueue = async (
   });
   const body: unknown = response.ok ? await response.json() : null;
   if (!isRecord(body) || body.errors !== undefined || !isRecord(body.data)) {
-    throw new GitHubAppError("merge queue read", response.status);
+    const error = new GitHubAppError("merge queue read", response.status);
+    const diagnostics = graphQLErrorDiagnostics(
+      isRecord(body) ? body.errors : undefined
+    );
+    if (diagnostics.length > 0) {
+      error.message += `; GraphQL ${JSON.stringify(diagnostics)}`;
+    }
+    throw error;
   }
   const repositoryData = body.data.repository;
   if (!isRecord(repositoryData) || !("mergeQueue" in repositoryData)) {
