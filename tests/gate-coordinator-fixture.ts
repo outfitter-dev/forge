@@ -28,9 +28,16 @@ export const coordinatorFixture = async () => {
     },
   };
   const control: {
+    merged: boolean;
+    closed: boolean;
+    mergeSha: string | null;
+    mergeAt: string | null;
+    mainSha: string;
+    pullReadable: boolean;
     beforeWrite: ((body: Record<string, unknown>) => Promise<void>) | undefined;
     candidateAlsoPr: boolean;
     candidateState: string;
+    statusTime: string;
     held: boolean;
     draft: boolean;
     queueAvailable: boolean;
@@ -50,10 +57,16 @@ export const coordinatorFixture = async () => {
     beforeWrite: undefined,
     candidateAlsoPr: false,
     candidateState: "success",
+    closed: false,
     draft: false,
     held: false,
+    mainSha: BASE,
     maxEntriesToBuild: 1,
     maxEntriesToMerge: 1,
+    mergeAt: null,
+    mergeSha: null,
+    merged: false,
+    pullReadable: true,
     queueAvailable: true,
     queueHead: CANDIDATE,
     queuePresent: true,
@@ -62,6 +75,7 @@ export const coordinatorFixture = async () => {
     rulesAvailable: true,
     secondEntrant: false,
     sourceState: "success",
+    statusTime: "2026-12-07T19:59:55Z",
     writesAvailable: true,
   };
   const key = await crypto.subtle.generateKey(
@@ -139,7 +153,7 @@ export const coordinatorFixture = async () => {
                 ]),
               }
             : null,
-          ref: { target: { oid: BASE } },
+          ref: { target: { oid: control.mainSha } },
         },
       },
     });
@@ -176,6 +190,34 @@ export const coordinatorFixture = async () => {
         : []
     );
   };
+  const pullResponse = (): Response => {
+    if (!control.pullReadable) {
+      return new Response("unavailable", { status: 503 });
+    }
+    return Response.json({
+      base: { ref: "main", repo: { full_name: REPOSITORY } },
+      head: {
+        repo: { full_name: REPOSITORY },
+        sha: control.queueSourceHead,
+      },
+      merge_commit_sha: control.mergeSha,
+      merged: control.merged,
+      merged_at: control.mergeAt,
+      number: 12,
+      state: control.closed ? "closed" : "open",
+    });
+  };
+  const statusResponse = (sha: string | undefined): Response =>
+    Response.json([
+      {
+        context: "buildkite/forge-check",
+        created_at: control.statusTime,
+        creator: { id: 157_537_426, login: "buildkite[bot]" },
+        description: "fixture build",
+        state: sha === CANDIDATE ? control.candidateState : control.sourceState,
+        target_url: "https://example.com/build",
+      },
+    ]);
   const deps: GateDeps = {
     env: {
       BUILDKITE_STATUS_CONTEXT: "buildkite/forge-check",
@@ -190,6 +232,9 @@ export const coordinatorFixture = async () => {
     },
     // oxlint-disable-next-line require-await -- The fake preserves the asynchronous fetch contract.
     fetch: async (input, init) => {
+      if (input.endsWith("/pulls/12")) {
+        return pullResponse();
+      }
       if (input.endsWith("/installation")) {
         return Response.json({ id: 1 });
       }
@@ -217,22 +262,12 @@ export const coordinatorFixture = async () => {
             labels:
               control.held && sha === HEAD ? [{ name: "forge:hold" }] : [],
             number: sha === HEAD ? 12 : 99,
-            state: "open",
+            state: control.closed ? "closed" : "open",
           },
         ]);
       }
       if (input.includes("/statuses?")) {
-        return Response.json([
-          {
-            context: "buildkite/forge-check",
-            created_at: "2026-12-07T19:59:55Z",
-            creator: { id: 157_537_426, login: "buildkite[bot]" },
-            description: "fixture build",
-            state:
-              sha === CANDIDATE ? control.candidateState : control.sourceState,
-            target_url: "https://example.com/build",
-          },
-        ]);
+        return statusResponse(sha);
       }
       if (input.endsWith("/check-runs")) {
         return writeResponse(init);

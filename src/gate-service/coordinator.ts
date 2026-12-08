@@ -14,6 +14,8 @@ interface CandidateRecord {
   invalidated: boolean;
   retired: boolean;
   generation: number;
+  passed?: Decided;
+  confirmationAttempts?: number;
 }
 interface PendingWork {
   job: GateJob;
@@ -137,7 +139,9 @@ export class GateCoordinator {
   ): Promise<number> {
     let state = this.read();
     if (decision.candidate === true) {
-      const candidate = {
+      const previous = state.candidates[sha];
+      const candidate: CandidateRecord = {
+        ...previous,
         decision,
         dirty: true,
         generation: state.candidates[sha]?.generation ?? generation,
@@ -171,12 +175,20 @@ export class GateCoordinator {
       candidate.decision = current;
       candidate.dirty =
         candidate.generation > generation ||
-        current.verdict.conclusion === "pending";
+        current.verdict.conclusion === "pending" ||
+        (current.candidateReconciliation === true &&
+          current.retiredCandidate !== true);
       candidate.invalidated = current.verdict.conclusion !== "success";
-      candidate.retired =
-        current.retiredCandidate === true &&
-        !candidate.dirty &&
-        current.verdict.conclusion === "failure";
+      candidate.retired = current.retiredCandidate === true && !candidate.dirty;
+      if (current.candidateReconciliation === true) {
+        candidate.confirmationAttempts =
+          (candidate.confirmationAttempts ?? 0) + 1;
+      } else if (current.verdict.conclusion === "success") {
+        candidate.passed = current;
+        candidate.confirmationAttempts = 0;
+      } else {
+        delete candidate.passed;
+      }
     }
     await this.save(state);
     return id;
@@ -186,7 +198,18 @@ export class GateCoordinator {
     return {
       ...this.deps,
       invalidateCandidates: () => this.invalidateCandidatePolicy(),
-      knownCandidate: (sha) => this.read().candidates[sha]?.decision,
+      knownCandidate: (sha) => {
+        const candidate = this.read().candidates[sha];
+        return candidate === undefined
+          ? undefined
+          : {
+              decision: candidate.decision,
+              ...(candidate.passed === undefined
+                ? {}
+                : { passed: candidate.passed }),
+              confirmationAttempts: candidate.confirmationAttempts ?? 0,
+            };
+      },
       publish: (sha, decision, write) =>
         this.publish(generation, sha, decision, write),
     };
@@ -196,7 +219,9 @@ export class GateCoordinator {
     const state = this.read();
     const candidates = Object.values(state.candidates).filter(
       (candidate) =>
-        !candidate.dirty && candidate.decision.verdict.conclusion === "success"
+        !candidate.retired &&
+        !candidate.dirty &&
+        candidate.decision.verdict.conclusion === "success"
     );
     if (candidates.length > 0) {
       for (const candidate of candidates) {
@@ -209,7 +234,8 @@ export class GateCoordinator {
 
   private async invalidateKnown(): Promise<void> {
     const records = Object.entries(this.read().candidates).filter(
-      ([, candidate]) => candidate.dirty && !candidate.invalidated
+      ([, candidate]) =>
+        candidate.dirty && !candidate.invalidated && !candidate.retired
     );
     if (records.length === 0) {
       return;
