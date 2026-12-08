@@ -20,7 +20,7 @@ import type {
   TieredCheckOutcome,
 } from "./evidence-types.ts";
 import { GATE_NAMES, VERIFICATION_GATES } from "./evidence-types.ts";
-import { evaluateTieredChecks } from "./tiered-verification.ts";
+import { evaluateTieredChecksValidated } from "./tiered-verification.ts";
 import { validateEvidenceInput } from "./validate-evidence.ts";
 
 /** Every gate except agent review means the same in each schema version. */
@@ -139,8 +139,15 @@ const evaluatePolicyTiers = (
   }
   const outcomes: TieredCheckOutcome[] = [];
   if (input.facts.event === "pull_request") {
-    const result = evaluateTieredChecks({
+    const common = collectionProblems(
+      input.facts.pullRequest.subject,
+      input.facts.pullRequest.provenance,
+      input.policy,
+      "facts.pullRequest"
+    );
+    const result = evaluateTieredChecksValidated({
       checks: input.facts.pullRequest.tieredChecks ?? [],
+      collectionReasons: common,
       lane: "pull_request",
       path: "facts.pullRequest.tieredChecks",
       policy: tierPolicy,
@@ -152,8 +159,15 @@ const evaluatePolicyTiers = (
       problems[gate].push(...result.blockingByGate[gate]);
     }
   } else {
-    const candidateResult = evaluateTieredChecks({
+    const candidateCommon = collectionProblems(
+      input.facts.candidate.subject,
+      input.facts.candidate.provenance,
+      input.policy,
+      "facts.candidate"
+    );
+    const candidateResult = evaluateTieredChecksValidated({
       checks: input.facts.candidate.tieredChecks ?? [],
+      collectionReasons: candidateCommon,
       lane: "merge_group",
       path: "facts.candidate.tieredChecks",
       policy: tierPolicy,
@@ -165,14 +179,23 @@ const evaluatePolicyTiers = (
       problems[gate].push(...candidateResult.blockingByGate[gate]);
     }
     for (const [index, pr] of input.facts.admissions.entries()) {
-      const admissionResult = evaluateTieredChecks({
+      const admissionCommon = collectionProblems(
+        pr.subject,
+        pr.provenance,
+        input.policy,
+        `facts.admissions[${index}]`
+      );
+      const admissionResult = evaluateTieredChecksValidated({
         checks: pr.tieredChecks ?? [],
+        collectionReasons: admissionCommon,
         lane: "pull_request",
         path: `facts.admissions[${index}].tieredChecks`,
         policy: tierPolicy,
+        pullRequest: pr.subject.id,
         subject: pr.subject,
         verificationProducer: input.policy.verification,
       });
+      outcomes.push(...admissionResult.outcomes);
       for (const gate of VERIFICATION_GATES) {
         problems.mergeability.push(...admissionResult.blockingByGate[gate]);
       }

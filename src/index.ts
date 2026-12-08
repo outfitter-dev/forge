@@ -1,6 +1,7 @@
 export { evaluateEvidence } from "./evaluate-evidence.ts";
 export {
   GATE_NAMES,
+  REQUIRED_VERIFICATION_LANES,
   VERIFICATION_GATES,
   VERIFICATION_LANES,
   VERIFICATION_TIERS,
@@ -10,6 +11,7 @@ export { evaluateTieredChecks, gateForTier } from "./tiered-verification.ts";
 export type {
   EvaluateTieredChecksInput,
   TieredChecksEvaluation,
+  TieredChecksValidatedEvaluation,
 } from "./tiered-verification.ts";
 export { validateEvidenceInput } from "./validate-evidence.ts";
 export {

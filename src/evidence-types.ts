@@ -4,10 +4,13 @@ export const VERIFICATION_TIERS = [
   "behavioral",
   "adversarial",
 ] as const;
-export const VERIFICATION_LANES = [
+export const REQUIRED_VERIFICATION_LANES = [
   "pull_request",
   "merge_group",
   "scheduled",
+] as const;
+export const VERIFICATION_LANES = [
+  ...REQUIRED_VERIFICATION_LANES,
   "advisory",
 ] as const;
 export const GATE_NAMES = [
@@ -19,6 +22,8 @@ export const GATE_NAMES = [
 
 export type VerificationGate = (typeof VERIFICATION_GATES)[number];
 export type VerificationTier = (typeof VERIFICATION_TIERS)[number];
+export type RequiredVerificationLane =
+  (typeof REQUIRED_VERIFICATION_LANES)[number];
 export type VerificationLane = (typeof VERIFICATION_LANES)[number];
 export type GateName = (typeof GATE_NAMES)[number];
 export type AgentProvider = "self-hosted" | "devin";
@@ -99,7 +104,7 @@ export interface AgentReviewPolicy {
 export interface TieredCheckPolicyRule {
   id: string;
   tier: VerificationTier;
-  requiredOn: VerificationLane[];
+  requiredOn: RequiredVerificationLane[];
   minRuns?: number;
   minMutationScore?: number;
   requireSeed?: boolean;
@@ -438,6 +443,7 @@ export interface TieredCheckOutcome {
   id: string;
   tier: VerificationTier;
   lane: VerificationLane;
+  pullRequest?: number;
   required: boolean;
   conclusion:
     | "success"

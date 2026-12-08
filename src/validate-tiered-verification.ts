@@ -1,4 +1,7 @@
-import { VERIFICATION_LANES, VERIFICATION_TIERS } from "./evidence-types.ts";
+import {
+  REQUIRED_VERIFICATION_LANES,
+  VERIFICATION_TIERS,
+} from "./evidence-types.ts";
 import {
   array,
   choice,
@@ -32,7 +35,7 @@ const percentage = (value: unknown, path: string): void => {
   }
 };
 
-const validateSandboxContext = (value: unknown, path: string): void => {
+export const validateSandboxContext = (value: unknown, path: string): void => {
   const result = object(value, path, [
     "mode",
     "scrubbedEnv",
@@ -44,6 +47,27 @@ const validateSandboxContext = (value: unknown, path: string): void => {
   choice(result.isolatedTempRoot, `${path}.isolatedTempRoot`, [true, false]);
   if (result.envKeysDigest !== null) {
     digest(result.envKeysDigest, `${path}.envKeysDigest`, 64);
+  }
+  if (result.mode === "hermetic") {
+    if (
+      result.scrubbedEnv !== true ||
+      result.isolatedTempRoot !== true ||
+      result.envKeysDigest === null
+    ) {
+      invalid(
+        path,
+        "hermetic sandbox requires scrubbedEnv, isolatedTempRoot, and envKeysDigest"
+      );
+    }
+  } else if (
+    result.scrubbedEnv !== false ||
+    result.isolatedTempRoot !== false ||
+    result.envKeysDigest !== null
+  ) {
+    invalid(
+      path,
+      "inherited sandbox cannot claim scrubbedEnv, isolatedTempRoot, or envKeysDigest"
+    );
   }
 };
 
@@ -64,21 +88,45 @@ const validateAdversarialMetadata = (value: unknown, path: string): void => {
   if (Object.hasOwn(result, "mutationScore")) {
     percentage(result.mutationScore, `${path}.mutationScore`);
   }
-  if (Object.hasOwn(result, "mutantsKilled")) {
+  const hasKilled = Object.hasOwn(result, "mutantsKilled");
+  const hasTotal = Object.hasOwn(result, "mutantsTotal");
+  if (hasKilled !== hasTotal) {
+    invalid(path, "mutantsKilled and mutantsTotal must be supplied together");
+  }
+  if (hasKilled) {
     count(result.mutantsKilled, `${path}.mutantsKilled`);
   }
-  if (Object.hasOwn(result, "mutantsTotal")) {
+  if (hasTotal) {
     count(result.mutantsTotal, `${path}.mutantsTotal`);
   }
   if (
     typeof result.mutantsKilled === "number" &&
-    typeof result.mutantsTotal === "number" &&
-    result.mutantsKilled > result.mutantsTotal
+    typeof result.mutantsTotal === "number"
   ) {
-    invalid(
-      `${path}.mutantsKilled`,
-      "mutantsKilled cannot exceed mutantsTotal"
-    );
+    if (result.mutantsKilled > result.mutantsTotal) {
+      invalid(
+        `${path}.mutantsKilled`,
+        "mutantsKilled cannot exceed mutantsTotal"
+      );
+    }
+    if (typeof result.mutationScore === "number") {
+      if (result.mutantsTotal === 0) {
+        if (result.mutationScore !== 0) {
+          invalid(
+            `${path}.mutationScore`,
+            "mutationScore must be 0 when mutantsTotal is 0"
+          );
+        }
+      } else {
+        const expected = (result.mutantsKilled / result.mutantsTotal) * 100;
+        if (Math.abs(result.mutationScore - expected) > 1) {
+          invalid(
+            `${path}.mutationScore`,
+            "mutationScore is inconsistent with mutantsKilled and mutantsTotal"
+          );
+        }
+      }
+    }
   }
 };
 
@@ -110,16 +158,10 @@ export const validateVerificationTierPolicy = (
     seenIds.add(id);
     choice(rule.tier, `${location}.tier`, VERIFICATION_TIERS);
     const lanes = array(rule.requiredOn, `${location}.requiredOn`);
-    if (lanes.length === 0) {
-      invalid(
-        `${location}.requiredOn`,
-        "at least one verification lane is required"
-      );
-    }
     const seenLanes = new Set<unknown>();
     for (const [laneIndex, lane] of lanes.entries()) {
       const lanePath = `${location}.requiredOn[${laneIndex}]`;
-      choice(lane, lanePath, VERIFICATION_LANES);
+      choice(lane, lanePath, REQUIRED_VERIFICATION_LANES);
       if (seenLanes.has(lane)) {
         invalid(lanePath, "duplicate verification lane");
       }

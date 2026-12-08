@@ -279,7 +279,7 @@ test("merge_group requires merge_group adversarial tier with seed and minRuns", 
   expect(passing.eligible).toBe(true);
 });
 
-test("scheduled lane enforces mutationScore threshold directly", () => {
+test("scheduled lane enforces mutationScore threshold directly and fails closed on invalid or under-threshold evidence", () => {
   const result = evaluateTieredChecks({
     checks: [
       tieredCheck({
@@ -299,6 +299,10 @@ test("scheduled lane enforces mutationScore threshold directly", () => {
     subject: subject(),
     verificationProducer: policyV2().verification,
   });
+  expect(result.status).toBe("evaluated");
+  if (result.status !== "evaluated") {
+    throw new Error("expected evaluated");
+  }
   expect(result.eligible).toBe(true);
   expect(result.outcomes.map((item) => [item.id, item.conclusion])).toEqual([
     ["rope-check", "not-required"],
@@ -306,9 +310,133 @@ test("scheduled lane enforces mutationScore threshold directly", () => {
     ["property-sweep", "success"],
     ["diff-mutation", "success"],
   ]);
+
+  const underScore = evaluateTieredChecks({
+    checks: [
+      tieredCheck({
+        adversarial: { runs: 500, seed: "seed-1" },
+        id: "property-sweep",
+        tier: "adversarial",
+      }),
+      tieredCheck({
+        adversarial: { mutantsKilled: 30, mutantsTotal: 50, mutationScore: 60 },
+        id: "diff-mutation",
+        tier: "adversarial",
+      }),
+    ],
+    lane: "scheduled",
+    path: "scheduled.tieredChecks",
+    policy: tierPolicy(),
+    subject: subject(),
+    verificationProducer: policyV2().verification,
+  });
+  expect(underScore.status === "evaluated" && underScore.eligible).toBe(false);
+
+  const nanInput = evaluateTieredChecks({
+    checks: [
+      tieredCheck({
+        adversarial: { runs: Number.NaN, seed: "   " },
+        id: "property-sweep",
+        tier: "adversarial",
+      }),
+    ],
+    lane: "scheduled",
+    path: "scheduled.tieredChecks",
+    policy: tierPolicy(),
+    subject: subject(),
+    verificationProducer: policyV2().verification,
+  });
+  expect(nanInput.status).toBe("invalid");
+
+  const advisoryOnly = evaluateTieredChecks({
+    checks: [],
+    lane: "advisory",
+    path: "advisory.tieredChecks",
+    policy: {
+      checks: [{ id: "smoke", requiredOn: [], tier: "adversarial" }],
+    },
+    subject: subject(),
+    verificationProducer: policyV2().verification,
+  });
+  expect(advisoryOnly.status === "evaluated" && advisoryOnly.eligible).toBe(
+    true
+  );
 });
 
-test("validation rejects invalid adversarial thresholds and duplicate rule IDs", () => {
+test("duplicate evidence, producer/runtime mismatch, member admission failure, and v1 rejection fail closed", () => {
+  const dupFacts = passingFactsV2();
+  dupFacts.pullRequest.tieredChecks = [
+    tieredCheck({ id: "rope-check", tier: "static" }),
+    tieredCheck({ id: "rope-check", tier: "static" }),
+    tieredCheck({
+      id: "unit-tests",
+      provenance: {
+        producer: "wrong:producer",
+        runId: "run-bad",
+        runtimeFingerprint: "e".repeat(64),
+      },
+      tier: "behavioral",
+    }),
+  ];
+  const dupEval = evaluateEvidence(dupFacts, policyWithTiers());
+  expect(dupEval.status).toBe("evaluated");
+  if (dupEval.status !== "evaluated" || dupEval.schemaVersion !== 2) {
+    throw new Error("expected v2 evaluation");
+  }
+  expect(dupEval.eligible).toBe(false);
+  expect(
+    dupEval.gates
+      .find((gate) => gate.name === "lint")
+      ?.reasons.map((item) => item.code)
+  ).toContain("duplicate-evidence");
+  expect(
+    dupEval.gates
+      .find((gate) => gate.name === "test")
+      ?.reasons.map((item) => item.code)
+  ).toEqual(expect.arrayContaining(["producer-mismatch", "runtime-mismatch"]));
+
+  const failedAdmission = passingGroupV2();
+  failedAdmission.candidate.tieredChecks = [
+    tieredCheck({
+      id: "rope-check",
+      subject: mergeGroupSubject(),
+      tier: "static",
+    }),
+    tieredCheck({
+      id: "unit-tests",
+      subject: mergeGroupSubject(),
+      tier: "behavioral",
+    }),
+    tieredCheck({
+      adversarial: { runs: 500, seed: "s" },
+      id: "property-sweep",
+      subject: mergeGroupSubject(),
+      tier: "adversarial",
+    }),
+  ];
+  const admissionEval = evaluateEvidence(failedAdmission, policyWithTiers());
+  expect(admissionEval.status).toBe("evaluated");
+  if (
+    admissionEval.status !== "evaluated" ||
+    admissionEval.schemaVersion !== 2
+  ) {
+    throw new Error("expected v2 evaluation");
+  }
+  expect(admissionEval.eligible).toBe(false);
+  expect(
+    admissionEval.tieredVerification?.some(
+      (entry) => entry.pullRequest === 1 && entry.conclusion === "failure"
+    )
+  ).toBe(true);
+
+  const v1Rejected = evaluateEvidence(
+    { ...passingFactsV2(), schemaVersion: 1 },
+    { ...policyWithTiers(), schemaVersion: 1 }
+  );
+  expect(v1Rejected.status).toBe("invalid");
+});
+
+test("validation rejects invalid adversarial thresholds, inconsistent mutation counts, bad sandbox, and duplicate rule IDs", () => {
   const badPolicy = policyWithTiers();
   badPolicy.verificationTiers = {
     checks: [
@@ -327,8 +455,127 @@ test("validation rejects invalid adversarial thresholds and duplicate rule IDs",
       tier: "adversarial",
     }),
   ];
-  const killedResult = evaluateEvidence(badFacts, policyWithTiers());
-  expect(killedResult.status).toBe("invalid");
+  expect(evaluateEvidence(badFacts, policyWithTiers()).status).toBe("invalid");
+
+  const inconsistentScore = passingFactsV2();
+  inconsistentScore.pullRequest.tieredChecks = [
+    tieredCheck({
+      adversarial: { mutantsKilled: 0, mutantsTotal: 100, mutationScore: 95 },
+      id: "diff-mutation",
+      tier: "adversarial",
+    }),
+  ];
+  expect(evaluateEvidence(inconsistentScore, policyWithTiers()).status).toBe(
+    "invalid"
+  );
+
+  const missingDigestSandbox = passingFactsV2();
+  missingDigestSandbox.pullRequest.tieredChecks = [
+    tieredCheck({
+      id: "unit-tests",
+      sandbox: {
+        envKeysDigest: null,
+        isolatedTempRoot: true,
+        mode: "hermetic",
+        scrubbedEnv: true,
+      },
+      tier: "behavioral",
+    }),
+  ];
+  expect(evaluateEvidence(missingDigestSandbox, policyWithTiers()).status).toBe(
+    "invalid"
+  );
+});
+
+test("forge check --hermetic cleans up temp root on failure and rejects duplicate --hermetic", () => {
+  const root = project(`
+    console.error("FAIL_TMP=" + process.env.TMPDIR);
+    process.exit(5);
+  `);
+  const failed = run(root, ["--hermetic"]);
+  expect(failed.code).toBe(1);
+  expect(failed.receipt.outcome).toBe("failed");
+  expect(failed.receipt.sandbox?.mode).toBe("hermetic");
+  const match = /FAIL_TMP=(?<tmpPath>[^\n]+)/u.exec(failed.stderr);
+  expect(match?.groups?.tmpPath).toBeTruthy();
+  expect(existsSync(match?.groups?.tmpPath ?? "")).toBe(false);
+
+  const dupFlag = run(root, ["--hermetic", "--hermetic"]);
+  expect(dupFlag.code).toBe(2);
+});
+
+test("normalizeTieredCheckReceipts rejects malformed durationMs/sandbox, clones sandbox per check, and strips extra adversarial keys", () => {
+  const badDuration = normalizeTieredCheckReceipts(
+    [receipt({ durationMs: -5 })],
+    {
+      checks: [{ checkId: "check", id: "rope-check", tier: "static" }],
+      provenance: policyV2().verification,
+      pullRequest: 1,
+    }
+  );
+  expect(badDuration.rejected).toEqual([
+    { code: "malformed-receipt", index: 0 },
+  ]);
+
+  const badSandbox = normalizeTieredCheckReceipts(
+    [
+      receipt({
+        sandbox: {
+          envKeysDigest: null,
+          isolatedTempRoot: true,
+          mode: "hermetic",
+          scrubbedEnv: true,
+        },
+      }),
+    ],
+    {
+      checks: [{ checkId: "check", id: "rope-check", tier: "static" }],
+      provenance: policyV2().verification,
+      pullRequest: 1,
+    }
+  );
+  expect(badSandbox.rejected).toEqual([
+    { code: "malformed-receipt", index: 0 },
+  ]);
+
+  const widerAdversarial = {
+    extraCallerField: "must-be-stripped",
+    runs: 600,
+    seed: "42",
+  };
+  const multi = normalizeTieredCheckReceipts(
+    [
+      receipt({
+        durationMs: 250,
+        sandbox: {
+          envKeysDigest: "c".repeat(64),
+          isolatedTempRoot: true,
+          mode: "hermetic",
+          scrubbedEnv: true,
+        },
+      }),
+    ],
+    {
+      checks: [
+        { checkId: "check", id: "rope-check", tier: "static" },
+        {
+          adversarial: widerAdversarial,
+          checkId: "check",
+          id: "property-sweep",
+          tier: "adversarial",
+        },
+      ],
+      provenance: policyV2().verification,
+      pullRequest: 1,
+    }
+  );
+  expect(multi.rejected).toEqual([]);
+  expect(multi.checks).toHaveLength(2);
+  expect(multi.checks[0]?.sandbox).not.toBe(multi.checks[1]?.sandbox);
+  expect(Object.keys(multi.checks[1]?.adversarial ?? {})).toEqual([
+    "seed",
+    "runs",
+  ]);
 });
 
 test("forge check --hermetic scrubs caller secrets, isolates TMPDIR/HOME, records duration and cleans up", () => {

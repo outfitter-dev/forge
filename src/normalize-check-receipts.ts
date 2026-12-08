@@ -231,20 +231,82 @@ export interface TieredCheckReceiptNormalization {
   rejected: { index: number; code: CheckReceiptRejectionCode }[];
 }
 
-const isSandboxContext = (value: unknown): value is CheckSandboxContext =>
-  isRecord(value) &&
-  isOneOf(value.mode, ["hermetic", "inherited"]) &&
-  typeof value.scrubbedEnv === "boolean" &&
-  typeof value.isolatedTempRoot === "boolean" &&
-  (value.envKeysDigest === null ||
+const SANDBOX_KEYS = [
+  "mode",
+  "scrubbedEnv",
+  "isolatedTempRoot",
+  "envKeysDigest",
+] as const;
+
+const isSandboxContext = (value: unknown): value is CheckSandboxContext => {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const keys = Object.keys(value);
+  if (
+    keys.length !== SANDBOX_KEYS.length ||
+    !SANDBOX_KEYS.every((key) => Object.hasOwn(value, key))
+  ) {
+    return false;
+  }
+  if (
+    !isOneOf(value.mode, ["hermetic", "inherited"]) ||
+    typeof value.scrubbedEnv !== "boolean" ||
+    typeof value.isolatedTempRoot !== "boolean"
+  ) {
+    return false;
+  }
+  const validDigest =
+    value.envKeysDigest === null ||
     (typeof value.envKeysDigest === "string" &&
-      /^[\da-f]{64}$/u.test(value.envKeysDigest)));
+      /^[\da-f]{64}$/u.test(value.envKeysDigest));
+  if (!validDigest) {
+    return false;
+  }
+  return value.mode === "hermetic"
+    ? value.scrubbedEnv &&
+        value.isolatedTempRoot &&
+        value.envKeysDigest !== null
+    : !value.scrubbedEnv &&
+        !value.isolatedTempRoot &&
+        value.envKeysDigest === null;
+};
+
+const pickAdversarial = (
+  adversarial: AdversarialCheckMetadata
+): AdversarialCheckMetadata => ({
+  ...(adversarial.seed === undefined ? {} : { seed: adversarial.seed }),
+  ...(adversarial.runs === undefined ? {} : { runs: adversarial.runs }),
+  ...(adversarial.mutationScore === undefined
+    ? {}
+    : { mutationScore: adversarial.mutationScore }),
+  ...(adversarial.mutantsKilled === undefined
+    ? {}
+    : { mutantsKilled: adversarial.mutantsKilled }),
+  ...(adversarial.mutantsTotal === undefined
+    ? {}
+    : { mutantsTotal: adversarial.mutantsTotal }),
+});
 
 const normalizeTiered = (
   receipt: unknown,
   expectation: TieredCheckReceiptExpectation
 ): TieredCheckEvidence[] | CheckReceiptRejectionCode => {
   if (!isCheckReceiptObservation(receipt)) {
+    return "malformed-receipt";
+  }
+  const rawDuration = receipt.durationMs;
+  if (
+    rawDuration !== undefined &&
+    rawDuration !== null &&
+    (typeof rawDuration !== "number" ||
+      !Number.isSafeInteger(rawDuration) ||
+      rawDuration < 0)
+  ) {
+    return "malformed-receipt";
+  }
+  const rawSandbox = receipt.sandbox;
+  if (rawSandbox !== undefined && !isSandboxContext(rawSandbox)) {
     return "malformed-receipt";
   }
   const { check, receiptId, repository, sourceAfter, sourceBefore } = receipt;
@@ -274,20 +336,7 @@ const normalizeTiered = (
     return "base-invalid";
   }
   const state = stateOf(receipt, sourceBefore, sourceAfter);
-  const durationMs =
-    typeof receipt.durationMs === "number" &&
-    Number.isSafeInteger(receipt.durationMs) &&
-    receipt.durationMs >= 0
-      ? receipt.durationMs
-      : undefined;
-  const sandbox = isSandboxContext(receipt.sandbox)
-    ? {
-        envKeysDigest: receipt.sandbox.envKeysDigest,
-        isolatedTempRoot: receipt.sandbox.isolatedTempRoot,
-        mode: receipt.sandbox.mode,
-        scrubbedEnv: receipt.sandbox.scrubbedEnv,
-      }
-    : undefined;
+  const durationMs = typeof rawDuration === "number" ? rawDuration : undefined;
 
   return mapped.map((entry) => ({
     id: entry.id,
@@ -306,10 +355,19 @@ const normalizeTiered = (
     },
     tier: entry.tier,
     ...(durationMs === undefined ? {} : { durationMs }),
-    ...(sandbox === undefined ? {} : { sandbox }),
+    ...(rawSandbox === undefined
+      ? {}
+      : {
+          sandbox: {
+            envKeysDigest: rawSandbox.envKeysDigest,
+            isolatedTempRoot: rawSandbox.isolatedTempRoot,
+            mode: rawSandbox.mode,
+            scrubbedEnv: rawSandbox.scrubbedEnv,
+          },
+        }),
     ...(entry.adversarial === undefined
       ? {}
-      : { adversarial: { ...entry.adversarial } }),
+      : { adversarial: pickAdversarial(entry.adversarial) }),
   }));
 };
 

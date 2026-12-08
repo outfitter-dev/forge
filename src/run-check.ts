@@ -31,11 +31,18 @@ const createHermeticSandbox = async (
   toolPath?: string
 ): Promise<SandboxEnvironment> => {
   const root = await mkdtemp(path.join(tmpdir(), "forge-check-sandbox-"));
-  await chmod(root, 0o700);
   const isolatedTmp = path.join(root, "tmp");
   const isolatedHome = path.join(root, "home");
-  await mkdir(isolatedTmp, { mode: 0o700 });
-  await mkdir(isolatedHome, { mode: 0o700 });
+  try {
+    await chmod(root, 0o700);
+    await mkdir(isolatedTmp, { mode: 0o700 });
+    await mkdir(isolatedHome, { mode: 0o700 });
+  } catch (error) {
+    await rm(root, { force: true, recursive: true }).catch(() => {
+      // Best-effort cleanup of partially initialized sandbox directory.
+    });
+    throw error;
+  }
   const env: Record<string, string> = {
     HOME: isolatedHome,
     PATH: toolPath ?? process.env.PATH ?? "/usr/bin:/bin",
@@ -317,6 +324,9 @@ export const runCheck = async (
       query,
       project
     );
+    if (options?.hermetic) {
+      receipt.diagnostic = "sandbox-setup-failed";
+    }
     const sandbox = options?.hermetic
       ? await createHermeticSandbox(project?.toolPath)
       : undefined;
