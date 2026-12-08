@@ -1,4 +1,5 @@
 import { isRecord } from "../github-response.ts";
+import type { KnownCandidate } from "./candidate-landing.ts";
 import {
   isCommitSha,
   parseExternalId,
@@ -40,7 +41,7 @@ export interface GateEnv {
 export interface GateDeps {
   /** Retains revocation work when current queue eligibility becomes unsafe. */
   invalidateCandidates?: () => Promise<void>;
-  knownCandidate?: (sha: string) => Decided | undefined;
+  knownCandidate?: (sha: string) => KnownCandidate | undefined;
   publish?: (
     sha: string,
     decided: Decided,
@@ -102,6 +103,13 @@ const policyFor = (env: GateEnv): StatusPolicy | null => {
     ? { context: env.BUILDKITE_STATUS_CONTEXT, creatorId }
     : null;
 };
+
+const mustRevokeCandidate = (decision: Decided): boolean =>
+  decision.candidate === true &&
+  !(
+    decision.retiredCandidate === true &&
+    decision.verdict.conclusion === "success"
+  );
 
 /**
  * Reads one commit's statuses and pull requests with the App's own token,
@@ -190,15 +198,17 @@ export const evaluateCommit = async (
   } catch (error) {
     // A candidate may disappear or become unreadable between the decision
     // and the write. Replace its success with a failure after that read.
-    if (first.candidate === true) {
+    const invalidate = mustRevokeCandidate(first);
+    if (invalidate) {
       checkRunId = await post({
         ...first,
+        candidateReconciliation: true,
         verdict: { blockers: ["candidate-invalid"], conclusion: "failure" },
       });
     }
     return {
       checkRunId,
-      corrected: first.candidate === true,
+      corrected: invalidate,
       latencyMs,
       outcome: "reported",
       recheckError: error instanceof Error ? error.message : String(error),
@@ -216,7 +226,9 @@ export const evaluateCommit = async (
     };
   }
   const corrected =
-    "verdict" in second && !sameVerdict(first.verdict, second.verdict);
+    "verdict" in second &&
+    (!sameVerdict(first.verdict, second.verdict) ||
+      first.retiredCandidate !== second.retiredCandidate);
   if (corrected && "verdict" in second) {
     checkRunId = await post(second);
   }

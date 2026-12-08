@@ -23,6 +23,14 @@ PR draft, hold and review events, and status updates on its source head, refresh
 
 The queue rollout, evidence required for the first landing, and recovery procedure are in [Forge main queue rollout](merge-queue-rollout.md). [FOR-71](https://linear.app/outfitter/issue/FOR-71) tracks production qualification.
 
+## Terminal candidate reconciliation
+
+A queue entry disappearing does not prove a merge. The coordinator records a candidate pass only after its check write succeeds. Before any listed candidate can pass, Forge also reads the exact repository-scoped PR. A previously published pass can finish as terminal success only when that PR is closed and merged at the exact candidate SHA, its stored PR/head identity still matches, and current trusted generated/source build evidence passed no later than GitHub's merge timestamp. Local acknowledgment time is not compared with GitHub's whole-second timestamp. A live candidate hold or other adverse verdict clears its historical pass eligibility.
+
+Confirmed terminal work and candidate mappings are removed. Duplicate events publish nothing for a closed PR, and a stale reappearing queue listing is checked against the exact PR before it can publish again. An already-merged candidate without stored publication proof is skipped rather than given a new green check. Older durable records without that proof cannot be promoted to terminal success.
+
+An open unmerged PR removed while main remains at its original base fails and cleans up. If main instead names the exact candidate while PR merge state lags, up to three pending confirmation publications retain alarm retries before fail-closed cleanup. Later API convergence after that limit requires fresh qualification; the service does not infer a merge. Read or write failures retain the existing durable retry path. Exact merged PR proof remains valid after main advances again. [FOR-117](https://linear.app/outfitter/issue/FOR-117) tracks live requalification separately from this implementation.
+
 ## Setup
 
 Each step below needs an owner's sign-in. Do them in this order, because the Worker must exist before secrets can be set on it.

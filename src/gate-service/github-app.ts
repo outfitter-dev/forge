@@ -223,6 +223,20 @@ export const readMergeQueue = async (
   return { policy, repository: repositoryData, waitingEntries };
 };
 
+/** Reads authoritative merge state for one repository-scoped pull request. */
+export const readPullRequest = (
+  fetcher: Fetch,
+  token: string,
+  repository: string,
+  number: number
+): Promise<unknown> =>
+  readJson(
+    fetcher,
+    token,
+    `/repos/${repository}/pulls/${number}`,
+    "pull request read"
+  );
+
 /** Lists the pull requests GitHub associates with a commit. */
 export const readCommitPullRequests = (
   fetcher: Fetch,

@@ -1,3 +1,11 @@
+import { isRecord } from "../github-response.ts";
+import {
+  candidatePullMatches,
+  exactMergedPull,
+  readCandidatePull,
+  reconcileCandidate,
+} from "./candidate-landing.ts";
+import type { KnownCandidate } from "./candidate-landing.ts";
 import type { GateDeps } from "./gate.ts";
 import {
   readCommitPullRequests,
@@ -20,6 +28,7 @@ export interface Decided {
   candidatePullNumber?: number;
   candidateBase?: string | null;
   retiredCandidate?: boolean;
+  candidateReconciliation?: boolean;
 }
 export type Reading = Decided | { reason: string };
 
@@ -95,11 +104,72 @@ const readGateQueue = async (
   }
 };
 
+const readListedCandidate = async (
+  deps: Pick<GateDeps, "fetch" | "env" | "now">,
+  token: string,
+  candidate: MergeCandidate,
+  status: CommitStatus,
+  outcome: StatusOutcome,
+  policy: StatusPolicy,
+  known: KnownCandidate | undefined
+): Promise<Reading> => {
+  const { sha } = candidate;
+  const identity = {
+    candidatePullHead: candidate.pullSha,
+    candidatePullNumber: candidate.pull.number,
+  };
+  if (
+    known !== undefined &&
+    (identity.candidatePullHead !== known.decision.candidatePullHead ||
+      identity.candidatePullNumber !== known.decision.candidatePullNumber)
+  ) {
+    throw new Error(
+      "The live candidate identity differs from its stored identity"
+    );
+  }
+  const pull = await readCandidatePull(deps, token, identity);
+  if (!candidatePullMatches(pull, identity, deps.env.FORGE_REPOSITORY)) {
+    throw new Error(
+      "Listed candidate PR head differs from its generated binding"
+    );
+  }
+  if (known === undefined && exactMergedPull(pull, sha, deps.now())) {
+    return { reason: "candidate-already-landed" };
+  }
+  if (
+    known !== undefined &&
+    (pull.merged === true || candidate.baseSha === sha)
+  ) {
+    const main = candidate.baseSha;
+    return reconcileCandidate(
+      deps,
+      token,
+      sha,
+      known,
+      main,
+      status,
+      policy,
+      pull
+    );
+  }
+  if (pull.merged !== false || pull.state !== "open") {
+    return {
+      candidate: true,
+      ...identity,
+      candidateBase: candidate.baseSha,
+      retiredCandidate: true,
+      status,
+      verdict: verdictFor(["candidate-invalid"]),
+    };
+  }
+  return readCandidate(deps, token, candidate, status, outcome, policy);
+};
+
 /** Classifies candidate SHAs before considering commit-associated PR heads. */
 export const readGateCommit = async (
   deps: Pick<
     GateDeps,
-    "fetch" | "env" | "knownCandidate" | "invalidateCandidates"
+    "fetch" | "env" | "now" | "knownCandidate" | "invalidateCandidates"
   >,
   token: string,
   sha: string,
@@ -143,18 +213,29 @@ export const readGateCommit = async (
         "A waiting queue entry cannot prove candidate retirement"
       );
     }
-    return {
-      ...known,
-      retiredCandidate: true,
-      verdict: verdictFor(["candidate-invalid"]),
-    };
+    const { repository } = snapshot;
+    const main =
+      isRecord(repository) &&
+      isRecord(repository.ref) &&
+      isRecord(repository.ref.target)
+        ? repository.ref.target.oid
+        : null;
+    return reconcileCandidate(deps, token, sha, known, main, status, policy);
   }
   if (status === undefined) {
     return { reason: "no-trusted-status" };
   }
   const outcome = judgment.kind === "report" ? judgment.outcome : "pending";
   if (candidate !== undefined) {
-    return readCandidate(deps, token, candidate, status, outcome, policy);
+    return readListedCandidate(
+      deps,
+      token,
+      candidate,
+      status,
+      outcome,
+      policy,
+      known
+    );
   }
   if (heads.length === 0) {
     return { reason: "not-an-open-pull-request-head" };

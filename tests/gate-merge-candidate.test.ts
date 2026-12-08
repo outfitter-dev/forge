@@ -125,6 +125,17 @@ const harness = async (reads: unknown[] = [queue()], prState = "success") => {
       PUBLIC_URL: "https://example.com",
     },
     fetch: (input, init) => {
+      if (input.endsWith("/pulls/12")) {
+        return Promise.resolve(
+          Response.json({
+            base: { ref: "main", repo: { full_name: REPO } },
+            head: { repo: { full_name: REPO }, sha: HEAD },
+            merged: false,
+            number: 12,
+            state: "open",
+          })
+        );
+      }
       if (input.endsWith("/installation")) {
         return Promise.resolve(Response.json({ id: 1 }));
       }
