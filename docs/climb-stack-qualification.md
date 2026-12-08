@@ -1,9 +1,95 @@
 # Climb stack landing qualification
 
-[FOR-40](https://linear.app/outfitter/issue/FOR-40) qualifies Forge's live gate with Climb as its consumer. The first trial uses a two-layer stack on Forge itself.
+On December 8, 2026, Climb admitted the passing lower [PR #114](https://github.com/outfitter-dev/forge/pull/114) to Forge's native squash queue. GitHub merged it while the failing upper [PR #115](https://github.com/outfitter-dev/forge/pull/115) stayed open. The generated candidate passed its required Forge gate before landing. A later event turned the landed SHA's check red, and automatic adoption remains held under [FOR-117](https://linear.app/outfitter/issue/FOR-117). The operator then disabled the queue as planned for the bounded trial.
 
-The lower layer adds this record and must pass the project checks and the required Forge gate. The upper layer carries a deliberate test failure. Climb must identify the passing prefix, land the lower pull request, and leave the failing upper pull request open.
+This is live qualification for the scoped [FOR-40](https://linear.app/outfitter/issue/FOR-40) consumer case. [FOR-71](https://linear.app/outfitter/issue/FOR-71) owns queue rollout and the terminal-event repair. The [trial debrief](https://linear.app/outfitter/document/debrief-forge-two-layer-consumer-and-queue-trial-december-7-2026-1a8a8f0ef83b) retains the approval and earlier diagnostic history. All times below are UTC.
 
-Record both pull requests, their head and base revisions, Buildkite results, Forge gate results, Climb's preview and landing output, and the final GitHub state. After landing changes the upper layer's base or head, obtain fresh checks before drawing conclusions about the remaining layer.
+## Subject and checks
 
-This trial establishes one stack scenario. The remaining FOR-40 scenarios require their own live evidence.
+The lower PR changes this documentation. The upper adds `tests/for-40-stack-probe.test.ts`, whose controlled failure runs on the hosted Linux check lane and passes locally on macOS. The upper first passed its hosted checks before receiving the deliberate failing-test push.
+
+| Subject | Exact head and applicable base | Hosted evidence |
+| --- | --- | --- |
+| Initial lower #114 | Head `897fd74c9ae6875da9de771f9e1b311176c2b6f3`, base `1b1c666417501be92a556b70f454f4423b69dcf0` | [Buildkite #31](https://buildkite.com/outfitter/forge-check/builds/31) passed. The [draft check](https://github.com/outfitter-dev/forge/runs/146899782139) failed solely for draft state, then the [ready check](https://github.com/outfitter-dev/forge/runs/146900387697) passed on the same head. |
+| Initial upper #115 | Head `cca8269e9ce2d12daabddfa14b2529e37169c314`, base `897fd74c9ae6875da9de771f9e1b311176c2b6f3` | [Buildkite #32](https://buildkite.com/outfitter/forge-check/builds/32) passed. Its [draft check](https://github.com/outfitter-dev/forge/runs/146899781753) failed solely for draft state, then the [ready check](https://github.com/outfitter-dev/forge/runs/146900403896) passed on the same head. |
+| Deliberately failing upper | Head `e8999ece9c1f7afa87cc9564072e65b789c9b5a3`, base `897fd74c9ae6875da9de771f9e1b311176c2b6f3` | [Buildkite #33](https://buildkite.com/outfitter/forge-check/builds/33) reported 2,757 pass, 2 skip and 1 intentional failure. [Forge gate 146903435049](https://github.com/outfitter-dev/forge/runs/146903435049) failed. |
+| Refreshed lower admitted on December 8 | Head `e9dc046341f9dac1cdc5c6a4be108a232f124273`, base `06b73ae147d1fde0298adeae86c5890d661b1aa8` | [Buildkite #43](https://buildkite.com/outfitter/forge-check/builds/43) and [Forge gate 147781973186](https://github.com/outfitter-dev/forge/runs/147781973186) passed. Fresh independent review covered this head and base before admission. |
+| Refreshed upper excluded from admission | Head `e83e052408e147ea9688eff18f81cd1678ef70a6`, base `e9dc046341f9dac1cdc5c6a4be108a232f124273` | [Buildkite #44](https://buildkite.com/outfitter/forge-check/builds/44) and [Forge gate 147781887610](https://github.com/outfitter-dev/forge/runs/147781887610) failed. |
+
+The main ruleset applies to `refs/heads/main`. It did not protect the upper PR's original lower-branch base. Forge still posted the upper head's gate, and Climb inspected its checks when selecting the passing prefix. This trial therefore establishes Climb's check-based exclusion for that layer and makes no claim that the main-only ruleset protects arbitrary stacked bases.
+
+## Climb preview and admission
+
+The initial `climb merge --dry-run --json` selected only #114 and stopped at #115 with `why: "checks"` and `detail: "check Forge gate has not succeeded"`. The refreshed admission used the same passing-prefix decision. Its actual `climb merge --json` receipt was:
+
+```json
+{
+  "command": "merge",
+  "data": {
+    "layers": [
+      { "number": 114, "lands": true, "why": null, "detail": null },
+      {
+        "number": 115,
+        "lands": false,
+        "why": "checks",
+        "detail": "check Ropes Markdown (advisory) has not succeeded"
+      }
+    ],
+    "mode": "stack",
+    "stopped_by": "for-40-stack-upper-probe",
+    "target": "main",
+    "merged": [],
+    "queued": true,
+    "target_url": "https://github.com/outfitter-dev/forge/pull/114"
+  },
+  "ok": true
+}
+```
+
+This excerpt retains the observed selection and result fields. The command also reported its optional configured gate callback as `skipped`. Climb read GitHub's PR checks for selection. The admission receipt named the advisory Markdown check as its first unsatisfied check while the upper Forge gate also failed. Only #114 entered the queue, at 20:19:38, in position 1. The upper had no queue entry.
+
+The command reported queue admission before landing. Separate GitHub readback confirmed the merge. At `AWAITING_CHECKS`, the queue entry's `headCommit` was `289e6cdf266917db428924c687d5e7f761246c49`. That exact generated SHA became the landed main commit.
+
+## Candidate, landing and terminal failure
+
+| Time on December 8 | Observation |
+| --- | --- |
+| 20:20:56 | [Buildkite #45](https://buildkite.com/outfitter/forge-check/builds/45) passed on generated SHA `289e6cdf266917db428924c687d5e7f761246c49`. |
+| 20:20:59 | Required [Forge gate 147783793382](https://github.com/outfitter-dev/forge/runs/147783793382) passed on the generated SHA. |
+| 20:21:10 | GitHub confirmed #114 `MERGED`, with merge commit and main both `289e6cdf266917db428924c687d5e7f761246c49`. |
+| 20:21:12 | [Forge gate 147783954185](https://github.com/outfitter-dev/forge/runs/147783954185) failed on the landed SHA. Worker observability correlated this with `github:push.main`, Durable Object generation 70. |
+| 20:21:16 | The latest [Forge gate 147784004318](https://github.com/outfitter-dev/forge/runs/147784004318) remained failed with title `Blocked: the live merge candidate could not be qualified`, despite Buildkite #45's success. |
+
+The successful generated-SHA gate and confirmed merge prove the requested lower-only landing. The later failure exposes a terminal reconciliation defect. [FOR-117](https://linear.app/outfitter/issue/FOR-117) preserves that defect as a blocker for [FOR-75](https://linear.app/outfitter/issue/FOR-75). A new qualification must verify terminal behavior after its repair before automatic adoption proceeds.
+
+## Upper refresh and queue restoration
+
+After the lower landing, #115 was retargeted to main and refreshed to head `46a07cc09fe2d09434452c5ddb343f373eb37421` against base `289e6cdf266917db428924c687d5e7f761246c49`. Only `tests/for-40-stack-probe.test.ts` differed. [Buildkite #46](https://buildkite.com/outfitter/forge-check/builds/46) failed, and [Forge gate 147784616349](https://github.com/outfitter-dev/forge/runs/147784616349) failed at 20:22:10. GitHub readback showed the PR `OPEN`, with no merge queue entry or auto-merge request.
+
+The operator disabled the queue after the trial. Ruleset `28955745` matched its pretrial baseline except `updated_at`, retaining the active main-only PR requirement, resolved-thread requirement, strict up-to-date checks, `Forge gate` pinned to App `6101844` and no bypass actors. These are dated trial observations. Read live settings again before a subsequent rollout.
+
+## FOR-40 acceptance and limits
+
+Matt approved qualifying the deployed Worker and preserving the original full-evaluator and trusted-lane requirements as deferred work. The scoped observations are:
+
+| Scenario | Result and limit |
+| --- | --- |
+| Passing lower, failing upper | Climb admitted only the lower. Its generated candidate passed and merged. The upper stayed open, then received fresh failing evidence against landed main. |
+| Failing test and new push | The deliberate upper push changed a passing head into a failed Buildkite result and failed Forge gate. Climb's initial preview explicitly stopped on that gate. A Climb preview before the failing push was not retained, so the complete before/after consumer selection comparison remains partial. |
+| Passing-build draft and ready | Both original heads passed Buildkite, failed solely for draft state, and passed the gate after readiness without a new commit. No Climb dry-run while either PR was draft was retained, so the direct Climb draft-refusal receipt remains partial. |
+| Hold and removal on the same head | The [December 7 PR #111 receipt](https://github.com/outfitter-dev/forge/pull/111#issuecomment-7491620388) records failure within 5 seconds and recovery within 10 seconds at `5b4fefd49eceab87c16f3aed0efc61f5ba118c34`. The later [hold check](https://github.com/outfitter-dev/forge/runs/146995815358) and [release check](https://github.com/outfitter-dev/forge/runs/146996016927) cover lower head `897fd74c9ae6875da9de771f9e1b311176c2b6f3` during the recovery rollout. |
+| Stale base and fresh evidence | The [PR #111 receipt](https://github.com/outfitter-dev/forge/pull/111#issuecomment-7491620388) records stale-head refusal, followed by passing [Buildkite #26](https://buildkite.com/outfitter/forge-check/builds/26) at updated head `5784c5c888928e2cf40ad03920760409cd237708`. This stack was refreshed before admission and its upper was rechecked after landing. |
+| Trusted check issuer | The [PR #111 receipt](https://github.com/outfitter-dev/forge/pull/111#issuecomment-7491620388) records a passing Actions check named `Forge gate` from App `15368` failing to satisfy the rule while the real App `6101844` check was missing or failing. The [PR #106 receipt](https://github.com/outfitter-dev/forge/pull/106#issuecomment-7489561651) separately records cancellation and rejection of a human-posted Buildkite-context success in the earlier report-only version. |
+
+The original requirements below remain deferred. The current deployed Worker judges trusted Buildkite status, draft state, holds and queue-candidate validity. GitHub's resolved-thread rule is a separate protection.
+
+| Deferred requirement | Evidence still needed |
+| --- | --- |
+| Unresolved agent-review finding | Authenticated full-evaluator finding coverage must block until resolution. Historical [manual collection](configured-bot-findings-qualification.md) is partial evidence. |
+| First eligible reviewer unavailable, fallback clean | A live full-evaluator receipt must preserve the unavailable attempt and successful acceptable fallback. |
+| Every reviewer unavailable | A live full-evaluator receipt must block and report the exhausted ladder. |
+| New head after clean review | The full evaluator must require acceptable fresh review evidence for the new subject as well as fresh checks. |
+| Thread resolved without a new commit | Authenticated resolution must update the full gate while preserving other unresolved findings. |
+| Proposal changes trusted lane | A scoped live qualification must show proposed changes cannot replace trusted orchestration. The [settings-defined Buildkite design](gate-service.md) supplies the current boundary. |
+
+Simultaneous queue groups, general advancing-base behavior, automatic admission and post-landing terminal correctness remain outside the completed stack observation. This record contains live observations and links to hosted evidence. Offline tests supporting the implementation retain their separate scope.
