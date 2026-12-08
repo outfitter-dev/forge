@@ -1,5 +1,6 @@
 import { isRecord } from "../github-response.ts";
 import {
+  candidatePullMatches,
   exactMergedPull,
   readCandidatePull,
   reconcileCandidate,
@@ -127,10 +128,18 @@ const readListedCandidate = async (
     );
   }
   const pull = await readCandidatePull(deps, token, identity);
+  if (!candidatePullMatches(pull, identity, deps.env.FORGE_REPOSITORY)) {
+    throw new Error(
+      "Listed candidate PR head differs from its generated binding"
+    );
+  }
   if (known === undefined && exactMergedPull(pull, sha, deps.now())) {
     return { reason: "candidate-already-landed" };
   }
-  if (known !== undefined && (pull.merged === true || candidate.invalid)) {
+  if (
+    known !== undefined &&
+    (pull.merged === true || candidate.baseSha === sha)
+  ) {
     const main = candidate.baseSha;
     return reconcileCandidate(
       deps,

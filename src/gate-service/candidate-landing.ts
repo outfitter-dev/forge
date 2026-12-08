@@ -1,4 +1,5 @@
 import { isRecord } from "../github-response.ts";
+import { isCommitSha } from "./check-run.ts";
 import type { Decided } from "./gate-reading.ts";
 import type { GateDeps } from "./gate.ts";
 import { readCommitStatuses, readPullRequest } from "./github-app.ts";
@@ -20,7 +21,7 @@ type CandidateIdentity = Pick<
   "candidatePullNumber" | "candidatePullHead"
 >;
 
-const matchingPull = (
+const matchingRepositoryPull = (
   pull: unknown,
   known: CandidateIdentity,
   repository: string
@@ -32,11 +33,20 @@ const matchingPull = (
   isRecord(pull.base.repo) &&
   pull.base.repo.full_name === repository &&
   isRecord(pull.head) &&
-  pull.head.sha === known.candidatePullHead &&
+  isCommitSha(pull.head.sha) &&
   isRecord(pull.head.repo) &&
   pull.head.repo.full_name === repository;
 
-/** Reads exact PR identity before trusting even a reappearing queue listing. */
+export const candidatePullMatches = (
+  pull: unknown,
+  known: CandidateIdentity,
+  repository: string
+): pull is Record<string, unknown> =>
+  matchingRepositoryPull(pull, known, repository) &&
+  isRecord(pull.head) &&
+  pull.head.sha === known.candidatePullHead;
+
+/** Reads scoped PR identity; callers separately enforce the original head for success. */
 export const readCandidatePull = async (
   deps: Pick<GateDeps, "fetch" | "env">,
   token: string,
@@ -51,7 +61,7 @@ export const readCandidatePull = async (
     deps.env.FORGE_REPOSITORY,
     identity.candidatePullNumber
   );
-  if (!matchingPull(pull, identity, deps.env.FORGE_REPOSITORY)) {
+  if (!matchingRepositoryPull(pull, identity, deps.env.FORGE_REPOSITORY)) {
     throw new Error("Candidate merge evidence has inconsistent PR identity");
   }
   return pull;
@@ -134,6 +144,15 @@ const verifiedLanding = async (
   );
 };
 
+const obsoleteUnmergedHead = (
+  pull: Record<string, unknown>,
+  decision: Decided,
+  repository: string
+): boolean =>
+  pull.merged === false &&
+  (pull.state === "open" || pull.state === "closed") &&
+  !candidatePullMatches(pull, decision, repository);
+
 /** Queue absence is not merge evidence. Read the exact PR with the App token. */
 export const reconcileCandidate = async (
   deps: Pick<GateDeps, "fetch" | "env" | "now">,
@@ -159,10 +178,16 @@ export const reconcileCandidate = async (
     return retired();
   }
   const pull = observedPull ?? (await readCandidatePull(deps, token, decision));
+  if (!matchingRepositoryPull(pull, decision, deps.env.FORGE_REPOSITORY)) {
+    throw new Error("Candidate merge evidence has inconsistent PR identity");
+  }
+  if (obsoleteUnmergedHead(pull, decision, deps.env.FORGE_REPOSITORY)) {
+    return retired();
+  }
   if (
-    !matchingPull(pull, decision, deps.env.FORGE_REPOSITORY) ||
+    !candidatePullMatches(pull, decision, deps.env.FORGE_REPOSITORY) ||
     (known.passed !== undefined &&
-      !matchingPull(pull, known.passed, deps.env.FORGE_REPOSITORY))
+      !candidatePullMatches(pull, known.passed, deps.env.FORGE_REPOSITORY))
   ) {
     throw new Error(
       "Candidate merge evidence differs from its stored passing identity"

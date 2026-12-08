@@ -392,3 +392,36 @@ test("live queue identity drift cannot replace the earlier pass identity", async
   ).toBe("a".repeat(40));
   expect(fx.alarmAt()).not.toBeNull();
 });
+
+test("the first candidate recovers after a second entrant dequeues", async () => {
+  const fx = await coordinatorFixture();
+  await fx.deliver(candidateJob());
+  fx.control.secondEntrant = true;
+  const other = {
+    options: { refreshAll: true },
+    sha: "e".repeat(40),
+    source: "github:pull_request.enqueued",
+  };
+  await fx.deliver(other);
+  expect(candidateWrites(fx).at(-1)).toMatchObject({ conclusion: "failure" });
+  expect(fx.store.read()?.candidates[CANDIDATE]).toBeDefined();
+  fx.control.secondEntrant = false;
+  await fx.deliver({ ...other, source: "github:pull_request.dequeued" });
+  expect(candidateWrites(fx).at(-1)).toMatchObject({ conclusion: "success" });
+  expect(fx.alarmAt()).toBeNull();
+});
+
+test("synchronize retires an absent old candidate when the same unmerged PR advances its head", async () => {
+  const fx = await coordinatorFixture();
+  await fx.deliver(candidateJob());
+  fx.control.queuePresent = false;
+  fx.control.queueSourceHead = "d".repeat(40);
+  await fx.deliver({
+    options: { refreshPull: 12 },
+    sha: fx.control.queueSourceHead,
+    source: "github:pull_request.synchronize",
+  });
+  expect(candidateWrites(fx).at(-1)).toMatchObject({ conclusion: "failure" });
+  expect(fx.store.read()?.candidates[CANDIDATE]).toBeUndefined();
+  expect(fx.alarmAt()).toBeNull();
+});
