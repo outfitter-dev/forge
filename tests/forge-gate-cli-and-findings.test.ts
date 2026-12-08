@@ -142,7 +142,7 @@ test.each([
     const thrower = path.join(ws.harness, "thrower.ts");
     writeFileSync(
       thrower,
-      'import { mock } from "bun:test"; mock.module(process.env.FORGE_TEST_THROW_MODULE, () => ({ [process.env.FORGE_TEST_THROW_EXPORT]: () => { throw new Error(process.env.FORGE_TEST_THROW_MESSAGE); } }));'
+      'import { mock } from "bun:test"; const target = process.env.FORGE_TEST_THROW_MODULE ?? ""; const actual = await import(target); mock.module(target, () => ({ ...actual, [process.env.FORGE_TEST_THROW_EXPORT ?? ""]: () => { throw new Error(process.env.FORGE_TEST_THROW_MESSAGE); } }));'
     );
     const ran = run(ws, gateArgs(ws), {
       env: {
@@ -470,7 +470,7 @@ test("an unknown subcommand prints usage for check, gate and release", () => {
     );
     expect(child.exitCode).toBe(2);
     expect(JSON.parse(child.stdout.toString())).toStrictEqual({
-      diagnostic: `Usage: forge check [--config <file>] [--base <commit-oid>] | ${USAGE.slice("Usage: ".length)} | forge release version <versions.json> --policy <policy.json> | ${RELEASE_START_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`,
+      diagnostic: `Usage: forge check [--config <file>] [--base <commit-oid>] [--hermetic] | ${USAGE.slice("Usage: ".length)} | forge release version <versions.json> --policy <policy.json> | ${RELEASE_START_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`,
       kind: "forge-check-input-error",
       schemaVersion: 1,
     });
@@ -484,7 +484,8 @@ test("invalid forge check arguments still print the forge check usage", () => {
   );
   expect(child.exitCode).toBe(2);
   expect(JSON.parse(child.stdout.toString())).toStrictEqual({
-    diagnostic: "Usage: forge check [--config <file>] [--base <commit-oid>]",
+    diagnostic:
+      "Usage: forge check [--config <file>] [--base <commit-oid>] [--hermetic]",
     kind: "forge-check-input-error",
     schemaVersion: 1,
   });

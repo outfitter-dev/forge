@@ -1,3 +1,5 @@
+import type { CheckSandboxContext } from "./evidence-types.ts";
+
 /** Local observations, never authenticated proof or permission to reuse a check. */
 export interface ProjectConfig {
   schemaVersion: 1;
@@ -30,6 +32,7 @@ export interface CheckReceipt {
   sourceBefore: CheckSource | null;
   sourceAfter: CheckSource | null;
   runtime: { bun: string; platform: string; arch: string };
+  sandbox?: CheckSandboxContext;
   startedAt: string;
   finishedAt: string | null;
   durationMs: number | null;

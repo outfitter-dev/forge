@@ -1,4 +1,15 @@
 export const VERIFICATION_GATES = ["lint", "test", "build"] as const;
+export const VERIFICATION_TIERS = [
+  "static",
+  "behavioral",
+  "adversarial",
+] as const;
+export const VERIFICATION_LANES = [
+  "pull_request",
+  "merge_group",
+  "scheduled",
+  "advisory",
+] as const;
 export const GATE_NAMES = [
   ...VERIFICATION_GATES,
   "agent-review",
@@ -7,6 +18,8 @@ export const GATE_NAMES = [
 ] as const;
 
 export type VerificationGate = (typeof VERIFICATION_GATES)[number];
+export type VerificationTier = (typeof VERIFICATION_TIERS)[number];
+export type VerificationLane = (typeof VERIFICATION_LANES)[number];
 export type GateName = (typeof GATE_NAMES)[number];
 export type AgentProvider = "self-hosted" | "devin";
 
@@ -83,10 +96,51 @@ export interface AgentReviewPolicy {
   ladder: ProducerPolicy;
 }
 
+export interface TieredCheckPolicyRule {
+  id: string;
+  tier: VerificationTier;
+  requiredOn: VerificationLane[];
+  minRuns?: number;
+  minMutationScore?: number;
+  requireSeed?: boolean;
+  requireHermetic?: boolean;
+}
+
+export interface VerificationTierPolicy {
+  checks: TieredCheckPolicyRule[];
+}
+
 /** Schema version 2: any acceptable reviewer may supply the clean review. */
 export interface EvidencePolicyV2 extends EvidencePolicyBase {
   schemaVersion: 2;
   agentReview: AgentReviewPolicy;
+  verificationTiers?: VerificationTierPolicy;
+}
+
+export interface CheckSandboxContext {
+  mode: "hermetic" | "inherited";
+  scrubbedEnv: boolean;
+  isolatedTempRoot: boolean;
+  envKeysDigest: string | null;
+}
+
+export interface AdversarialCheckMetadata {
+  seed?: string;
+  runs?: number;
+  mutationScore?: number;
+  mutantsKilled?: number;
+  mutantsTotal?: number;
+}
+
+export interface TieredCheckEvidence {
+  id: string;
+  tier: VerificationTier;
+  subject: Subject;
+  provenance: Provenance;
+  state: CheckState;
+  durationMs?: number;
+  sandbox?: CheckSandboxContext;
+  adversarial?: AdversarialCheckMetadata;
 }
 
 export type CheckState =
@@ -254,6 +308,8 @@ export type PullRequestEvidence = PullRequestEvidenceOf<AgentReviewEvidence>;
 export interface PullRequestEvidenceV2 extends PullRequestEvidenceOf<AgentReviewAttempt> {
   /** Explicit targeted follow-ups may resolve scoped adverse entries without satisfying the clean-review requirement. */
   resolutionReviews?: AgentReviewAttempt[];
+  /** Optional typed check evidence across static, behavioral, and adversarial/deep tiers. */
+  tieredChecks?: TieredCheckEvidence[];
   reviewFindings: ReviewFindingLedger;
   reviewLadder: ReviewLadder | null;
 }
@@ -279,6 +335,7 @@ export interface MergeGroupFactsOf<Version, Pr> extends FactsBase<Version> {
     subject: MergeGroupSubject;
     provenance: Provenance;
     checks: CheckEvidence[];
+    tieredChecks?: TieredCheckEvidence[];
   };
   /** Authoritative current membership, independently bound from saved admissions. */
   members: PullRequestSubject[];
@@ -323,6 +380,9 @@ export type ReasonCode =
   | "missing-evidence"
   | "duplicate-evidence"
   | "check-not-passed"
+  | "tier-mismatch"
+  | "threshold-not-met"
+  | "sandbox-not-hermetic"
   | "review-incomplete"
   | "blocking-findings"
   | "findings-unknown"
@@ -374,6 +434,20 @@ interface Evaluated {
   };
 }
 
+export interface TieredCheckOutcome {
+  id: string;
+  tier: VerificationTier;
+  lane: VerificationLane;
+  required: boolean;
+  conclusion:
+    | "success"
+    | "failure"
+    | "advisory-pass"
+    | "advisory-fail"
+    | "not-required";
+  reasons: GateReason[];
+}
+
 export type EvaluationResult =
   | {
       status: "invalid";
@@ -390,4 +464,6 @@ export type EvaluationResult =
       input: EvidenceInputV2;
       /** One entry per evaluated PR, in input order. */
       agentReview: AgentReviewOutcome[];
+      /** Present when `policy.verificationTiers` is configured. */
+      tieredVerification?: TieredCheckOutcome[];
     });

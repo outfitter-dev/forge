@@ -1,9 +1,13 @@
 import type { CheckReceipt, CheckSource } from "./check-types.ts";
 import type {
+  AdversarialCheckMetadata,
   CheckEvidence,
+  CheckSandboxContext,
   CheckState,
   ProducerPolicy,
+  TieredCheckEvidence,
   VerificationGate,
+  VerificationTier,
 } from "./evidence-types.ts";
 import { VERIFICATION_GATES } from "./evidence-types.ts";
 
@@ -64,7 +68,9 @@ type Receipt = Pick<
   | "repository"
 > & {
   check: Pick<NonNullable<CheckReceipt["check"]>, "id"> | null;
+  durationMs?: number | null;
   recording: Pick<CheckReceipt["recording"], "state">;
+  sandbox?: CheckSandboxContext;
   sourceAfter: Source | null;
   sourceBefore: Source | null;
 };
@@ -205,6 +211,126 @@ const normalize = (
       repository,
     },
   }));
+};
+
+export interface TieredCheckReceiptMapping {
+  checkId: string;
+  id: string;
+  tier: VerificationTier;
+  adversarial?: AdversarialCheckMetadata;
+}
+
+export interface TieredCheckReceiptExpectation {
+  pullRequest: number;
+  checks: TieredCheckReceiptMapping[];
+  provenance: ProducerPolicy;
+}
+
+export interface TieredCheckReceiptNormalization {
+  checks: TieredCheckEvidence[];
+  rejected: { index: number; code: CheckReceiptRejectionCode }[];
+}
+
+const isSandboxContext = (value: unknown): value is CheckSandboxContext =>
+  isRecord(value) &&
+  isOneOf(value.mode, ["hermetic", "inherited"]) &&
+  typeof value.scrubbedEnv === "boolean" &&
+  typeof value.isolatedTempRoot === "boolean" &&
+  (value.envKeysDigest === null ||
+    (typeof value.envKeysDigest === "string" &&
+      /^[\da-f]{64}$/u.test(value.envKeysDigest)));
+
+const normalizeTiered = (
+  receipt: unknown,
+  expectation: TieredCheckReceiptExpectation
+): TieredCheckEvidence[] | CheckReceiptRejectionCode => {
+  if (!isCheckReceiptObservation(receipt)) {
+    return "malformed-receipt";
+  }
+  const { check, receiptId, repository, sourceAfter, sourceBefore } = receipt;
+  if (repository === null) {
+    return "repository-missing";
+  }
+  if (!isRepository(repository)) {
+    return "repository-invalid";
+  }
+  const mapped = expectation.checks.filter(
+    (entry) => entry.checkId === check?.id
+  );
+  if (check === null || mapped.length === 0) {
+    return "check-unmapped";
+  }
+  if (sourceBefore === null || sourceAfter === null) {
+    return "source-missing";
+  }
+  const { base, head } = sourceAfter;
+  if (!isCommit(head)) {
+    return "head-invalid";
+  }
+  if (base === null) {
+    return "base-missing";
+  }
+  if (!isCommit(base)) {
+    return "base-invalid";
+  }
+  const state = stateOf(receipt, sourceBefore, sourceAfter);
+  const durationMs =
+    typeof receipt.durationMs === "number" &&
+    Number.isSafeInteger(receipt.durationMs) &&
+    receipt.durationMs >= 0
+      ? receipt.durationMs
+      : undefined;
+  const sandbox = isSandboxContext(receipt.sandbox)
+    ? {
+        envKeysDigest: receipt.sandbox.envKeysDigest,
+        isolatedTempRoot: receipt.sandbox.isolatedTempRoot,
+        mode: receipt.sandbox.mode,
+        scrubbedEnv: receipt.sandbox.scrubbedEnv,
+      }
+    : undefined;
+
+  return mapped.map((entry) => ({
+    id: entry.id,
+    provenance: {
+      producer: expectation.provenance.producer,
+      runId: receiptId,
+      runtimeFingerprint: expectation.provenance.runtimeFingerprint,
+    },
+    state,
+    subject: {
+      baseSha: base,
+      headSha: head,
+      id: expectation.pullRequest,
+      kind: "pull_request",
+      repository,
+    },
+    tier: entry.tier,
+    ...(durationMs === undefined ? {} : { durationMs }),
+    ...(sandbox === undefined ? {} : { sandbox }),
+    ...(entry.adversarial === undefined
+      ? {}
+      : { adversarial: { ...entry.adversarial } }),
+  }));
+};
+
+/**
+ * Derives typed tiered verification evidence from `forge check` receipts,
+ * preserving observed wall-clock duration and hermetic sandbox context.
+ */
+export const normalizeTieredCheckReceipts = (
+  receipts: unknown[],
+  expectation: TieredCheckReceiptExpectation
+): TieredCheckReceiptNormalization => {
+  const result: TieredCheckReceiptNormalization = { checks: [], rejected: [] };
+  for (const [index, receipt] of receipts.entries()) {
+    const outcome = normalizeTiered(receipt, expectation);
+    if (typeof outcome === "string") {
+      result.rejected.push({ code: outcome, index });
+    } else {
+      result.checks.push(...outcome);
+    }
+  }
+  return result;
 };
 
 /**

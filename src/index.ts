@@ -1,6 +1,16 @@
 export { evaluateEvidence } from "./evaluate-evidence.ts";
-export { GATE_NAMES, VERIFICATION_GATES } from "./evidence-types.ts";
+export {
+  GATE_NAMES,
+  VERIFICATION_GATES,
+  VERIFICATION_LANES,
+  VERIFICATION_TIERS,
+} from "./evidence-types.ts";
 export type * from "./evidence-types.ts";
+export { evaluateTieredChecks, gateForTier } from "./tiered-verification.ts";
+export type {
+  EvaluateTieredChecksInput,
+  TieredChecksEvaluation,
+} from "./tiered-verification.ts";
 export { validateEvidenceInput } from "./validate-evidence.ts";
 export {
   classifyNpmPublishResult,
@@ -27,7 +37,10 @@ export type * from "./generated-release-diff-types.ts";
 export { evaluateReleaseVersion } from "./evaluate-release-version.ts";
 export { releaseVersionPolicyDigest } from "./release-version-validation.ts";
 export type * from "./release-version-types.ts";
-export { normalizeCheckReceipts } from "./normalize-check-receipts.ts";
+export {
+  normalizeCheckReceipts,
+  normalizeTieredCheckReceipts,
+} from "./normalize-check-receipts.ts";
 export type * from "./normalize-check-receipts.ts";
 export { collectPullRequest } from "./collect-pull-request.ts";
 export type * from "./collect-pull-request-types.ts";
