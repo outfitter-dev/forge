@@ -224,12 +224,13 @@ export type TieredCheckReceiptSubjectExpectation =
   | { kind: "pull_request"; pullRequest: number }
   | { kind: "merge_group" };
 
-export interface TieredCheckReceiptExpectation {
-  pullRequest?: number;
-  subject?: TieredCheckReceiptSubjectExpectation;
+export type TieredCheckReceiptExpectation = (
+  | { pullRequest: number; subject?: undefined }
+  | { pullRequest?: undefined; subject: TieredCheckReceiptSubjectExpectation }
+) & {
   checks: TieredCheckReceiptMapping[];
   provenance: ProducerPolicy;
-}
+};
 
 export interface TieredCheckReceiptNormalization {
   checks: TieredCheckEvidence[];
@@ -293,24 +294,12 @@ const pickAdversarial = (
     : { mutantsTotal: adversarial.mutantsTotal }),
 });
 
-const tieredSubject = (
-  expectation: TieredCheckReceiptExpectation,
+const pullRequestSubject = (
+  prId: unknown,
   repository: string,
   base: string,
   head: string
 ): TieredCheckEvidence["subject"] | null => {
-  if (expectation.subject?.kind === "merge_group") {
-    return {
-      baseSha: base,
-      headSha: head,
-      kind: "merge_group",
-      repository,
-    };
-  }
-  const prId =
-    expectation.subject?.kind === "pull_request"
-      ? expectation.subject.pullRequest
-      : expectation.pullRequest;
   if (typeof prId !== "number" || !Number.isSafeInteger(prId) || prId < 1) {
     return null;
   }
@@ -323,25 +312,52 @@ const tieredSubject = (
   };
 };
 
+const tieredSubject = (
+  expectation: TieredCheckReceiptExpectation,
+  repository: string,
+  base: string,
+  head: string
+): TieredCheckEvidence["subject"] | null => {
+  if (
+    expectation.subject !== undefined &&
+    expectation.pullRequest !== undefined
+  ) {
+    return null;
+  }
+  if (expectation.subject !== undefined) {
+    if (expectation.subject.kind === "merge_group") {
+      return {
+        baseSha: base,
+        headSha: head,
+        kind: "merge_group",
+        repository,
+      };
+    }
+    if (expectation.subject.kind !== "pull_request") {
+      return null;
+    }
+    return pullRequestSubject(
+      expectation.subject.pullRequest,
+      repository,
+      base,
+      head
+    );
+  }
+  return pullRequestSubject(expectation.pullRequest, repository, base, head);
+};
+
+const isValidTieredDuration = (rawDuration: unknown): boolean =>
+  rawDuration === undefined ||
+  rawDuration === null ||
+  (typeof rawDuration === "number" &&
+    Number.isSafeInteger(rawDuration) &&
+    rawDuration >= 0);
+
 const normalizeTiered = (
   receipt: unknown,
   expectation: TieredCheckReceiptExpectation
 ): TieredCheckEvidence[] | CheckReceiptRejectionCode => {
   if (!isCheckReceiptObservation(receipt)) {
-    return "malformed-receipt";
-  }
-  const rawDuration = receipt.durationMs;
-  if (
-    rawDuration !== undefined &&
-    rawDuration !== null &&
-    (typeof rawDuration !== "number" ||
-      !Number.isSafeInteger(rawDuration) ||
-      rawDuration < 0)
-  ) {
-    return "malformed-receipt";
-  }
-  const rawSandbox = receipt.sandbox;
-  if (rawSandbox !== undefined && !isSandboxContext(rawSandbox)) {
     return "malformed-receipt";
   }
   const { check, receiptId, repository, sourceAfter, sourceBefore } = receipt;
@@ -356,6 +372,14 @@ const normalizeTiered = (
   );
   if (check === null || mapped.length === 0) {
     return "check-unmapped";
+  }
+  const rawDuration = receipt.durationMs;
+  if (!isValidTieredDuration(rawDuration)) {
+    return "malformed-receipt";
+  }
+  const rawSandbox = receipt.sandbox;
+  if (rawSandbox !== undefined && !isSandboxContext(rawSandbox)) {
+    return "malformed-receipt";
   }
   if (sourceBefore === null || sourceAfter === null) {
     return "source-missing";

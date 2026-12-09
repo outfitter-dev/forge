@@ -1,11 +1,16 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 
+import { parseGatePolicy } from "../src/gate-policy.ts";
 import {
   evaluateEvidence,
   evaluateTieredChecks,
   normalizeTieredCheckReceipts,
 } from "../src/index.ts";
-import type { EvidencePolicyV2, VerificationTierPolicy } from "../src/index.ts";
+import type {
+  EvidencePolicyV2,
+  TieredCheckReceiptExpectation,
+  VerificationTierPolicy,
+} from "../src/index.ts";
 import { passingGroupV2, policyV2 } from "./agent-review-fixtures.ts";
 import { BASE, REPOSITORY } from "./evidence-fixtures.ts";
 import { gatePolicy, receipt, source } from "./gate-fixtures.ts";
@@ -277,4 +282,107 @@ test("evaluateTieredChecks rejects NaN mutationScore and NaN runs on direct sche
   });
   expect(nanRuns.status).toBe("invalid");
   expect(nanRuns.eligible).toBe(false);
+});
+
+const isExpectation = (
+  value: unknown
+): value is TieredCheckReceiptExpectation => typeof value === "object";
+
+test("normalizeTieredCheckReceipts fails closed on invalid or conflicting pullRequest/subject expectations", () => {
+  const validReceipt = hermeticUnitReceipt();
+  const baseExpectation = {
+    checks: [
+      { checkId: "unit-tests", id: "unit-tests", tier: "behavioral" as const },
+    ],
+    provenance: policyV2().verification,
+  };
+  const conflictingExpectation: unknown = {
+    ...baseExpectation,
+    pullRequest: 12,
+    subject: { kind: "merge_group" },
+  };
+
+  for (const badExpectation of [
+    { ...baseExpectation, pullRequest: 0 },
+    { ...baseExpectation, pullRequest: Number.NaN },
+    {
+      ...baseExpectation,
+      subject: { kind: "pull_request" as const, pullRequest: 0 },
+    },
+    ...(isExpectation(conflictingExpectation) ? [conflictingExpectation] : []),
+  ]) {
+    const normalized = normalizeTieredCheckReceipts(
+      [validReceipt],
+      badExpectation
+    );
+    expect(normalized.checks).toEqual([]);
+    expect(normalized.rejected).toEqual([
+      { code: "malformed-receipt", index: 0 },
+    ]);
+  }
+});
+
+test("forge gate ignores malformed tiered-only fields on legacy-only receipts and merges rejections accurately", () => {
+  const ws = workspace();
+  const legacyWithBadSandbox = {
+    ...receipt("check"),
+    durationMs: -1,
+    sandbox: { mode: "hermetic" },
+  };
+  const unmappedReceipt = receipt("other-check");
+  const missingSourceTiered = receipt("unit-tests", {
+    sourceAfter: null,
+    sourceBefore: null,
+  });
+  const ran = run(
+    ws,
+    gateArgs(ws, {
+      policy: hermeticPolicy(),
+      receipts: [
+        legacyWithBadSandbox,
+        hermeticUnitReceipt(),
+        unmappedReceipt,
+        missingSourceTiered,
+      ],
+    })
+  );
+  expect(ran.exitCode).toBe(0);
+  const document = evaluated(ran);
+  expect(document.eligible).toBe(true);
+  expect(document.rejectedReceipts).toEqual([
+    { code: "check-unmapped", index: 2 },
+    { code: "source-missing", index: 3 },
+  ]);
+});
+
+test("parseGatePolicy rejects invalid tieredChecks shapes", () => {
+  const basePolicy = hermeticPolicy();
+  const invalidCases: unknown[] = [
+    [],
+    [
+      { checkId: "unit-tests", id: "dup", tier: "behavioral" },
+      { checkId: "unit-tests", id: "dup", tier: "behavioral" },
+    ],
+    [
+      {
+        checkId: "unit-tests",
+        extra: true,
+        id: "unit-tests",
+        tier: "behavioral",
+      },
+    ],
+    [{ checkId: "unit-tests", id: "unit-tests", tier: "unknown-tier" }],
+    [
+      {
+        adversarial: { runs: -1 },
+        checkId: "unit-tests",
+        id: "unit-tests",
+        tier: "adversarial",
+      },
+    ],
+  ];
+
+  for (const tieredChecks of invalidCases) {
+    expect(() => parseGatePolicy({ ...basePolicy, tieredChecks })).toThrow();
+  }
 });
