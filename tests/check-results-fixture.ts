@@ -115,6 +115,11 @@ export const checkResultsFixture = (): AggregateCheckResultsInput => {
         receiptId: uuid(index + 20),
         recording: { path: "/fixture/receipt.json", state: "persisted" },
         repository: REPOSITORY,
+        route: {
+          attemptId: attempt.attemptId,
+          id: route.id,
+          jobId: attempt.provider.jobId,
+        },
         runtime: { arch: "x64", bun: "1.4.4", platform: "linux" },
         schemaVersion: 1,
         signal: null,

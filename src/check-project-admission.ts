@@ -1,7 +1,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 
-import type { CheckReceipt } from "./check-types.ts";
+import type { CheckReceipt, CheckRoute } from "./check-types.ts";
 
 export interface ProjectAdmission {
   head: string;
@@ -13,6 +13,8 @@ export interface ProjectAdmission {
   recordingRoot?: string;
   /** Independently prepared immutable dependencies at node_modules. */
   dependencyDirectory?: string;
+  /** Supplied by protected orchestration, never project config or output. */
+  route?: CheckRoute;
 }
 
 export const verifyProjectCheckout = (

@@ -69,10 +69,11 @@ const collection = (): ShadowCollection => {
       throw new Error("Incomplete fixture");
     }
     const receipt = JSON.parse(new TextDecoder().decode(prior.receiptBytes));
+    const jobId = uuid(index + 10);
     receipt.configBefore = admission.plan.configDigest;
     receipt.configAfter = admission.plan.configDigest;
+    receipt.route = { attemptId: jobId, id: SHADOW_ROUTE, jobId };
     const receiptBytes = `${JSON.stringify(receipt)}\n`;
-    const jobId = uuid(index + 10);
     const capture = {
       ...prior.capture,
       attemptId: jobId,
