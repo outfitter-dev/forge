@@ -23,6 +23,10 @@ import {
   reviewFindings,
   reviewLadder,
 } from "./validate-agent-review.ts";
+import {
+  validateTieredChecks,
+  validateVerificationTierPolicy,
+} from "./validate-tiered-verification.ts";
 
 type SchemaVersion = 1 | 2;
 
@@ -103,7 +107,9 @@ const pullRequest = (
     "mergeAuthorized",
     "unresolvedThreads",
     // Version 1 has no review ledger or ladder; it keeps its original fields.
-    ...(version === 2 ? ["reviewFindings", "reviewLadder"] : []),
+    ...(version === 2
+      ? ["reviewFindings", "reviewLadder", "tieredChecks"]
+      : []),
     ...(resolutionReviewsEnabled ? ["resolutionReviews"] : []),
   ]);
   subject(result.subject, `${path}.subject`, "pull_request");
@@ -113,6 +119,9 @@ const pullRequest = (
     reviewAttempts(result.agentReviews, `${path}.agentReviews`);
     if (Object.hasOwn(result, "resolutionReviews")) {
       reviewAttempts(result.resolutionReviews, `${path}.resolutionReviews`);
+    }
+    if (Object.hasOwn(result, "tieredChecks")) {
+      validateTieredChecks(result.tieredChecks, `${path}.tieredChecks`);
     }
     reviewFindings(result.reviewFindings, `${path}.reviewFindings`);
     reviewLadder(result.reviewLadder, `${path}.reviewLadder`);
@@ -163,14 +172,21 @@ const validatePolicy = (value: unknown): SchemaVersion => {
     ...common,
     "requiredAgentProviders",
     "agentReview",
+    "verificationTiers",
   ]);
   choice(result.schemaVersion, "policy.schemaVersion", [1, 2]);
   repository(result.repository, "policy.repository");
   producer(result.collector, "policy.collector");
   producer(result.verification, "policy.verification");
   if (result.schemaVersion === 2) {
-    object(value, "policy", [...common, "agentReview"]);
+    object(value, "policy", [...common, "agentReview", "verificationTiers"]);
     agentReviewPolicy(result.agentReview, "policy.agentReview");
+    if (Object.hasOwn(result, "verificationTiers")) {
+      validateVerificationTierPolicy(
+        result.verificationTiers,
+        "policy.verificationTiers"
+      );
+    }
     return 2;
   }
   object(value, "policy", [...common, "requiredAgentProviders"]);
@@ -243,10 +259,17 @@ const validateFacts = (
     "subject",
     "provenance",
     "checks",
+    ...(version === 2 ? ["tieredChecks"] : []),
   ]);
   subject(candidate.subject, "facts.candidate.subject", "merge_group");
   provenance(candidate.provenance, "facts.candidate.provenance");
   checks(candidate.checks, "facts.candidate.checks");
+  if (version === 2 && Object.hasOwn(candidate, "tieredChecks")) {
+    validateTieredChecks(
+      candidate.tieredChecks,
+      "facts.candidate.tieredChecks"
+    );
+  }
   for (const [index, member] of array(
     result.members,
     "facts.members"

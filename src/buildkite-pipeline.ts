@@ -1,7 +1,8 @@
-/** Native Buildkite command steps for the two FOR-38 execution lanes. */
+/** Native Buildkite command steps for the two FOR-38 execution lanes, plus optional deep verification lane. */
 export const BUILDKITE_PIPELINE_USAGE =
-  "Usage: forge buildkite pipeline --project-queue <queue> --trusted-queue <queue> --head <commit-oid> --base <commit-oid>";
+  "Usage: forge buildkite pipeline --project-queue <queue> --trusted-queue <queue> --head <commit-oid> --base <commit-oid> [--deep-queue <queue>]";
 export const BUILDKITE_PROJECT_STEP = "forge-check";
+export const BUILDKITE_DEEP_STEP = "forge-deep-check";
 
 const MISSING_HOOK =
   "echo 'Forge Buildkite command hook is required.' >&2; exit 1";
@@ -15,6 +16,7 @@ export const buildkitePipeline = (args: string[]) => {
   const flags = new Set([
     "--project-queue",
     "--trusted-queue",
+    "--deep-queue",
     "--head",
     "--base",
   ]);
@@ -36,14 +38,21 @@ export const buildkitePipeline = (args: string[]) => {
   }
   const projectQueue = values.get("--project-queue");
   const trustedQueue = values.get("--trusted-queue");
+  const deepQueue = values.get("--deep-queue");
   const head = values.get("--head");
   const base = values.get("--base");
   if (
     !(projectQueue && trustedQueue && head && base) ||
-    projectQueue.toLowerCase() === trustedQueue.toLowerCase()
+    projectQueue.toLowerCase() === trustedQueue.toLowerCase() ||
+    (deepQueue !== undefined &&
+      deepQueue.toLowerCase() === trustedQueue.toLowerCase())
   ) {
     return null;
   }
+  const gateDependsOn =
+    deepQueue === undefined
+      ? [BUILDKITE_PROJECT_STEP]
+      : [BUILDKITE_PROJECT_STEP, BUILDKITE_DEEP_STEP];
   return {
     steps: [
       {
@@ -58,12 +67,28 @@ export const buildkitePipeline = (args: string[]) => {
         key: BUILDKITE_PROJECT_STEP,
         label: "Forge check",
       },
+      ...(deepQueue === undefined
+        ? []
+        : [
+            {
+              agents: { queue: deepQueue, role: "project" },
+              checkout: { skip: true },
+              command: MISSING_HOOK,
+              env: {
+                FORGE_BASE_SHA: base,
+                FORGE_BUILDKITE_TASK: "deep-check",
+                FORGE_HEAD_SHA: head,
+              },
+              key: BUILDKITE_DEEP_STEP,
+              label: "Forge deep check",
+            },
+          ]),
       {
         agents: { queue: trustedQueue, role: "trusted" },
         allow_dependency_failure: true,
         checkout: { skip: true },
         command: MISSING_HOOK,
-        depends_on: [BUILDKITE_PROJECT_STEP],
+        depends_on: gateDependsOn,
         env: {
           FORGE_BASE_SHA: base,
           FORGE_BUILDKITE_TASK: "gate",

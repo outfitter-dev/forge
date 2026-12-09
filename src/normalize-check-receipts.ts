@@ -1,9 +1,13 @@
 import type { CheckReceipt, CheckSource } from "./check-types.ts";
 import type {
+  AdversarialCheckMetadata,
   CheckEvidence,
+  CheckSandboxContext,
   CheckState,
   ProducerPolicy,
+  TieredCheckEvidence,
   VerificationGate,
+  VerificationTier,
 } from "./evidence-types.ts";
 import { VERIFICATION_GATES } from "./evidence-types.ts";
 
@@ -64,7 +68,9 @@ type Receipt = Pick<
   | "repository"
 > & {
   check: Pick<NonNullable<CheckReceipt["check"]>, "id"> | null;
+  durationMs?: number | null;
   recording: Pick<CheckReceipt["recording"], "state">;
+  sandbox?: CheckSandboxContext;
   sourceAfter: Source | null;
   sourceBefore: Source | null;
 };
@@ -205,6 +211,241 @@ const normalize = (
       repository,
     },
   }));
+};
+
+export interface TieredCheckReceiptMapping {
+  checkId: string;
+  id: string;
+  tier: VerificationTier;
+  adversarial?: AdversarialCheckMetadata;
+}
+
+export type TieredCheckReceiptSubjectExpectation =
+  | { kind: "pull_request"; pullRequest: number }
+  | { kind: "merge_group" };
+
+export type TieredCheckReceiptExpectation = (
+  | { pullRequest: number; subject?: undefined }
+  | { pullRequest?: undefined; subject: TieredCheckReceiptSubjectExpectation }
+) & {
+  checks: TieredCheckReceiptMapping[];
+  provenance: ProducerPolicy;
+};
+
+export interface TieredCheckReceiptNormalization {
+  checks: TieredCheckEvidence[];
+  rejected: { index: number; code: CheckReceiptRejectionCode }[];
+}
+
+const SANDBOX_KEYS = [
+  "mode",
+  "scrubbedEnv",
+  "isolatedTempRoot",
+  "envKeysDigest",
+] as const;
+
+const isSandboxContext = (value: unknown): value is CheckSandboxContext => {
+  if (!isRecord(value)) {
+    return false;
+  }
+  const keys = Object.keys(value);
+  if (
+    keys.length !== SANDBOX_KEYS.length ||
+    !SANDBOX_KEYS.every((key) => Object.hasOwn(value, key))
+  ) {
+    return false;
+  }
+  if (
+    !isOneOf(value.mode, ["hermetic", "inherited"]) ||
+    typeof value.scrubbedEnv !== "boolean" ||
+    typeof value.isolatedTempRoot !== "boolean"
+  ) {
+    return false;
+  }
+  const validDigest =
+    value.envKeysDigest === null ||
+    (typeof value.envKeysDigest === "string" &&
+      /^[\da-f]{64}$/u.test(value.envKeysDigest));
+  if (!validDigest) {
+    return false;
+  }
+  return value.mode === "hermetic"
+    ? value.scrubbedEnv &&
+        value.isolatedTempRoot &&
+        value.envKeysDigest !== null
+    : !value.scrubbedEnv &&
+        !value.isolatedTempRoot &&
+        value.envKeysDigest === null;
+};
+
+const pickAdversarial = (
+  adversarial: AdversarialCheckMetadata
+): AdversarialCheckMetadata => ({
+  ...(adversarial.seed === undefined ? {} : { seed: adversarial.seed }),
+  ...(adversarial.runs === undefined ? {} : { runs: adversarial.runs }),
+  ...(adversarial.mutationScore === undefined
+    ? {}
+    : { mutationScore: adversarial.mutationScore }),
+  ...(adversarial.mutantsKilled === undefined
+    ? {}
+    : { mutantsKilled: adversarial.mutantsKilled }),
+  ...(adversarial.mutantsTotal === undefined
+    ? {}
+    : { mutantsTotal: adversarial.mutantsTotal }),
+});
+
+const pullRequestSubject = (
+  prId: unknown,
+  repository: string,
+  base: string,
+  head: string
+): TieredCheckEvidence["subject"] | null => {
+  if (typeof prId !== "number" || !Number.isSafeInteger(prId) || prId < 1) {
+    return null;
+  }
+  return {
+    baseSha: base,
+    headSha: head,
+    id: prId,
+    kind: "pull_request",
+    repository,
+  };
+};
+
+const tieredSubject = (
+  expectation: TieredCheckReceiptExpectation,
+  repository: string,
+  base: string,
+  head: string
+): TieredCheckEvidence["subject"] | null => {
+  if (
+    expectation.subject !== undefined &&
+    expectation.pullRequest !== undefined
+  ) {
+    return null;
+  }
+  if (expectation.subject !== undefined) {
+    if (expectation.subject.kind === "merge_group") {
+      return {
+        baseSha: base,
+        headSha: head,
+        kind: "merge_group",
+        repository,
+      };
+    }
+    if (expectation.subject.kind !== "pull_request") {
+      return null;
+    }
+    return pullRequestSubject(
+      expectation.subject.pullRequest,
+      repository,
+      base,
+      head
+    );
+  }
+  return pullRequestSubject(expectation.pullRequest, repository, base, head);
+};
+
+const isValidTieredDuration = (rawDuration: unknown): boolean =>
+  rawDuration === undefined ||
+  rawDuration === null ||
+  (typeof rawDuration === "number" &&
+    Number.isSafeInteger(rawDuration) &&
+    rawDuration >= 0);
+
+const normalizeTiered = (
+  receipt: unknown,
+  expectation: TieredCheckReceiptExpectation
+): TieredCheckEvidence[] | CheckReceiptRejectionCode => {
+  if (!isCheckReceiptObservation(receipt)) {
+    return "malformed-receipt";
+  }
+  const { check, receiptId, repository, sourceAfter, sourceBefore } = receipt;
+  if (repository === null) {
+    return "repository-missing";
+  }
+  if (!isRepository(repository)) {
+    return "repository-invalid";
+  }
+  const mapped = expectation.checks.filter(
+    (entry) => entry.checkId === check?.id
+  );
+  if (check === null || mapped.length === 0) {
+    return "check-unmapped";
+  }
+  const rawDuration = receipt.durationMs;
+  if (!isValidTieredDuration(rawDuration)) {
+    return "malformed-receipt";
+  }
+  const rawSandbox = receipt.sandbox;
+  if (rawSandbox !== undefined && !isSandboxContext(rawSandbox)) {
+    return "malformed-receipt";
+  }
+  if (sourceBefore === null || sourceAfter === null) {
+    return "source-missing";
+  }
+  const { base, head } = sourceAfter;
+  if (!isCommit(head)) {
+    return "head-invalid";
+  }
+  if (base === null) {
+    return "base-missing";
+  }
+  if (!isCommit(base)) {
+    return "base-invalid";
+  }
+  const subject = tieredSubject(expectation, repository, base, head);
+  if (subject === null) {
+    return "malformed-receipt";
+  }
+  const state = stateOf(receipt, sourceBefore, sourceAfter);
+  const durationMs = typeof rawDuration === "number" ? rawDuration : undefined;
+
+  return mapped.map((entry) => ({
+    id: entry.id,
+    provenance: {
+      producer: expectation.provenance.producer,
+      runId: receiptId,
+      runtimeFingerprint: expectation.provenance.runtimeFingerprint,
+    },
+    state,
+    subject,
+    tier: entry.tier,
+    ...(durationMs === undefined ? {} : { durationMs }),
+    ...(rawSandbox === undefined
+      ? {}
+      : {
+          sandbox: {
+            envKeysDigest: rawSandbox.envKeysDigest,
+            isolatedTempRoot: rawSandbox.isolatedTempRoot,
+            mode: rawSandbox.mode,
+            scrubbedEnv: rawSandbox.scrubbedEnv,
+          },
+        }),
+    ...(entry.adversarial === undefined
+      ? {}
+      : { adversarial: pickAdversarial(entry.adversarial) }),
+  }));
+};
+
+/**
+ * Derives typed tiered verification evidence from `forge check` receipts,
+ * preserving observed wall-clock duration and hermetic sandbox context.
+ */
+export const normalizeTieredCheckReceipts = (
+  receipts: unknown[],
+  expectation: TieredCheckReceiptExpectation
+): TieredCheckReceiptNormalization => {
+  const result: TieredCheckReceiptNormalization = { checks: [], rejected: [] };
+  for (const [index, receipt] of receipts.entries()) {
+    const outcome = normalizeTiered(receipt, expectation);
+    if (typeof outcome === "string") {
+      result.rejected.push({ code: outcome, index });
+    } else {
+      result.checks.push(...outcome);
+    }
+  }
+  return result;
 };
 
 /**

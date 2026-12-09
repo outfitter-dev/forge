@@ -17,8 +17,10 @@ import type {
   EvidencePolicyBase,
   GateDecision,
   PullRequestEvidenceOf,
+  TieredCheckOutcome,
 } from "./evidence-types.ts";
 import { GATE_NAMES, VERIFICATION_GATES } from "./evidence-types.ts";
+import { evaluateTieredChecksValidated } from "./tiered-verification.ts";
 import { validateEvidenceInput } from "./validate-evidence.ts";
 
 /** Every gate except agent review means the same in each schema version. */
@@ -127,6 +129,93 @@ const isV2 = (
   input: EvidenceInput | EvidenceInputV2
 ): input is EvidenceInputV2 => input.policy.schemaVersion === 2;
 
+const evaluatePolicyTiers = (
+  input: EvidenceInputV2,
+  problems: Problems
+): TieredCheckOutcome[] | undefined => {
+  const tierPolicy = input.policy.verificationTiers;
+  if (!tierPolicy) {
+    return undefined;
+  }
+  const outcomes: TieredCheckOutcome[] = [];
+  if (input.facts.event === "pull_request") {
+    const common = collectionProblems(
+      input.facts.pullRequest.subject,
+      input.facts.pullRequest.provenance,
+      input.policy,
+      "facts.pullRequest"
+    );
+    const result = evaluateTieredChecksValidated({
+      checks: input.facts.pullRequest.tieredChecks ?? [],
+      collectionReasons: common,
+      lane: "pull_request",
+      path: "facts.pullRequest.tieredChecks",
+      policy: tierPolicy,
+      subject: input.facts.pullRequest.subject,
+      verificationProducer: input.policy.verification,
+    });
+    outcomes.push(...result.outcomes);
+    for (const gate of VERIFICATION_GATES) {
+      problems[gate].push(...result.blockingByGate[gate]);
+    }
+  } else {
+    const candidateCommon = collectionProblems(
+      input.facts.candidate.subject,
+      input.facts.candidate.provenance,
+      input.policy,
+      "facts.candidate"
+    );
+    const candidateResult = evaluateTieredChecksValidated({
+      checks: input.facts.candidate.tieredChecks ?? [],
+      collectionReasons: candidateCommon,
+      lane: "merge_group",
+      path: "facts.candidate.tieredChecks",
+      policy: tierPolicy,
+      subject: input.facts.candidate.subject,
+      verificationProducer: input.policy.verification,
+    });
+    outcomes.push(...candidateResult.outcomes);
+    for (const gate of VERIFICATION_GATES) {
+      problems[gate].push(...candidateResult.blockingByGate[gate]);
+    }
+    for (const [index, pr] of input.facts.admissions.entries()) {
+      const admissionCommon = collectionProblems(
+        pr.subject,
+        pr.provenance,
+        input.policy,
+        `facts.admissions[${index}]`
+      );
+      const admissionResult = evaluateTieredChecksValidated({
+        checks: pr.tieredChecks ?? [],
+        collectionReasons: admissionCommon,
+        lane: "pull_request",
+        path: `facts.admissions[${index}].tieredChecks`,
+        policy: tierPolicy,
+        pullRequest: pr.subject.id,
+        subject: pr.subject,
+        verificationProducer: input.policy.verification,
+      });
+      outcomes.push(...admissionResult.outcomes);
+      for (const gate of VERIFICATION_GATES) {
+        problems.mergeability.push(...admissionResult.blockingByGate[gate]);
+      }
+    }
+  }
+  for (const gate of VERIFICATION_GATES) {
+    if (
+      problems[gate].length > 0 &&
+      !problems.mergeability.some(
+        (item) => item.code === "gate-blocked" && item.path === `gates.${gate}`
+      )
+    ) {
+      problems.mergeability.push(
+        reason("gate-blocked", `gates.${gate}`, `${gate} gate has not passed`)
+      );
+    }
+  }
+  return outcomes;
+};
+
 /** Pure facts/policy evaluation. Always validates the external shape before deciding. */
 export const evaluateEvidence = (
   facts: unknown,
@@ -150,6 +239,7 @@ export const evaluateEvidence = (
       agentReview.push(outcome);
       return reasons;
     });
+    const tieredVerification = evaluatePolicyTiers(input, problems);
     return {
       agentReview,
       eligible: problems.mergeability.length === 0,
@@ -161,6 +251,7 @@ export const evaluateEvidence = (
       },
       schemaVersion: 2,
       status: "evaluated",
+      ...(tieredVerification === undefined ? {} : { tieredVerification }),
     };
   }
   const problems = decide(input.facts, input.policy, (pr, path) =>

@@ -1,11 +1,13 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { digest, readConfig, readRegularConfig } from "./check-config.ts";
 import { git, observeSource } from "./check-source.ts";
 import type { CheckReceipt } from "./check-types.ts";
+import type { CheckSandboxContext } from "./evidence-types.ts";
 import { writePrivateFile } from "./write-private-file.ts";
 
 // A publication that fails leaves its temporary file in the receipt directory.
@@ -17,11 +19,67 @@ const persist = async (file: string, receipt: CheckReceipt): Promise<void> => {
   );
 };
 
+interface SandboxEnvironment {
+  context: CheckSandboxContext;
+  env: Record<string, string>;
+  cleanup: () => Promise<void>;
+}
+
+const HERMETIC_LOCALE_KEYS = ["LANG", "LC_ALL", "TERM"] as const;
+
+const createHermeticSandbox = async (
+  toolPath?: string
+): Promise<SandboxEnvironment> => {
+  const root = await mkdtemp(path.join(tmpdir(), "forge-check-sandbox-"));
+  const isolatedTmp = path.join(root, "tmp");
+  const isolatedHome = path.join(root, "home");
+  try {
+    await chmod(root, 0o700);
+    await mkdir(isolatedTmp, { mode: 0o700 });
+    await mkdir(isolatedHome, { mode: 0o700 });
+  } catch (error) {
+    await rm(root, { force: true, recursive: true }).catch(() => {
+      // Best-effort cleanup of partially initialized sandbox directory.
+    });
+    throw error;
+  }
+  const env: Record<string, string> = {
+    HOME: isolatedHome,
+    PATH: toolPath ?? process.env.PATH ?? "/usr/bin:/bin",
+    TEMP: isolatedTmp,
+    TMP: isolatedTmp,
+    TMPDIR: isolatedTmp,
+  };
+  for (const key of HERMETIC_LOCALE_KEYS) {
+    const value = process.env[key];
+    if (value !== undefined && value !== "") {
+      env[key] = value;
+    }
+  }
+  const envKeysDigest = digest(JSON.stringify(Object.keys(env).toSorted()));
+  return {
+    cleanup: async () => {
+      try {
+        await rm(root, { force: true, recursive: true });
+      } catch {
+        // Best-effort temporary sandbox cleanup after execution.
+      }
+    },
+    context: {
+      envKeysDigest,
+      isolatedTempRoot: true,
+      mode: "hermetic",
+      scrubbedEnv: true,
+    },
+    env,
+  };
+};
+
 const execute = (
   root: string,
   command: string[],
   receipt: CheckReceipt,
-  toolPath?: string
+  env?: Record<string, string>
 ): Promise<void> =>
   // oxlint-disable-next-line promise/avoid-new -- Child process events have no native promise completion API.
   new Promise((resolve) => {
@@ -35,7 +93,7 @@ const execute = (
     const child = spawn(executable, args, {
       cwd: root,
       detached: true,
-      ...(toolPath === undefined ? {} : { env: { PATH: toolPath } }),
+      ...(env === undefined ? {} : { env }),
       stdio: ["ignore", 2, 2],
     });
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -132,44 +190,68 @@ const verifyProjectCheckout = (
   }
 };
 
-export const runCheck = async (
+const observeAfterCheck = async (
   root: string,
   configFile: string,
   base: string | null,
+  receipt: CheckReceipt,
   project?: ProjectAdmission
-): Promise<CheckReceipt> => {
-  const query = (args: string[]) => git(root, args, project?.toolPath);
-  const start = performance.now();
-  const receipt: CheckReceipt = {
-    admission: "not-started",
-    cancellation: null,
-    cause: "unclassified",
-    check: null,
-    completion: "unknown",
-    configAfter: null,
-    configBefore: null,
-    diagnostic: "config-invalid",
-    durationMs: null,
-    evidence: "unknown",
-    exitCode: null,
-    finishedAt: null,
-    kind: "forge-check",
-    outcome: "not-run",
-    receiptId: randomUUID(),
-    recording: { path: null, state: "failed" },
-    repository: null,
-    runtime: {
-      arch: process.arch,
-      bun: Bun.version,
-      platform: process.platform,
-    },
-    schemaVersion: 1,
-    signal: null,
-    sourceAfter: null,
-    sourceBefore: null,
-    startedAt: new Date().toISOString(),
-  };
-  let file: string;
+): Promise<void> => {
+  try {
+    const configBytes = await (project
+      ? readRegularConfig(configFile)
+      : readFile(configFile));
+    receipt.configAfter = digest(configBytes);
+    receipt.sourceAfter = observeSource(root, base, project?.toolPath);
+    receipt.evidence =
+      receipt.configBefore === receipt.configAfter &&
+      JSON.stringify(receipt.sourceBefore) ===
+        JSON.stringify(receipt.sourceAfter)
+        ? "stable"
+        : "changed";
+  } catch {
+    receipt.evidence = "unknown";
+  }
+};
+
+export interface RunCheckOptions {
+  hermetic?: boolean;
+}
+
+const createInitialReceipt = (): CheckReceipt => ({
+  admission: "not-started",
+  cancellation: null,
+  cause: "unclassified",
+  check: null,
+  completion: "unknown",
+  configAfter: null,
+  configBefore: null,
+  diagnostic: "config-invalid",
+  durationMs: null,
+  evidence: "unknown",
+  exitCode: null,
+  finishedAt: null,
+  kind: "forge-check",
+  outcome: "not-run",
+  receiptId: randomUUID(),
+  recording: { path: null, state: "failed" },
+  repository: null,
+  runtime: {
+    arch: process.arch,
+    bun: Bun.version,
+    platform: process.platform,
+  },
+  schemaVersion: 1,
+  signal: null,
+  sourceAfter: null,
+  sourceBefore: null,
+  startedAt: new Date().toISOString(),
+});
+
+const prepareReceiptFile = async (
+  query: (args: string[]) => string,
+  receipt: CheckReceipt
+): Promise<string | null> => {
   try {
     const directory = path.join(
       query(["rev-parse", "--absolute-git-dir"]).trim(),
@@ -177,34 +259,79 @@ export const runCheck = async (
       receipt.receiptId
     );
     await mkdir(directory, { mode: 0o700, recursive: true });
-    file = path.join(directory, "receipt.json");
+    const file = path.join(directory, "receipt.json");
     receipt.recording = { path: file, state: "persisted" };
+    return file;
   } catch {
     receipt.diagnostic = "receipt-write-failed";
+    return null;
+  }
+};
+
+const prepareCheckAdmission = async (
+  root: string,
+  configFile: string,
+  base: string | null,
+  receipt: CheckReceipt,
+  query: (args: string[]) => string,
+  project?: ProjectAdmission
+): Promise<string[]> => {
+  const { config, identity } = await readConfig(
+    configFile,
+    project !== undefined
+  );
+  receipt.configBefore = identity;
+  receipt.repository = config.repository;
+  receipt.check = {
+    commandDigest: digest(JSON.stringify(config.check.command)),
+    id: config.check.id,
+  };
+  receipt.diagnostic = "source-unavailable";
+  if (query(["rev-parse", "--show-prefix"]).trim() !== "") {
+    throw new Error("Invoke at repository root");
+  }
+  if (base !== null && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(base)) {
+    throw new Error("Base must be an explicit commit object ID");
+  }
+  receipt.sourceBefore = observeSource(root, base, project?.toolPath);
+  if (project) {
+    receipt.diagnostic = "project-admission-mismatch";
+    verifyProjectCheckout(query, receipt, project);
+  }
+  return config.check.command;
+};
+
+export const runCheck = async (
+  root: string,
+  configFile: string,
+  base: string | null,
+  project?: ProjectAdmission,
+  options?: RunCheckOptions
+): Promise<CheckReceipt> => {
+  const query = (args: string[]) => git(root, args, project?.toolPath);
+  const start = performance.now();
+  const receipt = createInitialReceipt();
+  const file = await prepareReceiptFile(query, receipt);
+  if (file === null) {
     return receipt;
   }
   try {
-    const { config, identity } = await readConfig(
+    const command = await prepareCheckAdmission(
+      root,
       configFile,
-      project !== undefined
+      base,
+      receipt,
+      query,
+      project
     );
-    receipt.configBefore = identity;
-    receipt.repository = config.repository;
-    receipt.check = {
-      commandDigest: digest(JSON.stringify(config.check.command)),
-      id: config.check.id,
-    };
-    receipt.diagnostic = "source-unavailable";
-    if (query(["rev-parse", "--show-prefix"]).trim() !== "") {
-      throw new Error("Invoke at repository root");
+    if (options?.hermetic) {
+      receipt.diagnostic = "sandbox-setup-failed";
     }
-    if (base !== null && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(base)) {
-      throw new Error("Base must be an explicit commit object ID");
-    }
-    receipt.sourceBefore = observeSource(root, base, project?.toolPath);
-    if (project) {
-      receipt.diagnostic = "project-admission-mismatch";
-      verifyProjectCheckout(query, receipt, project);
+    const sandbox = options?.hermetic
+      ? await createHermeticSandbox(project?.toolPath)
+      : undefined;
+    if (sandbox) {
+      receipt.sandbox = sandbox.context;
     }
     receipt.diagnostic = "execution-incomplete";
     receipt.admission = "unknown";
@@ -214,28 +341,24 @@ export const runCheck = async (
     try {
       await persist(file, receipt);
     } catch {
+      await sandbox?.cleanup();
       receipt.recording = { path: null, state: "failed" };
       receipt.admission = "not-started";
       receipt.outcome = "not-run";
       receipt.diagnostic = "receipt-write-failed";
       return receipt;
     }
-    await execute(root, config.check.command, receipt, project?.toolPath);
+    const childEnv =
+      sandbox?.env ??
+      (project?.toolPath === undefined
+        ? undefined
+        : { PATH: project.toolPath });
     try {
-      const configBytes = await (project
-        ? readRegularConfig(configFile)
-        : readFile(configFile));
-      receipt.configAfter = digest(configBytes);
-      receipt.sourceAfter = observeSource(root, base, project?.toolPath);
-      receipt.evidence =
-        receipt.configBefore === receipt.configAfter &&
-        JSON.stringify(receipt.sourceBefore) ===
-          JSON.stringify(receipt.sourceAfter)
-          ? "stable"
-          : "changed";
-    } catch {
-      receipt.evidence = "unknown";
+      await execute(root, command, receipt, childEnv);
+    } finally {
+      await sandbox?.cleanup();
     }
+    await observeAfterCheck(root, configFile, base, receipt, project);
   } catch {
     // Fixed codes cannot quote input, command output, credentials, or exceptions.
     if (receipt.admission === "not-started") {
