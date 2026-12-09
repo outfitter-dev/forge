@@ -13,6 +13,7 @@ import {
 } from "./check-config.ts";
 import { verifyProjectCheckout } from "./check-project-admission.ts";
 import type { ProjectAdmission } from "./check-project-admission.ts";
+import { issuedCheckRoute } from "./check-route.ts";
 import { git, observeSource } from "./check-source.ts";
 import type { CheckReceipt } from "./check-types.ts";
 import type { CheckSandboxContext } from "./evidence-types.ts";
@@ -273,6 +274,11 @@ const prepareCheckAdmission = async (
   project?: ProjectAdmission,
   checkId?: string
 ): Promise<string[]> => {
+  if (project?.route !== undefined) {
+    receipt.diagnostic = "route-admission-invalid";
+    receipt.route = issuedCheckRoute(project.route);
+  }
+  receipt.diagnostic = "config-invalid";
   const { config, identity } = await readConfig(
     configFile,
     project !== undefined

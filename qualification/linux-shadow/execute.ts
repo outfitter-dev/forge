@@ -134,6 +134,7 @@ const run = async (): Promise<number> => {
       launcher,
       recordingRoot: path.join(output, "recording"),
       repository: admission.plan.repository,
+      route: { attemptId: jobId, id: route.id, jobId },
       toolPath: "/opt/bun/bin:/usr/bin:/bin",
     },
     { checkId }

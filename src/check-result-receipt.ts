@@ -1,6 +1,7 @@
 import { fullCommit } from "./buildkite-job.ts";
 import type { AdmittedCheckPlan, PlannedCheck } from "./check-plan-types.ts";
 import type { CheckCapture } from "./check-result-types.ts";
+import { checkRouteReason } from "./check-route.ts";
 import type { CheckReceipt, CheckSource } from "./check-types.ts";
 import { isRecord } from "./github-response.ts";
 import { isCheckReceiptObservation } from "./normalize-check-receipts.ts";
@@ -52,6 +53,14 @@ export const receiptReason = (
   check: PlannedCheck,
   capture: CheckCapture
 ): string | null => {
+  const routeFailure = checkRouteReason(receipt.route, {
+    attemptId: capture.attemptId,
+    id: capture.routeId,
+    jobId: capture.jobId,
+  });
+  if (routeFailure !== null) {
+    return routeFailure;
+  }
   if (
     receipt.repository !== plan.repository ||
     !stableSource(receipt.sourceBefore, plan) ||

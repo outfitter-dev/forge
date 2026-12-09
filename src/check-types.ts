@@ -45,6 +45,13 @@ export interface CheckSource {
   coverage: "tracked-and-nonignored-untracked";
 }
 
+/** Issued outside project execution, then correlated with protected capture. */
+export interface CheckRoute {
+  id: string;
+  jobId: string;
+  attemptId: string;
+}
+
 export interface CheckReceipt {
   schemaVersion: 1;
   kind: "forge-check";
@@ -57,6 +64,8 @@ export interface CheckReceipt {
   sourceBefore: CheckSource | null;
   sourceAfter: CheckSource | null;
   runtime: { bun: string; platform: string; arch: string };
+  /** Absent only on historical receipts and local, unadmitted observations. */
+  route?: CheckRoute;
   sandbox?: CheckSandboxContext;
   startedAt: string;
   finishedAt: string | null;
