@@ -14,7 +14,7 @@ import { isRecord } from "./github-response.ts";
 
 const ROOT = "https://api.github.com/repos/outfitter-dev/forge";
 const SHA = /^[a-f0-9]{40}$/u;
-const query = `query ForgeAdmissionQueue($number:Int!){repository(owner:"outfitter-dev",name:"forge"){nameWithOwner ref(qualifiedName:"refs/heads/main"){target{oid}} mergeQueue(branch:"main"){entries(first:100){pageInfo{hasNextPage} nodes{id headCommit{oid} pullRequest{number}}}} pullRequest(number:$number){id number headRefOid baseRefOid baseRefName state merged mergeCommit{oid} isDraft reviewDecision labels(first:100){pageInfo{hasNextPage} nodes{name}} reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}} mergeQueueEntry{id}}}}`;
+const query = `query ForgeAdmissionQueue($number:Int!){repository(owner:"outfitter-dev",name:"forge"){nameWithOwner ref(qualifiedName:"refs/heads/main"){target{oid}} mergeQueue(branch:"main"){entries(first:100){pageInfo{hasNextPage} nodes{id baseCommit{oid} headCommit{oid} pullRequest{number}}}} pullRequest(number:$number){id number headRefOid baseRefOid baseRefName state merged mergeCommit{oid} isDraft reviewDecision labels(first:100){pageInfo{hasNextPage} nodes{name}} reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}} mergeQueueEntry{id}}}}`;
 
 const queueSnapshot = async (number: number, request: AdmissionFetch) => {
   const body = await admissionJson(
@@ -212,6 +212,7 @@ export const createForgeAdmissionGitHub = (options: {
           rules.policy.singleton,
         base: snapshot.base,
         baseRef: snapshot.baseRef,
+        candidateBase: snapshot.candidateBase,
         candidateHead: snapshot.candidateHead,
         head: snapshot.head,
         mergeCommit: snapshot.mergeCommit,

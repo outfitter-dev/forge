@@ -246,3 +246,45 @@ test("candidate bindings require an acknowledged entry and the current record sc
     store.withLock(subject, (journal) => journal.read())
   ).rejects.toMatchObject({ code: "invalid" });
 });
+
+test("only a provably unsent attempt can be superseded by fresh requesting intent", async () => {
+  const store = await setup();
+  const replacement = {
+    ...initial,
+    head: "d".repeat(40),
+    requestId: "11234567-0123-4123-8123-012345678901",
+  };
+  await store.withLock(subject, async (journal) => {
+    await expect(
+      journal.write({ ...initial, phase: "unsent" })
+    ).rejects.toMatchObject({ code: "invalid" });
+    await journal.write(initial);
+    await expect(journal.write(replacement)).rejects.toMatchObject({
+      code: "invalid",
+    });
+    await journal.write({ ...initial, phase: "unsent" });
+  });
+  await store.withLock(subject, async (journal) => {
+    const previous = await journal.read();
+    expect(previous?.phase).toBe("unsent");
+    await expect(
+      journal.write({
+        ...initial,
+        phase: "queued",
+        queueEntryId: "MQE_replacement",
+      })
+    ).rejects.toMatchObject({ code: "invalid" });
+    await expect(journal.write(initial)).rejects.toMatchObject({
+      code: "invalid",
+    });
+    await journal.write(replacement);
+    expect(await journal.read()).toEqual(replacement);
+    await journal.write({ ...replacement, phase: "uncertain" });
+    await expect(
+      journal.write({ ...replacement, phase: "unsent" })
+    ).rejects.toMatchObject({ code: "invalid" });
+    await expect(
+      journal.write({ ...replacement, requestId: initial.requestId })
+    ).rejects.toMatchObject({ code: "invalid" });
+  });
+});

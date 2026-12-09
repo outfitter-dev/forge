@@ -34,12 +34,13 @@ const privateEntry = (info: Stats, kind: "directory" | "file"): boolean =>
   (kind === "directory" || info.nlink === 1);
 
 const validProgress = (value: Record<string, unknown>): boolean => {
-  const unacknowledged = ["requesting", "uncertain"].includes(
+  const unacknowledged = ["requesting", "uncertain", "unsent"].includes(
     String(value.phase)
   );
   return (
     [
       "requesting",
+      "unsent",
       "acknowledged",
       "queued",
       "uncertain",
@@ -170,15 +171,22 @@ export const createFileAdmissionStore = (options: {
         write: async (next) => {
           const checked = attempt(next, repository, pullRequest);
           const previous = await read(file, repository, pullRequest);
+          const replacingUnsent = previous?.phase === "unsent";
           if (
-            previous &&
-            (["head", "base", "requestId", "requestedAt"].some(
-              (key) => Reflect.get(previous, key) !== Reflect.get(checked, key)
-            ) ||
-              (previous.queueEntryId !== null &&
-                previous.queueEntryId !== checked.queueEntryId) ||
-              (previous.candidateHead !== null &&
-                previous.candidateHead !== checked.candidateHead))
+            (checked.phase === "unsent" && previous?.phase !== "requesting") ||
+            (replacingUnsent &&
+              (checked.phase !== "requesting" ||
+                checked.requestId === previous.requestId)) ||
+            (previous &&
+              !replacingUnsent &&
+              (["head", "base", "requestId", "requestedAt"].some(
+                (key) =>
+                  Reflect.get(previous, key) !== Reflect.get(checked, key)
+              ) ||
+                (previous.queueEntryId !== null &&
+                  previous.queueEntryId !== checked.queueEntryId) ||
+                (previous.candidateHead !== null &&
+                  previous.candidateHead !== checked.candidateHead)))
           ) {
             return fail("invalid");
           }

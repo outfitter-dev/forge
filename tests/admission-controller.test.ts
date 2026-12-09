@@ -31,6 +31,7 @@ const fixture = () => {
     admissionRulesSatisfied: true,
     base: BASE,
     baseRef: "main",
+    candidateBase: null,
     candidateHead: null,
     head: HEAD,
     mergeCommit: null,
@@ -43,15 +44,17 @@ const fixture = () => {
   const control = { live: true, paused: false };
   const dependencies: AdmissionControllerDependencies = {
     control: () => Promise.resolve({ ...control }),
-    enqueue: (request) => {
+    enqueue: async (request) => {
+      await request.beforeSend();
       requests += 1;
       queue.queued = true;
       queue.queueEntryId = "queue-entry-1";
       queue.candidateHead = "c".repeat(40);
-      return Promise.resolve({
+      queue.candidateBase = BASE;
+      return {
         queueEntryId: "queue-entry-1",
         requestId: request.requestId,
-      });
+      };
     },
     now: () => Date.parse("2026-12-09T18:00:01Z"),
     observe: () => Promise.resolve(structuredClone(input)),
@@ -78,17 +81,18 @@ const fixture = () => {
 describe("bounded admission controller", () => {
   test("persists request intent before expected-head enqueue and reports only queued", async () => {
     const f = fixture();
-    f.dependencies.enqueue = (request) => {
+    f.dependencies.enqueue = async (request) => {
+      await request.beforeSend();
       expect(f.saved()?.phase).toBe("requesting");
       expect(request.expectedHeadOid).toBe(HEAD);
       expect(request.pullRequest).toBe(12);
       expect(f.saved()?.requestId).toBe(request.requestId);
       f.queue.queued = true;
       f.queue.queueEntryId = "queue-entry-1";
-      return Promise.resolve({
+      return {
         queueEntryId: "queue-entry-1",
         requestId: request.requestId,
-      });
+      };
     };
     const outcome = await runAdmissionController(policy, f.dependencies);
     expect(outcome.disposition).toBe("queued");
@@ -115,9 +119,10 @@ describe("bounded admission controller", () => {
 
   test("a lost accepted response stays uncertain without another enqueue", async () => {
     const f = fixture();
-    f.dependencies.enqueue = () => {
+    f.dependencies.enqueue = async (request) => {
+      await request.beforeSend();
       f.queue.queued = true;
-      return Promise.reject(new Error("response lost"));
+      throw new Error("response lost");
     };
     const first = await runAdmissionController(policy, f.dependencies);
     expect(first.disposition).toBe("reconcile-response");
@@ -130,7 +135,10 @@ describe("bounded admission controller", () => {
 
   test("lost response cannot attribute a later external queue or merge", async () => {
     const f = fixture();
-    f.dependencies.enqueue = () => Promise.reject(new Error("response lost"));
+    f.dependencies.enqueue = async (request) => {
+      await request.beforeSend();
+      throw new Error("response lost");
+    };
     await runAdmissionController(policy, f.dependencies);
     f.queue.queued = true;
     f.queue.queueEntryId = "unrelated-manual-entry";
@@ -185,11 +193,10 @@ describe("bounded admission controller", () => {
 
   test("acknowledged entry can become visible after an initial absent read", async () => {
     const f = fixture();
-    f.dependencies.enqueue = (request) =>
-      Promise.resolve({
-        queueEntryId: "delayed-entry",
-        requestId: request.requestId,
-      });
+    f.dependencies.enqueue = async (request) => {
+      await request.beforeSend();
+      return { queueEntryId: "delayed-entry", requestId: request.requestId };
+    };
     const initial = await runAdmissionController(policy, f.dependencies);
     expect(initial.disposition).toBe("reconcile-response");
     expect(f.saved()?.phase).toBe("acknowledged");
@@ -203,11 +210,10 @@ describe("bounded admission controller", () => {
 
   test("acknowledged entry without a witnessed candidate cannot claim a later merge", async () => {
     const f = fixture();
-    f.dependencies.enqueue = (request) =>
-      Promise.resolve({
-        queueEntryId: "entry-a",
-        requestId: request.requestId,
-      });
+    f.dependencies.enqueue = async (request) => {
+      await request.beforeSend();
+      return { queueEntryId: "entry-a", requestId: request.requestId };
+    };
     await runAdmissionController(policy, f.dependencies);
     f.queue.merged = true;
     f.queue.mergeCommit = "c".repeat(40);
@@ -235,17 +241,19 @@ describe("bounded admission controller", () => {
 
   test("a pending candidate can be witnessed later and a changed candidate fails closed", async () => {
     const f = fixture();
-    f.dependencies.enqueue = (request) => {
+    f.dependencies.enqueue = async (request) => {
+      await request.beforeSend();
       f.queue.queued = true;
       f.queue.queueEntryId = "entry-a";
-      return Promise.resolve({
+      return {
         queueEntryId: "entry-a",
         requestId: request.requestId,
-      });
+      };
     };
     await runAdmissionController(policy, f.dependencies);
     expect(f.saved()?.candidateHead).toBeNull();
     f.queue.candidateHead = "c".repeat(40);
+    f.queue.candidateBase = BASE;
     const witnessed = await runAdmissionController(policy, f.dependencies);
     expect(witnessed.disposition).toBe("queued");
     expect(f.saved()?.candidateHead).toBe("c".repeat(40));
@@ -258,7 +266,10 @@ describe("bounded admission controller", () => {
 
   test("uncertain absent response stays unresolved across invocations", async () => {
     const f = fixture();
-    f.dependencies.enqueue = () => Promise.reject(new Error("network lost"));
+    f.dependencies.enqueue = async (request) => {
+      await request.beforeSend();
+      throw new Error("network lost");
+    };
     await runAdmissionController(policy, f.dependencies);
     f.dependencies.enqueue = () => {
       throw new Error("must not retry");
@@ -266,6 +277,114 @@ describe("bounded admission controller", () => {
     const outcome3 = await runAdmissionController(policy, f.dependencies);
     expect(outcome3.disposition).toBe("reconcile-response");
     expect(f.saved()?.phase).toBe("uncertain");
+  });
+
+  test("main advancing to the witnessed candidate waits for the PR merge readback", async () => {
+    const f = fixture();
+    await runAdmissionController(policy, f.dependencies);
+    f.queue.queued = false;
+    f.queue.queueEntryId = null;
+    f.queue.base = "c".repeat(40);
+    const lagged = await runAdmissionController(policy, f.dependencies);
+    expect(lagged.disposition).toBe("await-terminal-checks");
+    expect(lagged.landingConfirmed).toBe(false);
+    expect(f.saved()?.phase).toBe("queued");
+    f.queue.merged = true;
+    f.queue.mergeCommit = "c".repeat(40);
+    f.queue.terminalChecks = "passed";
+    const confirmed = await runAdmissionController(policy, f.dependencies);
+    expect(confirmed.disposition).toBe("landed");
+    expect(confirmed.landingConfirmed).toBe(true);
+  });
+
+  test("a candidate from a wrong or missing approved base never confirms landing", async () => {
+    await Promise.all(
+      [null, "d".repeat(40)].map(async (candidateBase) => {
+        const f = fixture();
+        f.dependencies.enqueue = async (request) => {
+          await request.beforeSend();
+          f.queue.queued = true;
+          f.queue.queueEntryId = "entry-a";
+          f.queue.candidateHead = "c".repeat(40);
+          f.queue.candidateBase = candidateBase;
+          return { queueEntryId: "entry-a", requestId: request.requestId };
+        };
+        const rejected = await runAdmissionController(policy, f.dependencies);
+        expect(rejected.disposition).toBe("dropped");
+        expect(f.saved()?.candidateHead).toBeNull();
+        f.queue.queued = false;
+        f.queue.merged = true;
+        f.queue.mergeCommit = "c".repeat(40);
+        f.queue.candidateBase = BASE;
+        f.queue.terminalChecks = "passed";
+        const terminal = await runAdmissionController(policy, f.dependencies);
+        expect(terminal.disposition).toBe("dropped");
+        expect(terminal.landingConfirmed).toBe(false);
+      })
+    );
+  });
+
+  test("candidate base drift after initial binding remains a terminal failure", async () => {
+    const f = fixture();
+    await runAdmissionController(policy, f.dependencies);
+    f.queue.candidateBase = "d".repeat(40);
+    const drifted = await runAdmissionController(policy, f.dependencies);
+    expect(drifted.disposition).toBe("dropped");
+    f.queue.candidateBase = BASE;
+    f.queue.queued = false;
+    f.queue.merged = true;
+    f.queue.mergeCommit = "c".repeat(40);
+    f.queue.terminalChecks = "passed";
+    const later = await runAdmissionController(policy, f.dependencies);
+    expect(later.disposition).toBe("dropped");
+    expect(later.landingConfirmed).toBe(false);
+  });
+
+  test("known provider preflight failure leaves no intent and permits a complete fresh evaluation", async () => {
+    const f = fixture();
+    const originalEnqueue = f.dependencies.enqueue;
+    f.dependencies.enqueue = () =>
+      Promise.reject(new Error("preflight changed"));
+    const held = await runAdmissionController(policy, f.dependencies);
+    expect(held.disposition).toBe("blocked");
+    expect(f.saved()).toBeNull();
+    let observations = 0;
+    f.dependencies.observe = () => {
+      observations += 1;
+      return Promise.resolve(structuredClone(f.input));
+    };
+    f.dependencies.enqueue = originalEnqueue;
+    const refreshed = await runAdmissionController(policy, f.dependencies);
+    expect(refreshed.disposition).toBe("queued");
+    expect(observations).toBe(1);
+    expect(f.requests()).toBe(1);
+  });
+
+  test("expiry during intent fsync is recorded as provably unsent and may evaluate afresh", async () => {
+    const f = fixture();
+    const originalLock = f.dependencies.withLock;
+    const originalNow = f.dependencies.now;
+    f.dependencies.withLock = (subject, operation) =>
+      originalLock(subject, (store) =>
+        operation({
+          read: store.read,
+          write: async (next) => {
+            await store.write(next);
+            if (next.phase === "requesting") {
+              f.dependencies.now = () => Date.parse("2026-12-09T18:01:00Z");
+            }
+          },
+        })
+      );
+    const held = await runAdmissionController(policy, f.dependencies);
+    expect(held.disposition).toBe("blocked");
+    expect(f.saved()?.phase).toBe("unsent");
+    expect(f.requests()).toBe(0);
+    f.dependencies.now = originalNow;
+    f.dependencies.withLock = originalLock;
+    const fresh = await runAdmissionController(policy, f.dependencies);
+    expect(fresh.disposition).toBe("queued");
+    expect(f.requests()).toBe(1);
   });
 
   test("a dropped candidate remains failed when later checks pass", async () => {
@@ -350,14 +469,15 @@ describe("bounded admission controller", () => {
 
   test("post-request readback must retain the named subject", async () => {
     const f = fixture();
-    f.dependencies.enqueue = (request) => {
+    f.dependencies.enqueue = async (request) => {
+      await request.beforeSend();
       f.queue.pullRequest = 99;
       f.queue.queued = true;
       f.queue.queueEntryId = "queue-entry-1";
-      return Promise.resolve({
+      return {
         queueEntryId: "queue-entry-1",
         requestId: request.requestId,
-      });
+      };
     };
     const outcome = await runAdmissionController(policy, f.dependencies);
     expect(outcome.disposition).toBe("blocked");
@@ -472,7 +592,7 @@ describe("bounded admission controller", () => {
           };
         };
         const outcome = await runAdmissionController(policy, f.dependencies);
-        expect(outcome.disposition).toBe("reconcile-response");
+        expect(outcome.disposition).toBe("blocked");
         expect(sent).toBe(false);
       })
     );

@@ -248,3 +248,54 @@ test("malformed own queue entry cannot match an absent native entry", async () =
     "admission-queue-inconsistent"
   );
 });
+
+test("candidate base readback distinguishes forming, matching and changed-base groups", async () => {
+  const fx = fixture();
+  fx.setQueue(true);
+  fx.queue();
+  const matching = await fx.client().readQueue();
+  expect(matching.candidateBase).toBe(BASE);
+  fx.setCandidateBase(null);
+  const forming = await fx.client().readQueue();
+  expect(forming.candidateBase).toBeNull();
+  fx.setCandidateBase("e".repeat(40));
+  const changed = await fx.client().readQueue();
+  expect(changed.candidateBase).toBe("e".repeat(40));
+  fx.setCandidateBase("malformed");
+  await expect(fx.client().readQueue()).rejects.toThrow("queue.baseCommit.oid");
+});
+
+test("known preflight rejection occurs before the durable-send callback", async () => {
+  const fx = fixture();
+  fx.setQueue(true);
+  fx.setHeld();
+  let durableSendCalls = 0;
+  const request = {
+    beforeSend: () => {
+      durableSendCalls += 1;
+      return Promise.resolve();
+    },
+    expectedBase: BASE,
+    expectedHeadOid: HEAD,
+    pullRequest: 12,
+    requestId: "trial",
+  };
+  await expect(fx.client(true).enqueue(request)).rejects.toThrow(
+    "admission-subject-changed"
+  );
+  expect(durableSendCalls).toBe(0);
+  expect(fx.mutations()).toBe(0);
+  const ready = fixture();
+  ready.setQueue(true);
+  await ready.client(true).enqueue({
+    ...request,
+    beforeSend: () => {
+      expect(ready.mutations()).toBe(0);
+      expect(ready.requests.at(-1)?.url).toContain("/rules/branches/main");
+      durableSendCalls += 1;
+      return Promise.resolve();
+    },
+  });
+  expect(durableSendCalls).toBe(1);
+  expect(ready.mutations()).toBe(1);
+});

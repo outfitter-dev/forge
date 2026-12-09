@@ -21,6 +21,7 @@ export interface AdmissionAttempt {
   requestedAt: string;
   phase:
     | "requesting"
+    | "unsent"
     | "acknowledged"
     | "queued"
     | "uncertain"
@@ -42,6 +43,7 @@ export interface AdmissionQueueReadback {
   merged: boolean;
   mergeCommit: string | null;
   candidateHead: string | null;
+  candidateBase: string | null;
   terminalChecks: "passed" | "pending" | "failed" | "unavailable";
   admissionRulesSatisfied: boolean;
 }

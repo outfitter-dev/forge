@@ -64,6 +64,37 @@ const confirmLanding = async (
   return result("landed", [], landed);
 };
 
+const reconcileQueued = async (
+  attempt: AdmissionAttempt,
+  readback: AdmissionQueueReadback,
+  save: (attempt: AdmissionAttempt) => Promise<void>
+): Promise<AdmissionControllerResult> => {
+  if (
+    (readback.candidateBase !== null &&
+      readback.candidateBase !== attempt.base) ||
+    (readback.candidateHead !== null && readback.candidateBase !== attempt.base)
+  ) {
+    const dropped = { ...attempt, phase: "dropped" as const };
+    await save(dropped);
+    return result("dropped", ["candidate-base-unapproved"], dropped);
+  }
+  if (
+    attempt.candidateHead !== null &&
+    readback.candidateHead !== attempt.candidateHead
+  ) {
+    const dropped = { ...attempt, phase: "dropped" as const };
+    await save(dropped);
+    return result("dropped", ["candidate-head-changed"], dropped);
+  }
+  const queued = {
+    ...attempt,
+    candidateHead: readback.candidateHead,
+    phase: "queued" as const,
+  };
+  await save(queued);
+  return result("queued", ["merge-result-unconfirmed"], queued);
+};
+
 const reconcile = async (
   attempt: AdmissionAttempt,
   readback: AdmissionQueueReadback,
@@ -107,21 +138,14 @@ const reconcile = async (
     return result("blocked", ["landing-readback-contradiction"], attempt);
   }
   if (readback.queued) {
-    if (
-      attempt.candidateHead !== null &&
-      readback.candidateHead !== attempt.candidateHead
-    ) {
-      const dropped = { ...attempt, phase: "dropped" as const };
-      await save(dropped);
-      return result("dropped", ["candidate-head-changed"], dropped);
-    }
-    const queued = {
-      ...attempt,
-      candidateHead: readback.candidateHead,
-      phase: "queued" as const,
-    };
-    await save(queued);
-    return result("queued", ["merge-result-unconfirmed"], queued);
+    return reconcileQueued(attempt, readback, save);
+  }
+  if (
+    attempt.phase === "queued" &&
+    attempt.candidateHead !== null &&
+    readback.base === attempt.candidateHead
+  ) {
+    return result("await-terminal-checks", ["merge-readback-pending"], attempt);
   }
   if (attempt.phase === "queued") {
     const dropped = { ...attempt, phase: "dropped" as const };
@@ -129,6 +153,21 @@ const reconcile = async (
     return result("dropped", ["candidate-dropped"], dropped);
   }
   return result("reconcile-response", ["queue-entry-not-yet-visible"], attempt);
+};
+
+const assertSendAllowed = async (
+  policy: AdmissionControllerPolicy,
+  dependencies: AdmissionControllerDependencies,
+  input: AdmissionRehearsalInput
+): Promise<void> => {
+  const control = await dependencies.control();
+  if (
+    control.paused ||
+    !control.live ||
+    !fresh(input, dependencies.now(), policy.maxObservationAgeMs)
+  ) {
+    throw new Error("Admission held immediately before request");
+  }
 };
 
 const submitAdmission = async (
@@ -150,39 +189,30 @@ const submitAdmission = async (
     requestedAt: new Date(dependencies.now()).toISOString(),
     schemaVersion: 1,
   };
-  // Persist before sending. A worker exit can lose the response, never the intent.
-  await store.write(pending);
-  const finalControl = await dependencies.control();
-  if (
-    finalControl.paused ||
-    !finalControl.live ||
-    !fresh(input, dependencies.now(), policy.maxObservationAgeMs)
-  ) {
-    return result(
-      "reconcile-response",
-      ["intent-held-before-request"],
-      pending
-    );
-  }
+  let intentStarted = false;
+  let mayHaveSent = false;
   let acknowledged: AdmissionAttempt;
   try {
     const receipt = await dependencies.enqueue({
       beforeSend: async () => {
-        const immediateControl = await dependencies.control();
-        if (
-          immediateControl.paused ||
-          !immediateControl.live ||
-          !fresh(input, dependencies.now(), policy.maxObservationAgeMs)
-        ) {
-          throw new Error("Admission held immediately before request");
-        }
+        await assertSendAllowed(policy, dependencies, input);
+        // The transport has completed all read-only preflights. Persist before POST.
+        intentStarted = true;
+        await store.write(pending);
+        // Storage can take long enough to expire evidence or the permit.
+        await assertSendAllowed(policy, dependencies, input);
+        mayHaveSent = true;
       },
       expectedBase: pending.base,
       expectedHeadOid: pending.head,
       pullRequest: policy.pullRequest,
       requestId: pending.requestId,
     });
-    if (receipt.requestId !== pending.requestId || !receipt.queueEntryId) {
+    if (
+      !mayHaveSent ||
+      receipt.requestId !== pending.requestId ||
+      !receipt.queueEntryId
+    ) {
       throw new Error("Admission acknowledgement unavailable");
     }
     acknowledged = {
@@ -192,6 +222,12 @@ const submitAdmission = async (
     };
     await store.write(acknowledged);
   } catch {
+    if (!mayHaveSent) {
+      if (intentStarted) {
+        await store.write({ ...pending, phase: "unsent" });
+      }
+      return result("blocked", ["admission-not-sent"]);
+    }
     await store.write({ ...pending, phase: "uncertain" });
     return result(
       "reconcile-response",
@@ -199,6 +235,7 @@ const submitAdmission = async (
       pending
     );
   }
+
   return reconcile(
     acknowledged,
     await dependencies.readQueue(),
@@ -295,7 +332,8 @@ export const runAdmissionController = (
       if (!validPolicy(policy)) {
         return result("blocked", ["controller-policy-invalid"]);
       }
-      const attempt = await store.read();
+      const saved = await store.read();
+      const attempt = saved?.phase === "unsent" ? null : saved;
       if (
         attempt &&
         (attempt.repository !== policy.repository ||

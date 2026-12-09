@@ -25,6 +25,13 @@ const queueEntries = (queue: unknown) => {
     if (!Number.isSafeInteger(pull.number) || Number(pull.number) < 1) {
       throw new Error("admission-queue-unreadable");
     }
+    const candidateBase =
+      entry.baseCommit === null
+        ? null
+        : commit(
+            record(entry.baseCommit, "queue.baseCommit").oid,
+            "queue.baseCommit.oid"
+          );
     const candidateHead =
       entry.headCommit === null
         ? null
@@ -33,6 +40,7 @@ const queueEntries = (queue: unknown) => {
             "queue.headCommit.oid"
           );
     return {
+      candidateBase,
       candidateHead,
       id: text(entry.id, "queue.id"),
       number: Number(pull.number),
@@ -85,6 +93,7 @@ const ownQueueEntry = (
     throw new Error("admission-queue-inconsistent");
   }
   return {
+    candidateBase: own[0]?.candidateBase ?? null,
     candidateHead: own[0]?.candidateHead ?? null,
     queueEntryId: ids[0] ?? null,
   };
@@ -135,6 +144,7 @@ export const parseAdmissionQueue = (body: unknown, number: number) => {
   return {
     base: tip,
     baseRef: text(pull.baseRefName, "pull.baseRefName"),
+    candidateBase: own.candidateBase,
     candidateHead: own.candidateHead,
     head: commit(pull.headRefOid, "pull.headRefOid"),
     id: text(pull.id, "pull.id"),

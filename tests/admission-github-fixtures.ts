@@ -34,6 +34,7 @@ export const admissionGitHubFixture = () => {
   let mutationResponseLost = false;
   let mutations = 0;
   let candidateHead: unknown = HEAD;
+  let candidateBase: unknown = BASE;
   let malformedOwnEntry = false;
   let strict = true;
   let threadRule = true;
@@ -69,6 +70,8 @@ export const admissionGitHubFixture = () => {
               entries: {
                 nodes: queues.map((entry) => ({
                   ...entry,
+                  baseCommit:
+                    candidateBase === null ? null : { oid: candidateBase },
                   headCommit:
                     candidateHead === null ? null : { oid: candidateHead },
                 })),
@@ -231,6 +234,9 @@ export const admissionGitHubFixture = () => {
     },
     setCandidate: (value: unknown) => {
       candidateHead = value;
+    },
+    setCandidateBase: (value: unknown) => {
+      candidateBase = value;
     },
     setClosed: () => {
       closed = true;
