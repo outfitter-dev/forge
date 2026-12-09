@@ -9,12 +9,14 @@ From the repository root, after `./scripts/bootstrap.sh`:
 ```sh
 bun run forge check
 bun run forge check --config forge.json --base <full-commit-object-id>
+bun run forge check --config examples/checks/forge-linux-v2.json --check typecheck
+bun run forge check --config examples/checks/forge-linux-v2.json --check test
 bun run check:hook
 ```
 
 The same noninteractive command works in an agent session and the CI `check` job. CI still executes checks on every run; a local receipt never skips it. The separate existing evaluator CLI qualification step remains intact.
 
-`forge.json` has exactly these version 1 fields:
+The existing version 1 declaration keeps exactly these fields:
 
 ```json
 {
@@ -24,7 +26,34 @@ The same noninteractive command works in an agent session and the CI `check` job
 }
 ```
 
-The command is an argument vector, without implicit shell expansion. Explicitly call a shell or a product script when needed. There is one aggregate command, no discovery, dependency graph, scheduler, provider interface or retry. Unknown keys and versions are invalid. Repository and check identifiers are bounded labels; do not put secrets in configuration. Receipts store argument-vector and config digests, not argument text. Paths supplied with `--config` resolve against the caller's working directory. Arguments are not taken from CI environment variables implicitly.
+The command is an argument vector, without implicit shell expansion. Explicitly call a shell or a product script when needed. Version 1 keeps its existing single aggregate command and no-selector behavior. Unknown keys and versions are invalid. Repository and check identifiers are bounded labels; do not put secrets in configuration. Receipts store argument-vector and config digests, not argument text. Paths supplied with `--config` resolve against the caller's working directory. Arguments are not taken from CI environment variables implicitly.
+
+Version 2 replaces `check` with a nonempty `checks` array. The [two Linux check fixture](../examples/checks/forge-linux-v2.json) declares independent `typecheck` and `test` commands while the root `forge.json`, hooks, Climb and existing aggregate CI remain on version 1. Each v2 check has exactly `id`, `command` and `requires`; `requires` has exactly `os`, `arch` and `toolchains`.
+
+```json
+{
+  "schemaVersion": 2,
+  "repository": "outfitter-dev/forge",
+  "checks": [
+    {
+      "id": "typecheck",
+      "command": ["bun", "run", "typecheck"],
+      "requires": { "os": "linux", "arch": "x64", "toolchains": ["bun"] }
+    },
+    {
+      "id": "test",
+      "command": ["bun", "run", "test"],
+      "requires": { "os": "linux", "arch": "x64", "toolchains": ["bun"] }
+    }
+  ]
+}
+```
+
+Use `--check <id>` to execute exactly one declared command. Multiple v2 checks without a selector fail before admission with `check-selection-required`; an unknown selector yields `check-id-not-found`. A one-check declaration of either version can omit the selector. Version 1 also accepts its matching explicit ID. Array order creates no dependency or implicit aggregate, and no check is silently skipped because of the local platform. Selection also composes with the existing `--hermetic` option; both flags can be used in either order.
+
+Version 2 accepts 1–64 unique check IDs, each 1–200 ASCII letters, digits, dots, underscores or hyphens, beginning with a letter or digit. Its repository is an owner/name pair of at most 200 characters. Both versions retain argv bounds of 1–128 strings, at most 8192 characters each, no NUL and a nonempty executable. Version 1 keeps its previous bounded-label syntax. Unknown fields and configurations mixing `check` with `checks` are invalid. Queue, launcher, credential, provider and fallback selectors are excluded at every declaration level.
+
+The initial capability catalog accepts `linux` or `darwin`, native architecture `x64` or `arm64`, and the toolchain name `bun`. Toolchain names are unique; an empty list explicitly requests no additional toolchain. Paths, URLs, version selectors and uncatalogued toolchains are invalid. These fields declare product needs. They select no infrastructure and grant no credentials. The local command still records the actual runtime in the existing version 1 command receipt; it does not attest that declared native capabilities were satisfied. Trusted plan admission, route matching and per-check receipt verification belong to the later pilot slices. [FOR-118](https://linear.app/outfitter/issue/FOR-118) implements this boundary under the [accepted design](https://linear.app/outfitter/document/accepted-design-forge-multi-check-declarations-and-capability-routing-042901ae4f45).
 
 `--base` takes an explicit full commit object ID available locally. Supply the intended PR base, or the preceding layer's commit for a stack layer. Forge records that base and its actual merge-base with HEAD. An absent base is `null`, meaning not supplied, never inferred applicability to a PR. Missing objects or merge-base fail before command admission. Stack orchestration, fetching and rebasing belong to callers.
 

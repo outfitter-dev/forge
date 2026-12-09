@@ -4,7 +4,13 @@ import { chmod, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { digest, readConfig, readRegularConfig } from "./check-config.ts";
+import {
+  CheckSelectionError,
+  digest,
+  readConfig,
+  readRegularConfig,
+  selectCheck,
+} from "./check-config.ts";
 import { git, observeSource } from "./check-source.ts";
 import type { CheckReceipt } from "./check-types.ts";
 import type { CheckSandboxContext } from "./evidence-types.ts";
@@ -215,6 +221,7 @@ const observeAfterCheck = async (
 };
 
 export interface RunCheckOptions {
+  checkId?: string;
   hermetic?: boolean;
 }
 
@@ -274,7 +281,8 @@ const prepareCheckAdmission = async (
   base: string | null,
   receipt: CheckReceipt,
   query: (args: string[]) => string,
-  project?: ProjectAdmission
+  project?: ProjectAdmission,
+  checkId?: string
 ): Promise<string[]> => {
   const { config, identity } = await readConfig(
     configFile,
@@ -282,9 +290,10 @@ const prepareCheckAdmission = async (
   );
   receipt.configBefore = identity;
   receipt.repository = config.repository;
+  const selected = selectCheck(config, checkId);
   receipt.check = {
-    commandDigest: digest(JSON.stringify(config.check.command)),
-    id: config.check.id,
+    commandDigest: digest(JSON.stringify(selected.command)),
+    id: selected.id,
   };
   receipt.diagnostic = "source-unavailable";
   if (query(["rev-parse", "--show-prefix"]).trim() !== "") {
@@ -298,7 +307,7 @@ const prepareCheckAdmission = async (
     receipt.diagnostic = "project-admission-mismatch";
     verifyProjectCheckout(query, receipt, project);
   }
-  return config.check.command;
+  return selected.command;
 };
 
 export const runCheck = async (
@@ -322,7 +331,8 @@ export const runCheck = async (
       base,
       receipt,
       query,
-      project
+      project,
+      options?.checkId
     );
     if (options?.hermetic) {
       receipt.diagnostic = "sandbox-setup-failed";
@@ -359,7 +369,10 @@ export const runCheck = async (
       await sandbox?.cleanup();
     }
     await observeAfterCheck(root, configFile, base, receipt, project);
-  } catch {
+  } catch (error) {
+    if (error instanceof CheckSelectionError) {
+      receipt.diagnostic = error.diagnostic;
+    }
     // Fixed codes cannot quote input, command output, credentials, or exceptions.
     if (receipt.admission === "not-started") {
       receipt.completion = "observed";
