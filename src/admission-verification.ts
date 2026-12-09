@@ -175,3 +175,29 @@ export const admissionVerification = (
   }
   return { gateId, peers, reasons, statusIdentity };
 };
+
+/** Uses the same trusted aggregate and App binding for terminal merge-commit readback. */
+export const admissionCommitVerification = (
+  statuses: unknown,
+  checks: unknown,
+  head: string,
+  policy: AdmissionRehearsalPolicy
+): "passed" | "pending" | "failed" | "unavailable" => {
+  requireStatuses(statuses);
+  const status = judgeStatuses(parseStatuses(statuses), policy.buildkite);
+  if (status.kind === "ignore") {
+    return status.reason === "status-pending" ? "pending" : "unavailable";
+  }
+  if (status.outcome !== "passed") {
+    return "failed";
+  }
+  return signedGate(
+    checks,
+    head,
+    status.status.targetUrl,
+    status.status.createdAt,
+    policy.forgeAppId
+  ) === null
+    ? "unavailable"
+    : "passed";
+};

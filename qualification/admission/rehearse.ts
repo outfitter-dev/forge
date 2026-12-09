@@ -1,6 +1,7 @@
 import type { AdmissionRehearsalInput } from "../../src/admission-rehearsal-types.ts";
 import { rehearseAdmission } from "../../src/admission-rehearsal.ts";
 import { digest } from "../../src/check-config.ts";
+import { FORGE_ADMISSION_POLICY } from "../../src/forge-admission-policy.ts";
 
 const [file, ...extra] = Bun.argv.slice(2);
 if (file === undefined || extra.length) {
@@ -28,13 +29,10 @@ if (
 ) {
   throw new Error("Observation pack malformed");
 }
-const decision = rehearseAdmission(input as AdmissionRehearsalInput, {
-  buildkite: { context: "buildkite/forge-check", creatorId: 157_537_426 },
-  forgeAppId: 6_101_844,
-  holdLabel: "forge:hold",
-  repository: "outfitter-dev/forge",
-  trunk: "main",
-});
+const decision = rehearseAdmission(
+  input as AdmissionRehearsalInput,
+  FORGE_ADMISSION_POLICY
+);
 const evaluatedAt = new Date().toISOString();
 console.log(
   JSON.stringify({
