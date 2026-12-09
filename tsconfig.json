@@ -21,7 +21,8 @@
     "tests/**/*.ts",
     "*.config.ts",
     "qualification/climb-*.ts",
-    "qualification/linux-shadow/**/*.ts"
+    "qualification/linux-shadow/**/*.ts",
+    "qualification/admission/**/*.ts"
   ],
   "exclude": ["node_modules", "dist"]
 }

@@ -9,6 +9,7 @@
     "qualification/*.ts",
     "qualification/linux-shadow/execute.ts",
     "qualification/linux-shadow/collect.ts",
+    "qualification/admission/*.ts",
     "scripts/*.ts",
     "src/index.ts",
     "src/buildkite-project-capture-cli.ts",
