@@ -8,7 +8,12 @@ export default defineConfig({
   env: { browser: false, node: true },
   extends: [core],
   globals: { Bun: "readonly" },
-  ignorePatterns: [...(core.ignorePatterns ?? []), "dist/**", "coverage/**"],
+  ignorePatterns: [
+    ...(core.ignorePatterns ?? []),
+    "dist/**",
+    "coverage/**",
+    ".ropes/generated/**",
+  ],
   options: { typeAware: true },
   rules: {
     // A function that has nothing to wait for can still return a promise.

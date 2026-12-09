@@ -28,7 +28,7 @@ export const markdownReport = (stdout: string, exitCode: number): string => {
   if (exitCodeOf(parsed.value) !== exitCode) {
     throw new Error("Ropes exit code disagrees with the check result.");
   }
-  return renderHuman(parsed.value);
+  return renderHuman(parsed.value, { verbose: true });
 };
 
 if (import.meta.main) {

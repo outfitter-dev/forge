@@ -16,7 +16,7 @@ links = true
 enabled = false
 
 # The shared lint, formatter and TypeScript configs. The root configs extend
-# the copies Ropes keeps under `.ropes/configs/presets/`.
+# the copies Ropes keeps under `.ropes/generated/`.
 [lint]
 enabled = true
 preset = true

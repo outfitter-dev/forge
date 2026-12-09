@@ -19,7 +19,7 @@ The proof observes the following cases.
 - Unsupported schemas, missing selected-file work, missing policy or facts, absent source evidence, future evidence, and explicit simulated checks fail qualification.
 - Candidate deadline postponement and pack deactivation can preview a clean result. Restoring the independently captured base policy makes the protected evaluation block.
 - Repairing candidate source is evaluated and produces a clean result, while its changed source evidence cannot reuse the original qualification. Changed and missing dependency facts receive fresh evaluations and fail the original facts binding.
-- Forge's Markdown report parses and renders both actual v6 outcomes with their matching exits.
+- Forge's Markdown report parses and renders both actual v8 outcomes with their matching exits.
 
 The clock and local producer are controlled fixtures. The proof establishes local consumer behavior and preserves the existing production Markdown consumer. The original five pilot proofs are tracked separately in [ROPE-23](https://linear.app/outfitter/issue/ROPE-23).
 

@@ -9,6 +9,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { parsePlan } from "@ropes/core";
+
 import { cli, fixture, gitFixture } from "./check-fixtures.ts";
 
 const roots: string[] = [];
@@ -156,8 +158,13 @@ test("Ropes keeps local link checks on the dated session closeout", () => {
   if (result.exitCode !== 0) {
     throw new Error(result.stderr.toString());
   }
-  const plan: unknown = JSON.parse(result.stdout.toString());
-  expect(plan).toMatchObject({
+  const raw: unknown = JSON.parse(result.stdout.toString());
+  const parsed = parsePlan(raw);
+  expect(parsed.ok).toBe(true);
+  if (!parsed.ok) {
+    throw new Error(JSON.stringify(parsed.error));
+  }
+  expect(parsed.value).toMatchObject({
     paths: [
       {
         path: "README.md",
@@ -259,27 +266,16 @@ test("the blocking Ropes check plans the shipped canary, workflows and root conf
     { cwd: source }
   );
   expect(explained.exitCode).toBe(0);
-  const plan: unknown = JSON.parse(explained.stdout.toString());
+  const raw: unknown = JSON.parse(explained.stdout.toString());
+  const parsed = parsePlan(raw);
+  expect(parsed.ok).toBe(true);
+  if (!parsed.ok) {
+    throw new Error(JSON.stringify(parsed.error));
+  }
   const planned = new Set<string>();
-  if (
-    typeof plan === "object" &&
-    plan !== null &&
-    "batches" in plan &&
-    Array.isArray(plan.batches)
-  ) {
-    for (const batch of plan.batches) {
-      if (
-        typeof batch === "object" &&
-        batch !== null &&
-        "paths" in batch &&
-        Array.isArray(batch.paths)
-      ) {
-        for (const entry of batch.paths) {
-          if (typeof entry === "string") {
-            planned.add(entry);
-          }
-        }
-      }
+  for (const batch of parsed.value.batches) {
+    for (const entry of batch.paths) {
+      planned.add(entry);
     }
   }
   expect([...planned].toSorted()).toEqual(representative.toSorted());
