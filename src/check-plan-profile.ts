@@ -12,7 +12,7 @@ const name = (value: unknown): value is string =>
 const hash = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f0-9]{64}$/u.test(value);
 
-export const validRequirements = (value: unknown): boolean =>
+const validRequirements = (value: unknown): boolean =>
   isRecord(value) &&
   exact(value, ["os", "arch", "toolchains"]) &&
   (value.os === "linux" || value.os === "darwin") &&
