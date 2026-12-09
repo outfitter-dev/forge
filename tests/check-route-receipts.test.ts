@@ -6,7 +6,10 @@ import { digest } from "../src/check-config.ts";
 import { planDigest } from "../src/check-plan-profile.ts";
 import { aggregateCheckResults } from "../src/check-results.ts";
 import type { CheckReceipt } from "../src/check-types.ts";
-import { normalizeCheckReceipts } from "../src/normalize-check-receipts.ts";
+import {
+  normalizeCheckReceipts,
+  normalizeTieredCheckReceipts,
+} from "../src/normalize-check-receipts.ts";
 import { runCheck, receiptExitCode } from "../src/run-check.ts";
 import { policyV2 } from "./agent-review-fixtures.ts";
 import { fixture, gitFixture, receipt } from "./check-fixtures.ts";
@@ -45,6 +48,36 @@ test("new admission evidence rejects historical route-less receipts", () => {
     )
   ).toBe(true);
 });
+
+test.each([
+  { attemptId: uuid(40), id: "linux-hosted", jobId: uuid(41) },
+  { attemptId: uuid(99), id: "unissued", jobId: uuid(99) },
+  null,
+  "invalid",
+])(
+  "legacy normalizers cannot discard supplied issuance metadata %j",
+  (route) => {
+    const value = { ...receipt(), route };
+    const result = normalizeCheckReceipts([value], {
+      checks: { build: "check", lint: "check", test: "check" },
+      provenance: policyV2().verification,
+      pullRequest: 1,
+    });
+    const tiered = normalizeTieredCheckReceipts([value], {
+      checks: [],
+      provenance: policyV2().verification,
+      pullRequest: 1,
+    });
+    expect(result).toEqual({
+      checks: [],
+      rejected: [{ code: "route-unverified", index: 0 }],
+    });
+    expect(tiered).toEqual({
+      checks: [],
+      rejected: [{ code: "route-unverified", index: 0 }],
+    });
+  }
+);
 
 test.each(["id", "jobId", "attemptId"] as const)(
   "receipt route %s must match trusted issuance",

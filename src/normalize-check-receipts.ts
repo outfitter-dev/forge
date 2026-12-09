@@ -27,6 +27,7 @@ export interface CheckReceiptExpectation {
 /** Why a receipt produced no evidence. */
 export type CheckReceiptRejectionCode =
   | "malformed-receipt"
+  | "route-unverified"
   | "repository-missing"
   | "repository-invalid"
   | "check-unmapped"
@@ -163,6 +164,9 @@ const normalize = (
 ): CheckEvidence[] | CheckReceiptRejectionCode => {
   if (!isCheckReceiptObservation(receipt)) {
     return "malformed-receipt";
+  }
+  if ("route" in receipt) {
+    return "route-unverified";
   }
   const { check, receiptId, repository, sourceAfter, sourceBefore } = receipt;
   if (repository === null) {
@@ -359,6 +363,9 @@ const normalizeTiered = (
 ): TieredCheckEvidence[] | CheckReceiptRejectionCode => {
   if (!isCheckReceiptObservation(receipt)) {
     return "malformed-receipt";
+  }
+  if ("route" in receipt) {
+    return "route-unverified";
   }
   const { check, receiptId, repository, sourceAfter, sourceBefore } = receipt;
   if (repository === null) {
