@@ -33,6 +33,36 @@ test("renders a validated Ropes result with its outcome and exit", () => {
   );
 });
 
+test("renders all finding locations in verbose mode without truncating past five per rule", () => {
+  const sixFindings = Array.from({ length: 6 }, (_, index) => ({
+    fixable: false,
+    message: `Finding ${index + 1}`,
+    path: "README.md",
+    range: { start: { column: 1, line: index + 10 } },
+    rule: "MD022",
+    severity: "error",
+    source: "rumdl",
+  }));
+  const crowded = {
+    ...frame,
+    outcome: "findings",
+    steps: [
+      {
+        adapter: "rumdl",
+        findings: sixFindings,
+        path: "README.md",
+        status: "findings",
+      },
+    ],
+  };
+  const rendered = markdownReport(JSON.stringify(crowded), 1);
+  for (let index = 0; index < 6; index += 1) {
+    expect(rendered).toContain(`${index + 10}:1`);
+    expect(rendered).toContain(`Finding ${index + 1}`);
+  }
+  expect(rendered).not.toContain("--verbose");
+});
+
 test("decodes schema-8 wire-normalized results with passed batch summaries and rejects malformed wire indices", () => {
   const wireClean = {
     outcome: "clean",
