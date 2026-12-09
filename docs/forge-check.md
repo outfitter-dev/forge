@@ -134,3 +134,7 @@ Every cause is currently `unclassified`; this producer has no evidence rule esta
 The caller owns authentication and collection. Read trusted configuration from the admitted base Git object and policy from trusted orchestration outside the proposed checkout. A path name or matching digest supplies no provenance. The optional `VerifiedCheckPlanApproval` is an already authenticated owner decision bound to the exact repository, head, base, subject kind, proposed configuration digest and policy digest. An ordinary declaration edit cannot create that approval. A changed head, base, config or policy needs a newly bound plan and approval.
 
 The plan's `configDigest` identifies the protected configuration used for the selected commands. `proposedConfigDigest` records the proposal independently. A runner must execute those frozen commands using the protected configuration; selecting the proposal's edited command by ID would break the trust boundary. The v1 compatibility profile supplies explicit legacy capabilities and retains the original argv. Shape validation and plan creation do not authenticate a check result or authorize publication. Per-check evidence verification and hosted shadow qualification own those later boundaries.
+
+## Fresh nested checks
+
+[Fresh verdicts and reusable outputs](fresh-checks.md) records the cache policy, per-adapter Ropes reporting and the two-attempt authoritative execution review. A new outer receipt alone does not establish fresh nested lint or test execution.

@@ -164,6 +164,10 @@ test("the report command preserves a finding exit and surfaces an empty result",
   try {
     mkdirSync(path.join(root, "src"));
     copyFileSync(path.join(source, entry), path.join(root, entry));
+    copyFileSync(
+      path.join(source, "src/ropes-result.ts"),
+      path.join(root, "src/ropes-result.ts")
+    );
     symlinkSync(
       path.join(source, "node_modules"),
       path.join(root, "node_modules")
