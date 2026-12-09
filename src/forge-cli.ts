@@ -23,7 +23,7 @@ import {
 } from "./run-release-version.ts";
 
 const CHECK_USAGE =
-  "Usage: forge check [--config <file>] [--base <commit-oid>] [--hermetic]";
+  "Usage: forge check [--config <file>] [--base <commit-oid>] [--check <id>] [--hermetic]";
 
 const inputError = (diagnostic: string): void => {
   console.log(
@@ -40,6 +40,7 @@ const check = async (args: string[]): Promise<void> => {
   let config = "forge.json";
   let base: string | null = null;
   let hermetic = false;
+  let checkId: string | undefined;
   const seen = new Set<string>();
   while (args.length > 0) {
     const flag = args.shift();
@@ -59,6 +60,8 @@ const check = async (args: string[]): Promise<void> => {
     }
     if (flag === "--config") {
       config = value;
+    } else if (flag === "--check") {
+      checkId = value;
     } else if (flag === "--base") {
       base = value;
     } else {
@@ -71,7 +74,10 @@ const check = async (args: string[]): Promise<void> => {
     path.resolve(config),
     base,
     undefined,
-    hermetic ? { hermetic: true } : undefined
+    {
+      ...(hermetic ? { hermetic: true } : {}),
+      ...(checkId === undefined ? {} : { checkId }),
+    }
   );
   console.log(JSON.stringify(receipt));
   process.exitCode = receiptExitCode(receipt);

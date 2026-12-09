@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 2,
+  "repository": "outfitter-dev/forge",
+  "checks": [
+    {
+      "id": "typecheck",
+      "command": ["bun", "run", "typecheck"],
+      "requires": { "os": "linux", "arch": "x64", "toolchains": ["bun"] }
+    },
+    {
+      "id": "test",
+      "command": ["bun", "run", "test"],
+      "requires": { "os": "linux", "arch": "x64", "toolchains": ["bun"] }
+    }
+  ]
+}

@@ -120,6 +120,9 @@ test("the Codex collector policy is the adopted entry", () => {
 
 test("the repository and every verification gate's check come from forge.json", async () => {
   const { config } = await readConfig(path.join(root, "forge.json"));
+  if (config.schemaVersion !== 1) {
+    throw new Error("The current aggregate remains version 1");
+  }
   const policy = committed();
   expect(policy.evidence.repository).toBe(config.repository);
   expect(policy.checks).toStrictEqual({

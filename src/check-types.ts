@@ -1,11 +1,36 @@
 import type { CheckSandboxContext } from "./evidence-types.ts";
 
-/** Local observations, never authenticated proof or permission to reuse a check. */
-export interface ProjectConfig {
+export const TOOLCHAIN_NAMES = ["bun"] as const;
+export type ToolchainName = (typeof TOOLCHAIN_NAMES)[number];
+
+export interface CheckRequirements {
+  os: "linux" | "darwin";
+  arch: "x64" | "arm64";
+  toolchains: ToolchainName[];
+}
+
+export interface DeclaredCheck {
+  id: string;
+  command: string[];
+}
+
+export interface ProjectCheckV2 extends DeclaredCheck {
+  requires: CheckRequirements;
+}
+
+export interface ProjectConfigV1 {
   schemaVersion: 1;
   repository: string;
-  check: { id: string; command: string[] };
+  check: DeclaredCheck;
 }
+
+export interface ProjectConfigV2 {
+  schemaVersion: 2;
+  repository: string;
+  checks: ProjectCheckV2[];
+}
+
+export type ProjectConfig = ProjectConfigV1 | ProjectConfigV2;
 
 /** Current observations refuse submodules and assume-unchanged/skip-worktree entries. */
 export interface CheckSource {
