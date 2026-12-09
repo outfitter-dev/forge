@@ -11,7 +11,7 @@ export interface ProjectAdmission {
   launcher?: string;
   /** Host-owned receipt directory outside the writable project checkout. */
   recordingRoot?: string;
-  /** Independently prepared immutable dependencies, linked at node_modules. */
+  /** Independently prepared immutable dependencies at node_modules. */
   dependencyDirectory?: string;
 }
 
@@ -27,6 +27,7 @@ export const verifyProjectCheckout = (
     "--others",
     "--ignored",
     "--exclude-standard",
+    "--directory",
     "-z",
   ])
     .split("\0")
@@ -35,8 +36,10 @@ export const verifyProjectCheckout = (
   const link = path.join(root, "node_modules");
   const ignoredAllowed =
     dependencies !== undefined &&
-    ignored.every((name) => name === "node_modules") &&
-    lstatSync(link).isSymbolicLink() &&
+    ignored.every(
+      (name) => name === "node_modules" || name === "node_modules/"
+    ) &&
+    (lstatSync(link).isSymbolicLink() || lstatSync(link).isDirectory()) &&
     realpathSync(link) === realpathSync(dependencies);
   if (
     !source?.base ||

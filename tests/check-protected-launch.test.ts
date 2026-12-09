@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import {
   mkdtempSync,
+  mkdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -19,42 +20,53 @@ afterEach(() => {
   }
 });
 
-test("permits only the independently named dependency link among ignored inputs", async () => {
-  const root = fixture();
-  const dependencies = mkdtempSync(path.join(tmpdir(), "forge-dependencies-"));
-  const recordingRoot = mkdtempSync(path.join(tmpdir(), "forge-recording-"));
-  roots.push(root, dependencies, recordingRoot);
-  writeFileSync(path.join(root, ".gitignore"), "ignored\nnode_modules\n");
-  gitFixture(root, "add", ".gitignore");
-  gitFixture(root, "commit", "-qm", "declare installed dependencies");
-  const head = gitFixture(root, "rev-parse", "HEAD");
-  symlinkSync(dependencies, path.join(root, "node_modules"));
-  const admission = {
-    dependencyDirectory: dependencies,
-    head,
-    recordingRoot,
-    repository: "example/project",
-    toolPath: `${path.dirname(process.execPath)}:/usr/bin:/bin`,
-  };
-  const passed = await runCheck(
-    root,
-    path.join(root, "forge.json"),
-    head,
-    admission
-  );
-  expect(passed.diagnostic).toBe("command-passed");
-  expect(passed.outcome).toBe("passed");
-  expect(passed.evidence).toBe("stable");
-  writeFileSync(path.join(root, "ignored"), "unadmitted source input");
-  const refused = await runCheck(
-    root,
-    path.join(root, "forge.json"),
-    head,
-    admission
-  );
-  expect(refused.admission).toBe("not-started");
-  expect(refused.diagnostic).toBe("project-admission-mismatch");
-});
+test.each(["directory", "link"])(
+  "permits only independently named dependencies (%s) among ignored inputs",
+  async (kind) => {
+    const root = fixture();
+    const dependencies =
+      kind === "link"
+        ? mkdtempSync(path.join(tmpdir(), "forge-dependencies-"))
+        : path.join(root, "node_modules");
+    const recordingRoot = mkdtempSync(path.join(tmpdir(), "forge-recording-"));
+    roots.push(root, dependencies, recordingRoot);
+    writeFileSync(path.join(root, ".gitignore"), "ignored\nnode_modules\n");
+    gitFixture(root, "add", ".gitignore");
+    gitFixture(root, "commit", "-qm", "declare installed dependencies");
+    const head = gitFixture(root, "rev-parse", "HEAD");
+    if (kind === "link") {
+      symlinkSync(dependencies, path.join(root, "node_modules"));
+    } else {
+      mkdirSync(dependencies);
+      writeFileSync(path.join(dependencies, "package.json"), "{}");
+    }
+    const admission = {
+      dependencyDirectory: dependencies,
+      head,
+      recordingRoot,
+      repository: "example/project",
+      toolPath: `${path.dirname(process.execPath)}:/usr/bin:/bin`,
+    };
+    const passed = await runCheck(
+      root,
+      path.join(root, "forge.json"),
+      head,
+      admission
+    );
+    expect(passed.diagnostic).toBe("command-passed");
+    expect(passed.outcome).toBe("passed");
+    expect(passed.evidence).toBe("stable");
+    writeFileSync(path.join(root, "ignored"), "unadmitted source input");
+    const refused = await runCheck(
+      root,
+      path.join(root, "forge.json"),
+      head,
+      admission
+    );
+    expect(refused.admission).toBe("not-started");
+    expect(refused.diagnostic).toBe("project-admission-mismatch");
+  }
+);
 
 test("the trusted parent dispatches checkout tools and the original command through its launcher", async () => {
   const root = fixture("process.exit(0)");

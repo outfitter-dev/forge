@@ -10,6 +10,8 @@ Each build is admitted by an operator with an exact source commit and `FORGE_SHA
 
 The protected parent owns source, Git metadata, installed dependencies, launcher and receipt storage. Every checkout-tool invocation and product command passes through a fixed launcher that clears the environment, supplementary groups and privilege escalation before execution under a fresh job-specific account. The bootstrap refuses accessible parent credentials, agent sockets and mutable protected paths. Temporary fixtures remain available under `/tmp`. Source and dependency fingerprints are audited before and after execution.
 
+Dependencies are installed from the trusted manifest and lockfile in a separate staging directory, then moved into the proposal's `node_modules` before root custody. Keeping the actual immutable directory inside the checkout preserves Ropes' own dependency-installation guard. Admission permits only that independently named dependency directory among ignored inputs; the normal project runner continues to reject ignored inputs without this explicit host admission. Product commands use ordinary `umask 022` so permission-sensitive tests retain their intended fixtures, while protected parent storage retains `umask 077` and explicit private modes.
+
 The parent records the native Linux architecture, protected Bun process architecture/version, exact plan, check/attempt identity, command completion and hashes of the exact receipt bytes. It uploads the protected `receipt.json`, `capture.json`, `admission.json` and `isolation.json` for its own step. Product-generated files cannot substitute for this capture.
 
 ## Independent collection

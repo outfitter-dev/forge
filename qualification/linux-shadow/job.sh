@@ -16,6 +16,7 @@ trusted_revision="${3:?missing protected revision}"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export BUN_INSTALL=/opt/bun
 curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat "$trusted_root/.bun-version")"
+ln -sfT bun /opt/bun/bin/bunx
 chmod -R a+rX,go-w /opt/bun
 project_identity="${BUILDKITE_JOB_ID//-/}"
 project_user="forge-${project_identity:0:24}"
@@ -34,6 +35,7 @@ chown "$project_uid:$project_gid" "$project_root"
 launcher="$execution_root/project-launcher"
 cat > "$launcher" <<EOF
 #!/bin/sh
+umask 022
 exec /usr/bin/setpriv --reuid=$project_uid --regid=$project_gid --clear-groups --no-new-privs /usr/bin/env -i PATH=/opt/bun/bin:/usr/bin:/bin GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "\$@"
 EOF
 chmod 0555 "$launcher"
@@ -51,12 +53,11 @@ chown "$project_uid:$project_gid" "$dependency_root"
 cd "$dependency_root"
 "$launcher" /usr/bin/env HOME="$project_home" /opt/bun/bin/bun install --frozen-lockfile --ignore-scripts
 cd "$trusted_root"
-ln -sT "$dependency_root/node_modules" "$trusted_root/node_modules"
+[[ ! -e "$project_root/node_modules" && ! -L "$project_root/node_modules" ]]
+mv -T "$dependency_root/node_modules" "$project_root/node_modules"
+ln -sT "$project_root/node_modules" "$dependency_root/node_modules"
+ln -sT "$project_root/node_modules" "$trusted_root/node_modules"
 /opt/bun/bin/bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig qualification/linux-shadow/execute.ts --outfile "$execution_root/supervisor"
-ln -sT "$dependency_root/node_modules" "$project_root/node_modules"
-# Forge ignores node_modules/ as a directory; the protected dependency link is
-# admitted separately and must not become an untracked source input.
-printf '\n/node_modules\n' >> "$project_root/.git/info/exclude"
 
 # Project commands can read source and dependencies, and write temporary fixtures.
 chown -R root:root "$trusted_root" "$project_root" "$execution_root"
