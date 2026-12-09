@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import type { AdmissionObservation } from "../src/admission-rehearsal-types.ts";
+import type {
+  AdmissionObservation,
+  AdmissionRehearsalInput,
+} from "../src/admission-rehearsal-types.ts";
 import { rehearseAdmission } from "../src/admission-rehearsal.ts";
 import {
   admissionObservation,
@@ -275,3 +278,46 @@ test("brokered captures bracket the run and retain explicit age diagnostics", ()
   subject.after.threads.observedAt = "2026-12-09T17:59:59Z";
   expect(rehearseAdmission(input, rehearsalPolicy).eligiblePrefix).toEqual([]);
 });
+
+test("a malformed newer trusted status cannot disappear behind older green evidence", () => {
+  const observation = admissionObservation();
+  (observation.statuses as unknown[]).unshift({
+    ...rawStatus(observation),
+    created_at: "2026-12-09T18:00:00Z",
+    state: undefined,
+  });
+  const result = rehearseAdmission(rehearsal([observation]), rehearsalPolicy);
+  expect(result.eligiblePrefix).toEqual([]);
+  expect(result.layers[0]?.reasons).toContain("admission-statuses-malformed");
+});
+
+test("same-head peers need explicit draft and complete label observations", () => {
+  for (const fields of [
+    { draft: undefined },
+    { labels: undefined },
+    { draft: 0, labels: [] },
+  ]) {
+    const observation = admissionObservation();
+    (observation.headPullRequests as unknown[]).push({
+      ...rawPull(observation),
+      number: 99,
+      ...fields,
+    });
+    const result = rehearseAdmission(rehearsal([observation]), rehearsalPolicy);
+    expect(result.eligiblePrefix).toEqual([]);
+    expect(result.layers[0]?.reasons).toContain("admission-peers-malformed");
+  }
+});
+
+test.each([undefined, null, 0])(
+  "unknown operator pause %p never becomes unpaused",
+  (paused) => {
+    const input = {
+      ...rehearsal(),
+      paused,
+    } as unknown as AdmissionRehearsalInput;
+    const result = rehearseAdmission(input, rehearsalPolicy);
+    expect(result.eligiblePrefix).toEqual([]);
+    expect(result.reasons).toContain("operator-state-unavailable");
+  }
+);

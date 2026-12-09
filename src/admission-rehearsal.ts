@@ -6,6 +6,17 @@ import type {
   RehearsalLayer,
 } from "./admission-rehearsal-types.ts";
 import { digest } from "./check-config.ts";
+import { isRecord } from "./github-response.ts";
+
+const validDelivery = (value: unknown): boolean =>
+  value === null ||
+  (isRecord(value) &&
+    typeof value.id === "string" &&
+    value.id.length > 0 &&
+    typeof value.head === "string" &&
+    /^[a-f0-9]{40}$/u.test(value.head) &&
+    typeof value.base === "string" &&
+    /^[a-f0-9]{40}$/u.test(value.base));
 
 const interval = (before: string | undefined, after: string): number | null => {
   const value = Date.parse(after) - Date.parse(before ?? "");
@@ -111,6 +122,12 @@ const contextReasons = (
   first: RehearsalLayer | undefined
 ): string[] => {
   const reasons: string[] = [];
+  if (typeof input.paused !== "boolean") {
+    reasons.push("operator-state-unavailable");
+  }
+  if (!validDelivery(input.delivery)) {
+    reasons.push("delivery-invalid");
+  }
   if (
     input.delivery &&
     (input.delivery.head !== first?.head || input.delivery.base !== first?.base)

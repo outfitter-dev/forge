@@ -22,7 +22,9 @@ if (
   input === null ||
   !("subjects" in input) ||
   !Array.isArray(input.subjects) ||
-  input.subjects.length > 10
+  input.subjects.length > 10 ||
+  !("paused" in input) ||
+  typeof input.paused !== "boolean"
 ) {
   throw new Error("Observation pack malformed");
 }

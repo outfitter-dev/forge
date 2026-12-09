@@ -1,0 +1,177 @@
+import type {
+  AdmissionObservation,
+  AdmissionRehearsalPolicy,
+} from "./admission-rehearsal-types.ts";
+import { judgeStatuses, parseStatuses } from "./gate-service/status.ts";
+import { decide, headPullRequests } from "./gate-service/verdict.ts";
+import type { GitHubPullRequest } from "./github-pull-request-types.ts";
+import { isRecord } from "./github-response.ts";
+
+const instant = (v: unknown): v is string =>
+  typeof v === "string" && Number.isFinite(Date.parse(v));
+
+/** Admission cannot silently discard unknown newer evidence as the display parser does. */
+const requireStatuses = (raw: unknown): void => {
+  if (
+    !Array.isArray(raw) ||
+    !raw.every(
+      (s) =>
+        isRecord(s) &&
+        typeof s.context === "string" &&
+        ["pending", "success", "failure", "error"].includes(
+          s.state as string
+        ) &&
+        instant(s.created_at) &&
+        isRecord(s.creator) &&
+        Number.isSafeInteger(s.creator.id) &&
+        Number(s.creator.id) > 0
+    )
+  ) {
+    throw new Error("admission-statuses-malformed");
+  }
+};
+
+const requirePeers = (raw: unknown, head: string, repository: string): void => {
+  if (!Array.isArray(raw)) {
+    throw new TypeError("admission-peers-malformed");
+  }
+  for (const p of raw) {
+    if (
+      !isRecord(p) ||
+      !Number.isSafeInteger(p.number) ||
+      Number(p.number) < 1 ||
+      !["open", "closed"].includes(p.state as string)
+    ) {
+      throw new Error("admission-peers-malformed");
+    }
+    if (p.state !== "open") {
+      continue;
+    }
+    if (
+      !isRecord(p.head) ||
+      typeof p.head.sha !== "string" ||
+      !isRecord(p.head.repo) ||
+      typeof p.head.repo.full_name !== "string"
+    ) {
+      throw new Error("admission-peers-malformed");
+    }
+    if (p.head.sha !== head || p.head.repo.full_name !== repository) {
+      continue;
+    }
+    if (
+      typeof p.draft !== "boolean" ||
+      !Array.isArray(p.labels) ||
+      !p.labels.every(
+        (label) => isRecord(label) && typeof label.name === "string"
+      )
+    ) {
+      throw new Error("admission-peers-malformed");
+    }
+  }
+};
+
+const signedGate = (
+  raw: unknown,
+  head: string,
+  target: string | null,
+  statusTime: string,
+  appId: number
+) => {
+  if (!Array.isArray(raw)) {
+    return null;
+  }
+  const candidates = raw.filter(
+    (c) =>
+      isRecord(c) &&
+      isRecord(c.app) &&
+      c.app.id === appId &&
+      c.name === "Forge gate" &&
+      c.head_sha === head
+  );
+  if (
+    candidates.some((c) => !Number.isSafeInteger(c.id) || c.id <= 0) ||
+    new Set(candidates.map((c) => c.id)).size !== candidates.length
+  ) {
+    return null;
+  }
+  const [check] = candidates.toSorted((a, b) => Number(b.id) - Number(a.id));
+  return check &&
+    typeof target === "string" &&
+    check.external_id === `status:${head}` &&
+    check.status === "completed" &&
+    check.conclusion === "success" &&
+    check.details_url === target &&
+    instant(check.completed_at) &&
+    Date.parse(check.completed_at) >= Date.parse(statusTime)
+    ? check.id
+    : null;
+};
+
+export const admissionVerification = (
+  observation: AdmissionObservation,
+  policy: AdmissionRehearsalPolicy,
+  pull: GitHubPullRequest
+) => {
+  try {
+    requireStatuses(observation.statuses);
+    requirePeers(
+      observation.headPullRequests,
+      pull.head.sha,
+      policy.repository
+    );
+  } catch (error) {
+    const code =
+      error instanceof Error &&
+      ["admission-statuses-malformed", "admission-peers-malformed"].includes(
+        error.message
+      )
+        ? error.message
+        : "admission-verification-unreadable";
+    return { gateId: null, peers: [], reasons: [code], statusIdentity: null };
+  }
+  const status = judgeStatuses(
+    parseStatuses(observation.statuses),
+    policy.buildkite
+  );
+  const peers = headPullRequests(
+    observation.headPullRequests,
+    policy.repository,
+    pull.head.sha
+  );
+  const reasons: string[] = [];
+  if (!peers.some((p) => p.number === pull.number)) {
+    reasons.push("head-membership-unavailable");
+  }
+  let statusIdentity: unknown = null;
+  let gateId: number | null = null;
+  if (status.kind === "report") {
+    reasons.push(
+      ...decide(
+        status.outcome,
+        [
+          ...peers,
+          {
+            draft: pull.draft,
+            labels: pull.labels.map((label) => label.name),
+            number: pull.number,
+          },
+        ],
+        policy.holdLabel
+      ).blockers
+    );
+    statusIdentity = status.status;
+    gateId = signedGate(
+      observation.checkRuns,
+      pull.head.sha,
+      status.status.targetUrl,
+      status.status.createdAt,
+      policy.forgeAppId
+    );
+    if (gateId === null) {
+      reasons.push("current-signed-gate-unavailable");
+    }
+  } else {
+    reasons.push(status.reason);
+  }
+  return { gateId, peers, reasons, statusIdentity };
+};

@@ -2,9 +2,8 @@ import type {
   AdmissionObservation,
   AdmissionRehearsalPolicy,
 } from "./admission-rehearsal-types.ts";
+import { admissionVerification } from "./admission-verification.ts";
 import { digest } from "./check-config.ts";
-import { judgeStatuses, parseStatuses } from "./gate-service/status.ts";
-import { decide, headPullRequests } from "./gate-service/verdict.ts";
 import { isRecord } from "./github-response.ts";
 import {
   parsePullRequest,
@@ -14,45 +13,6 @@ import {
 const SHA = /^[a-f0-9]{40}$/u;
 const instant = (value: unknown): value is string =>
   typeof value === "string" && Number.isFinite(Date.parse(value));
-
-/** Current Forge App output must describe the very Buildkite status selected. */
-const signedGate = (
-  raw: unknown,
-  head: string,
-  target: string | null,
-  statusTime: string,
-  appId: number
-) => {
-  if (!Array.isArray(raw)) {
-    return null;
-  }
-  const candidates = raw.filter(
-    (c) =>
-      isRecord(c) &&
-      isRecord(c.app) &&
-      c.app.id === appId &&
-      c.name === "Forge gate" &&
-      c.head_sha === head
-  );
-  if (
-    candidates.some((c) => !Number.isSafeInteger(c.id) || c.id <= 0) ||
-    new Set(candidates.map((c) => c.id)).size !== candidates.length
-  ) {
-    return null;
-  }
-  const checks = candidates.toSorted((a, b) => Number(b.id) - Number(a.id));
-  const [check] = checks;
-  return check &&
-    typeof target === "string" &&
-    check.external_id === `status:${head}` &&
-    check.status === "completed" &&
-    check.conclusion === "success" &&
-    check.details_url === target &&
-    instant(check.completed_at) &&
-    Date.parse(check.completed_at) >= Date.parse(statusTime)
-    ? check.id
-    : null;
-};
 
 const requireSource = (
   observation: AdmissionObservation,
@@ -165,49 +125,13 @@ export const observeAdmission = (
   if (pull.base.sha !== base || observation.mergeBase !== base) {
     reasons.push("base-refresh-required");
   }
-  const status = judgeStatuses(
-    parseStatuses(observation.statuses),
-    policy.buildkite
-  );
-  const peers = headPullRequests(
-    observation.headPullRequests,
-    policy.repository,
-    head
-  );
-  if (!peers.some((p) => p.number === pull.number)) {
-    reasons.push("head-membership-unavailable");
-  }
-  let statusIdentity: unknown = null;
-  let gateId: number | null = null;
-  if (status.kind === "report") {
-    reasons.push(
-      ...decide(
-        status.outcome,
-        [
-          ...peers,
-          {
-            draft: pull.draft,
-            labels: pull.labels.map((label) => label.name),
-            number: pull.number,
-          },
-        ],
-        policy.holdLabel
-      ).blockers
-    );
-    statusIdentity = status.status;
-    gateId = signedGate(
-      observation.checkRuns,
-      head,
-      status.status.targetUrl,
-      status.status.createdAt,
-      policy.forgeAppId
-    );
-    if (gateId === null) {
-      reasons.push("current-signed-gate-unavailable");
-    }
-  } else {
-    reasons.push(status.reason);
-  }
+  const {
+    gateId,
+    peers,
+    statusIdentity,
+    reasons: verificationReasons,
+  } = admissionVerification(observation, policy, pull);
+  reasons.push(...verificationReasons);
   const { review } = observation;
   if (!reviewPassed(review, head, base)) {
     reasons.push("independent-review-unavailable");
