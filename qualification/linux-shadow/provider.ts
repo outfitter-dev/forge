@@ -53,6 +53,7 @@ export const approvedShadowPipeline = (
   return value.id;
 };
 
+/** Accepts the Buildkite MCP get_build lightweight shape, not raw REST JSON. */
 export const admittedShadowBuild = (
   before: unknown,
   after: unknown,

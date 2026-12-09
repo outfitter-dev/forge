@@ -1,6 +1,22 @@
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { fullCommit } from "../../src/buildkite-job.ts";
+
+/** A source-selected runtime change needs a separately admitted pilot. */
+export const verifyShadowBunPin = async (
+  projectRoot: string,
+  admittedPin: string
+): Promise<void> => {
+  const proposed = await readFile(
+    path.join(projectRoot, ".bun-version"),
+    "utf-8"
+  );
+  const proposedPin = proposed.trim();
+  if (admittedPin !== Bun.version || proposedPin !== admittedPin) {
+    throw new Error("The subject changed the admitted Bun pin");
+  }
+};
 
 /** The supervisor runs only on the admitted protected Linux process boundary. */
 export const readShadowInvocation = () => {

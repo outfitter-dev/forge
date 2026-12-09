@@ -5,7 +5,7 @@ import { digest } from "../../src/check-config.ts";
 import { freezeCheckPlan } from "../../src/check-plan.ts";
 import type { CheckCapture } from "../../src/check-result-types.ts";
 import { receiptExitCode, runCheck } from "../../src/run-check.ts";
-import { readShadowInvocation } from "./invocation.ts";
+import { readShadowInvocation, verifyShadowBunPin } from "./invocation.ts";
 import { protectedTreeDigest } from "./isolation.ts";
 import { SHADOW_CONFIG, SHADOW_ROUTE, shadowProfile } from "./profile.ts";
 
@@ -74,8 +74,8 @@ const run = async (): Promise<number> => {
   const lockfile = readBase(trustedRoot, launcher, base, "bun.lock");
   const packageJson = readBase(trustedRoot, launcher, base, "package.json");
   const bun = readBase(trustedRoot, launcher, base, ".bun-version").trim();
+  await verifyShadowBunPin(projectRoot, bun);
   if (
-    bun !== Bun.version ||
     lockfile !==
       (await readFile(path.join(projectRoot, "bun.lock"), "utf-8")) ||
     lockfile !==
