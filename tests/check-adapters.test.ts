@@ -171,6 +171,7 @@ test("Ropes keeps local link checks on the dated session closeout", () => {
         steps: [
           { adapter: "rumdl" },
           { adapter: "lychee" },
+          { adapter: "rigging" },
           { adapter: "bun-fmt" },
         ],
       },
@@ -185,7 +186,11 @@ test("Ropes keeps local link checks on the dated session closeout", () => {
             value: false,
           }),
         ]),
-        steps: [{ adapter: "lychee" }, { adapter: "bun-fmt" }],
+        steps: [
+          { adapter: "lychee" },
+          { adapter: "rigging" },
+          { adapter: "bun-fmt" },
+        ],
       },
     ],
   });
