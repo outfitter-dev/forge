@@ -2,7 +2,7 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignoreExportsUsedInFile": true,
   "ignoreBinaries": ["forge/src/forge-cli.ts"],
-  "ignoreDependencies": ["cloudflare", "tsrs"],
+  "ignoreDependencies": ["@ropes/rigging", "cloudflare", "tsrs"],
   "entry": [
     "canary/index.js",
     "cloudflare.config.ts",
