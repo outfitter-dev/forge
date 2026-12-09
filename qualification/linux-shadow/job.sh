@@ -31,12 +31,16 @@ project_root="$(mktemp -d /tmp/forge-shadow-project.XXXXXX)"
 chmod -R a+rX,go-w "$trusted_root"
 chmod 0755 "$execution_root"
 chown "$project_uid:$project_gid" "$project_root"
+# Product tests intentionally spawn Git with only PATH. Trust this one immutable
+# checkout in the disposable job's protected system config, never a wildcard.
+printf '[safe]\n\tdirectory = %s\n' "$project_root" > /etc/gitconfig
+chmod 0444 /etc/gitconfig
 
 launcher="$execution_root/project-launcher"
 cat > "$launcher" <<EOF
 #!/bin/sh
 umask 022
-exec /usr/bin/setpriv --reuid=$project_uid --regid=$project_gid --clear-groups --no-new-privs /usr/bin/env -i PATH=/opt/bun/bin:/usr/bin:/bin GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "\$@"
+exec /usr/bin/setpriv --reuid=$project_uid --regid=$project_gid --clear-groups --no-new-privs /usr/bin/env -i PATH=/opt/bun/bin:/usr/bin:/bin GIT_CONFIG_GLOBAL=/dev/null "\$@"
 EOF
 chmod 0555 "$launcher"
 [[ "$("$launcher" /opt/bun/bin/bun --version)" == "$(cat "$trusted_root/.bun-version")" ]]
