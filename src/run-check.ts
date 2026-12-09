@@ -23,8 +23,7 @@ const execute = (
   receipt: CheckReceipt,
   toolPath?: string
 ): Promise<void> =>
-  // Child process events have no native promise completion API.
-  // oxlint-disable-next-line promise/avoid-new
+  // oxlint-disable-next-line promise/avoid-new -- Child process events have no native promise completion API.
   new Promise((resolve) => {
     const [executable, ...args] = command;
     if (!executable) {

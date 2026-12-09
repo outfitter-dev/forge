@@ -223,7 +223,7 @@ describe("claiming an authorization", () => {
         { digest: `sha256-${"2".repeat(64)}`, releaseId: "x" },
       ],
     ],
-    // oxlint-disable-next-line no-sparse-arrays
+    // oxlint-disable-next-line no-sparse-arrays -- deliberate sparse-array input to verify validator rejection
     ["sparse", [, { digest: `sha256-${"1".repeat(64)}`, releaseId: "x" }]],
     [
       "over-limit",

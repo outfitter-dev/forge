@@ -37,7 +37,7 @@ test("a fresh check after cancellation preserves the canceled attempt at the sam
       if (Date.now() > deadline) {
         throw new Error("Check command did not start");
       }
-      // oxlint-disable-next-line eslint/no-await-in-loop
+      // oxlint-disable-next-line eslint/no-await-in-loop -- bounded sleep while polling for check start marker
       await Bun.sleep(10);
     }
     commandPid = Number(readFileSync(path.join(root, ".git/started"), "utf-8"));
@@ -45,8 +45,7 @@ test("a fresh check after cancellation preserves the canceled attempt at the sam
     first.kill("SIGTERM");
     const stopped = Promise.race([
       new Response(first.stdout).text(),
-      // The explicit deadline enters finally even if signal forwarding regresses.
-      // oxlint-disable-next-line promise/avoid-new
+      // oxlint-disable-next-line promise/avoid-new -- Explicit deadline enters finally even if signal forwarding regresses.
       new Promise<never>((_resolve, reject) => {
         deadlineTimer = setTimeout(
           () => reject(new Error("Check did not stop")),

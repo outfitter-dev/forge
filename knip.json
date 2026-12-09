@@ -1,0 +1,19 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignoreExportsUsedInFile": true,
+  "ignoreBinaries": ["forge/src/forge-cli.ts"],
+  "ignoreDependencies": ["cloudflare", "tsrs"],
+  "entry": [
+    "canary/index.js",
+    "cloudflare.config.ts",
+    "qualification/*.ts",
+    "scripts/*.ts",
+    "src/index.ts",
+    "src/buildkite-project-capture-cli.ts",
+    "src/buildkite-project-check.ts",
+    "src/buildkite-receipt-collection-cli.ts",
+    "src/gate-service/coordinator-object.ts",
+    "src/gate-service/worker.ts",
+    "tests/**/*.ts"
+  ]
+}

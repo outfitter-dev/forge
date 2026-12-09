@@ -88,7 +88,7 @@ export const captureBuildkiteProjectCheck = async (
     const mode = await stat(store);
     if (
       !mode.isDirectory() ||
-      // oxlint-disable-next-line eslint/no-bitwise
+      // oxlint-disable-next-line eslint/no-bitwise -- POSIX mode mask checks group/world permission bits
       (mode.mode & 0o077) !== 0 ||
       mode.uid !== process.getuid?.()
     ) {
@@ -108,8 +108,7 @@ export const captureBuildkiteProjectCheck = async (
   } catch {
     return { reason: "store-unavailable", status: "not-captured" };
   }
-  // Node process events resolve after stdout closes, including descendants.
-  // oxlint-disable-next-line promise/avoid-new
+  // oxlint-disable-next-line promise/avoid-new -- Node process events resolve after stdout closes, including descendants.
   const output = await new Promise<
     | { bytes: Uint8Array; code: number }
     | {
