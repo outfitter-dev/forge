@@ -51,9 +51,9 @@ chown "$project_uid:$project_gid" "$dependency_root"
 cd "$dependency_root"
 "$launcher" /usr/bin/env HOME="$project_home" /opt/bun/bin/bun install --frozen-lockfile --ignore-scripts
 cd "$trusted_root"
-ln -s "$dependency_root/node_modules" "$trusted_root/node_modules"
+ln -sT "$dependency_root/node_modules" "$trusted_root/node_modules"
 /opt/bun/bin/bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig qualification/linux-shadow/execute.ts --outfile "$execution_root/supervisor"
-ln -s "$dependency_root/node_modules" "$project_root/node_modules"
+ln -sT "$dependency_root/node_modules" "$project_root/node_modules"
 # Forge ignores node_modules/ as a directory; the protected dependency link is
 # admitted separately and must not become an untracked source input.
 printf '\n/node_modules\n' >> "$project_root/.git/info/exclude"
