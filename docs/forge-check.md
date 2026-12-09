@@ -49,7 +49,7 @@ Version 2 replaces `check` with a nonempty `checks` array. The [two Linux check 
 }
 ```
 
-Use `--check <id>` to execute exactly one declared command. Multiple v2 checks without a selector fail before admission with `check-selection-required`; an unknown selector yields `check-id-not-found`. A one-check declaration of either version can omit the selector. Version 1 also accepts its matching explicit ID. Array order creates no dependency or implicit aggregate, and no check is silently skipped because of the local platform.
+Use `--check <id>` to execute exactly one declared command. Multiple v2 checks without a selector fail before admission with `check-selection-required`; an unknown selector yields `check-id-not-found`. A one-check declaration of either version can omit the selector. Version 1 also accepts its matching explicit ID. Array order creates no dependency or implicit aggregate, and no check is silently skipped because of the local platform. Selection also composes with the existing `--hermetic` option; both flags can be used in either order.
 
 Version 2 accepts 1–64 unique check IDs, each 1–200 ASCII letters, digits, dots, underscores or hyphens, beginning with a letter or digit. Its repository is an owner/name pair of at most 200 characters. Both versions retain argv bounds of 1–128 strings, at most 8192 characters each, no NUL and a nonempty executable. Version 1 keeps its previous bounded-label syntax. Unknown fields and configurations mixing `check` with `checks` are invalid. Queue, launcher, credential, provider and fallback selectors are excluded at every declaration level.
 

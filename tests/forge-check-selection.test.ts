@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { parseProjectConfig } from "../src/check-config.ts";
 import { fixture, gitFixture, run } from "./check-fixtures.ts";
 
 const roots: string[] = [];
@@ -110,3 +111,47 @@ test("a selected v2 command failure remains failure and runs no other declared c
   expect(result.stderr).toContain("selected-test");
   expect(result.stderr).not.toContain("selected-typecheck");
 });
+
+test.each([
+  { args: ["--check", "test", "--hermetic"] },
+  { args: ["--hermetic", "--check", "test"] },
+])(
+  "v2 selection composes with hermetic mode in either flag order: %j",
+  ({ args }) => {
+    const root = project();
+    const file = path.join(root, "forge.json");
+    const config = parseProjectConfig(JSON.parse(readFileSync(file, "utf-8")));
+    if (config.schemaVersion !== 2) {
+      throw new Error("Missing v2 fixture");
+    }
+    const selected = config.checks.find((check) => check.id === "test");
+    if (selected === undefined) {
+      throw new Error("Missing selected fixture check");
+    }
+    selected.command = [
+      process.execPath,
+      "-e",
+      'console.error(process.env.PRIVATE_TEST_VALUE ?? "scrubbed")',
+    ];
+    writeFileSync(file, JSON.stringify(config));
+    gitFixture(root, "add", ".");
+    gitFixture(
+      root,
+      "-c",
+      "core.hooksPath=/dev/null",
+      "commit",
+      "-qm",
+      "hermetic selection"
+    );
+    const result = run(root, [...args]);
+    expect(result.code).toBe(0);
+    expect(result.receipt.check?.id).toBe("test");
+    expect(result.stderr).toContain("scrubbed");
+    expect(result.stderr).not.toContain("environment-secret-marker");
+    expect(result.receipt.sandbox).toMatchObject({
+      isolatedTempRoot: true,
+      mode: "hermetic",
+      scrubbedEnv: true,
+    });
+  }
+);

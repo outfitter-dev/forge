@@ -470,7 +470,7 @@ test("an unknown subcommand prints usage for check, gate and release", () => {
     );
     expect(child.exitCode).toBe(2);
     expect(JSON.parse(child.stdout.toString())).toStrictEqual({
-      diagnostic: `Usage: forge check [--config <file>] [--base <commit-oid>] [--hermetic] | ${USAGE.slice("Usage: ".length)} | forge release version <versions.json> --policy <policy.json> | ${RELEASE_START_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`,
+      diagnostic: `Usage: forge check [--config <file>] [--base <commit-oid>] [--check <id>] [--hermetic] | ${USAGE.slice("Usage: ".length)} | forge release version <versions.json> --policy <policy.json> | ${RELEASE_START_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`,
       kind: "forge-check-input-error",
       schemaVersion: 1,
     });
@@ -485,7 +485,7 @@ test("invalid forge check arguments still print the forge check usage", () => {
   expect(child.exitCode).toBe(2);
   expect(JSON.parse(child.stdout.toString())).toStrictEqual({
     diagnostic:
-      "Usage: forge check [--config <file>] [--base <commit-oid>] [--hermetic]",
+      "Usage: forge check [--config <file>] [--base <commit-oid>] [--check <id>] [--hermetic]",
     kind: "forge-check-input-error",
     schemaVersion: 1,
   });
