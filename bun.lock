@@ -7,8 +7,8 @@
       "devDependencies": {
         "@cloudflare/vite-plugin": "2.0.0-rc.10",
         "@cloudflare/workers-types": "5.20261203.1",
-        "@ropes/cli": "0.1.0",
-        "@ropes/core": "0.1.0",
+        "@ropes/cli": "0.3.0",
+        "@ropes/core": "0.3.0",
         "@types/bun": "1.4.4",
         "cf": "1.0.0-rc.1",
         "jose": "6.2.16",
@@ -245,9 +245,9 @@
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.1", "", {}, "sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA=="],
 
-    "@ropes/cli": ["@ropes/cli@0.1.0", "", { "dependencies": { "@ropes/core": "0.1.0" }, "bin": { "rope": "src/cli.ts" } }, "sha512-q+JtqJJsvdQux06F61aJ69rdQNWTP89qobk2ReW8CeHiSgtMUYKqf4IBNgmV6Cq3vKTUvM8KM+u41y4bKlwMqw=="],
+    "@ropes/cli": ["@ropes/cli@0.3.0", "", { "dependencies": { "@ropes/core": "0.3.0", "jq-wasm": "3.0.0-jq-1.8.2" }, "bin": { "rope": "src/cli.ts" } }, "sha512-KfMRp2HiMgzxitwnyzTzELB+l+lq7xbl4VqdbFA5hfTJNtczSCQsabLDhQjZuBbNeAyt6k9nq29/aPblqsV6dw=="],
 
-    "@ropes/core": ["@ropes/core@0.1.0", "", { "dependencies": { "@taplo/cli": "0.7.0", "@types/semver": "7.8.0", "semver": "7.8.6", "zod": "4.6.7" } }, "sha512-FUfYVDzwlEQiFbzkHQ2tjGokEYSdHaAtt8gmF1d1SHap2jZbXs4drmIZ5XLcAgVinZUO32yGKpU4A2ex97gFKA=="],
+    "@ropes/core": ["@ropes/core@0.3.0", "", { "dependencies": { "@taplo/cli": "0.7.0", "@types/semver": "7.8.0", "semver": "7.8.6", "zod": "4.6.7" } }, "sha512-a1DhNU5kHU18e/tHYoFoud2OBaEHSJVdRLc1L+SLi2SHhrkVtelNL8n0BORHZnI1K2V9iu29g3oWqLlzpiasuQ=="],
 
     "@sec-ant/readable-stream": ["@sec-ant/readable-stream@0.4.1", "", {}, "sha512-831qok9r2t8AlxLko40y2ebgSDhenenCatLVeW/uBtnHPyhHOvG0C7TvfgecV+wHzIm5KUICgzmVpWS+IMEAeg=="],
 
@@ -364,6 +364,8 @@
     "is-unicode-supported": ["is-unicode-supported@2.1.0", "", {}, "sha512-mE00Gnza5EEB3Ds0HfMyllZzbBrmLOX3vfWoj9A9PEnTfratQ/BcaJOuMhnkhjXvb2+FkY3VuHqtAGpTPmglFQ=="],
 
     "jose": ["jose@6.2.16", "", {}, "sha512-4LSJpbuBuPdGrONCdZUy0xnxtLf8eEz+EY0SMXdHQEBU7bgUHDVblU/JAjryv3wID9/LK7/YuwFwq+AQNfMscQ=="],
+
+    "jq-wasm": ["jq-wasm@3.0.0-jq-1.8.2", "", {}, "sha512-jgWSEBJSd0lYR4Q5Fw8333MxQS5jCRI+g9KwAGL7yK1spwzTJy8C5uOS08wbpKE0Gz8oQYLlRpNLE/W70Ksp2g=="],
 
     "jsonc-parser": ["jsonc-parser@3.3.1", "", {}, "sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ=="],
 

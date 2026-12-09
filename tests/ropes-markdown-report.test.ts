@@ -16,14 +16,14 @@ const plan = {
   batches: [],
   paths: [],
   root: "/fixture",
-  schemaVersion: 6,
+  schemaVersion: 8,
   selection: { kind: "workspace" },
 };
 
 const frame = {
   outcome: "clean",
   plan,
-  schemaVersion: 6,
+  schemaVersion: 8,
   steps: [],
 };
 
@@ -56,8 +56,11 @@ test("rejects unknown versions, malformed input, and exit mismatches", () => {
   expect(() =>
     markdownReport(JSON.stringify({ ...frame, schemaVersion: 999 }), 0)
   ).toThrow("unsupported result schema version");
+  expect(() =>
+    markdownReport(JSON.stringify({ ...frame, schemaVersion: 6 }), 0)
+  ).toThrow("unsupported result schema version");
   expect(() => markdownReport("native output", 0)).toThrow("malformed JSON");
-  expect(() => markdownReport(JSON.stringify({ schemaVersion: 6 }), 0)).toThrow(
+  expect(() => markdownReport(JSON.stringify({ schemaVersion: 8 }), 0)).toThrow(
     "invalid check result"
   );
   expect(() => markdownReport(JSON.stringify(frame), 1)).toThrow(

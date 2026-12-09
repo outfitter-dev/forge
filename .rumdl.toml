@@ -2,4 +2,4 @@
 # in the Ropes config and run `rope doctor --fix`. To write this file
 # yourself, delete this comment and keep the `extends` line.
 
-extends = ".ropes/configs/rumdl.toml"
+extends = ".ropes/generated/rumdl.toml"

@@ -9,6 +9,8 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { parsePlan } from "@ropes/core";
+
 import { cli, fixture, gitFixture } from "./check-fixtures.ts";
 
 const roots: string[] = [];
@@ -156,8 +158,13 @@ test("Ropes keeps local link checks on the dated session closeout", () => {
   if (result.exitCode !== 0) {
     throw new Error(result.stderr.toString());
   }
-  const plan: unknown = JSON.parse(result.stdout.toString());
-  expect(plan).toMatchObject({
+  const raw: unknown = JSON.parse(result.stdout.toString());
+  const parsed = parsePlan(raw);
+  expect(parsed.ok).toBe(true);
+  if (!parsed.ok) {
+    throw new Error(JSON.stringify(parsed.error));
+  }
+  expect(parsed.value).toMatchObject({
     paths: [
       {
         path: "README.md",

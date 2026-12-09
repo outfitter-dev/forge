@@ -1,5 +1,5 @@
 {
-  "extends": "./.ropes/configs/presets/tsconfig.json",
+  "extends": "./.ropes/generated/presets/tsconfig.json",
   "compilerOptions": {
     "target": "ESNext",
     "lib": ["ESNext"],

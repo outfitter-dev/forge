@@ -79,7 +79,7 @@ cpSync(
   path.join(root, "node_modules"),
   { recursive: true }
 );
-writeFileSync(path.join(root, "rope.toml"), policy);
+writeFileSync(path.join(root, "ropes.toml"), policy);
 writeFileSync(path.join(root, "tsconfig.json"), "{}\n");
 writeFileSync(path.join(root, "package.json"), facts);
 writeFileSync(
@@ -108,7 +108,7 @@ const evaluate = async (at: string, simulated = false) => {
   process.env.ROPES_CLOCK = at;
   process.env.ROPES_PREVIEW = simulated ? "yes" : "no";
   rmSync(resultFile, { force: true });
-  const policyBefore = digestFile("rope.toml");
+  const policyBefore = digestFile("ropes.toml");
   const factsBefore = digestFile("package.json");
   const receipt = await runCheck(root, path.join(root, "forge.json"), head);
   const result: unknown = JSON.parse(readFileSync(resultFile, "utf-8"));
@@ -117,7 +117,7 @@ const evaluate = async (at: string, simulated = false) => {
     throw new Error(JSON.stringify(parsed.error));
   }
   expect(receipt.exitCode).toBe(exitCodeOf(parsed.value));
-  expect(policyBefore).toBe(digestFile("rope.toml"));
+  expect(policyBefore).toBe(digestFile("ropes.toml"));
   expect(factsBefore).toBe(digestFile("package.json"));
   const capture = {
     facts: factsBefore,
@@ -143,7 +143,7 @@ const normalized = normalize(earlyCapture);
 expect(normalized.rejected).toEqual([]);
 expect(normalized.checks).toHaveLength(3);
 expect(normalized.checks.every(({ state }) => state === "passed")).toBe(true);
-expect(early.schemaVersion).toBe(6);
+expect(early.schemaVersion).toBe(8);
 expect(exitCodeOf(early)).toBe(0);
 expect(early.plan.evaluation).toEqual({
   at: before,
@@ -300,11 +300,11 @@ expect(qualifies(lateCapture, deadline)).toBe(false);
 expect(git("rev-parse", "HEAD^{tree}")).toBe(tree);
 expect(git("status", "--porcelain")).toBe("");
 const previewPolicy = async (proposal: string) => {
-  writeFileSync(path.join(root, "rope.toml"), proposal);
+  writeFileSync(path.join(root, "ropes.toml"), proposal);
   const preview = await evaluate(deadline, true);
   expect(exitCodeOf(preview.result)).toBe(0);
   expect(qualifies(preview, deadline)).toBe(false);
-  writeFileSync(path.join(root, "rope.toml"), policy);
+  writeFileSync(path.join(root, "ropes.toml"), policy);
   const protectedResult = await evaluate(deadline);
   expect(exitCodeOf(protectedResult.result)).toBe(1);
 };
@@ -324,7 +324,7 @@ const missingFacts = await evaluate(deadline);
 expect(missingFacts.facts).toBeNull();
 expect(qualifies(missingFacts, deadline)).toBe(false);
 writeFileSync(path.join(root, "package.json"), facts);
-rmSync(path.join(root, "rope.toml"));
+rmSync(path.join(root, "ropes.toml"));
 const missingPolicy = await evaluate(deadline);
 expect(missingPolicy.policy).toBeNull();
 expect(qualifies(missingPolicy, deadline)).toBe(false);
@@ -336,7 +336,7 @@ setSystemTime();
 console.log(
   JSON.stringify({
     assertions:
-      "deadline expiry, v6 rendering, scope, simulation, policy, facts, source",
+      "deadline expiry, v8 rendering, scope, simulation, policy, facts, source",
     base: head,
     integration: "controlled local Forge consumer; injected clock",
     receipt: receipt?.receiptId,
