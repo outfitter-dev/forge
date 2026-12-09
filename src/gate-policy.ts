@@ -1,7 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
 
-import type { ProducerPolicy } from "./evidence-types.ts";
+import { VERIFICATION_TIERS } from "./evidence-types.ts";
+import type {
+  AdversarialCheckMetadata,
+  ProducerPolicy,
+  VerificationTier,
+} from "./evidence-types.ts";
 import {
+  array,
   choice,
   invalid,
   object,
@@ -13,12 +19,16 @@ import { parseFindingSourcesPolicy } from "./finding-source-policy.ts";
 import type { FindingSourcesPolicy } from "./finding-source-policy.ts";
 import { parseGateCodexReviewPolicy } from "./gate-codex-policy.ts";
 import { parseGateReviewAdapters } from "./gate-review-adapters.ts";
-import type { CheckReceiptExpectation } from "./normalize-check-receipts.ts";
+import type {
+  CheckReceiptExpectation,
+  TieredCheckReceiptMapping,
+} from "./normalize-check-receipts.ts";
 import { reviewAdapterRegistry } from "./review-adapter-registry.ts";
 import type {
   GateReviewAdapterPolicy,
   ReviewAdapterRegistry,
 } from "./review-collection-types.ts";
+import { validateAdversarialMetadata } from "./validate-tiered-verification.ts";
 
 /**
  * The trusted policy `forge gate` judges one pull request under. The invoker
@@ -40,6 +50,8 @@ export interface GatePolicy {
   };
   /** For each verification gate, the declared check ID that satisfies it. */
   checks: CheckReceiptExpectation["checks"];
+  /** Optional trusted receipt-to-tier mappings for policy verificationTiers. */
+  tieredChecks?: TieredCheckReceiptMapping[];
   /** Explicit optional hosted collector adoption, distinct from eligible evaluator reviewers. */
   reviewAdapters: GateReviewAdapterPolicy[];
   /** Opted-in reporting coverage and native thread resolution, separate from clean-review eligibility. */
@@ -88,6 +100,58 @@ const evidence = (value: unknown, path: string): GatePolicy["evidence"] => {
   };
 };
 
+const parseTieredCheckMappings = (
+  value: unknown,
+  path: string
+): TieredCheckReceiptMapping[] => {
+  const items = array(value, path);
+  if (items.length === 0) {
+    invalid(path, "at least one tiered check receipt mapping is required");
+  }
+  const seenIds = new Set<string>();
+  return items.map((item, index) => {
+    const location = `${path}[${index}]`;
+    const entry = object(item, location, [
+      "checkId",
+      "id",
+      "tier",
+      "adversarial",
+    ]);
+    const checkId = text(entry.checkId, `${location}.checkId`);
+    const id = text(entry.id, `${location}.id`);
+    if (seenIds.has(id)) {
+      invalid(`${location}.id`, "duplicate tiered check mapping id");
+    }
+    seenIds.add(id);
+    choice(entry.tier, `${location}.tier`, VERIFICATION_TIERS);
+    const tier = entry.tier as VerificationTier;
+    if (Object.hasOwn(entry, "adversarial")) {
+      validateAdversarialMetadata(entry.adversarial, `${location}.adversarial`);
+    }
+    return {
+      checkId,
+      id,
+      tier,
+      ...(Object.hasOwn(entry, "adversarial")
+        ? { adversarial: entry.adversarial as AdversarialCheckMetadata }
+        : {}),
+    };
+  });
+};
+
+const parseOptionalTieredChecks = (
+  root: Record<string, unknown>,
+  legacy: boolean
+): TieredCheckReceiptMapping[] | undefined => {
+  if (!Object.hasOwn(root, "tieredChecks")) {
+    return undefined;
+  }
+  if (legacy) {
+    invalid("gatePolicy.tieredChecks", "requires policy schema version 2");
+  }
+  return parseTieredCheckMappings(root.tieredChecks, "gatePolicy.tieredChecks");
+};
+
 /** The collector's rule for a hold label: printable ASCII with no space at either end. */
 const holdLabel = (value: unknown, path: string): string => {
   const label = text(value, path);
@@ -114,6 +178,7 @@ export const parseGatePolicy = (
     "kind",
     "evidence",
     "checks",
+    "tieredChecks",
     "mergeAuthorization",
     "codexReview",
     "reviewAdapters",
@@ -148,6 +213,7 @@ export const parseGatePolicy = (
   const findingSources = Object.hasOwn(root, "findingSources")
     ? parseFindingSourcesPolicy(root.findingSources)
     : undefined;
+  const tieredChecks = parseOptionalTieredChecks(root, legacy);
   let reviewAdapters: GateReviewAdapterPolicy[];
   if (legacy) {
     reviewAdapters = [];
@@ -229,6 +295,7 @@ export const parseGatePolicy = (
     },
     reviewAdapters,
     ...(findingSources === undefined ? {} : { findingSources }),
+    ...(tieredChecks === undefined ? {} : { tieredChecks }),
     schemaVersion: 2,
   };
 };

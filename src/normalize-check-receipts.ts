@@ -220,8 +220,13 @@ export interface TieredCheckReceiptMapping {
   adversarial?: AdversarialCheckMetadata;
 }
 
+export type TieredCheckReceiptSubjectExpectation =
+  | { kind: "pull_request"; pullRequest: number }
+  | { kind: "merge_group" };
+
 export interface TieredCheckReceiptExpectation {
-  pullRequest: number;
+  pullRequest?: number;
+  subject?: TieredCheckReceiptSubjectExpectation;
   checks: TieredCheckReceiptMapping[];
   provenance: ProducerPolicy;
 }
@@ -288,6 +293,36 @@ const pickAdversarial = (
     : { mutantsTotal: adversarial.mutantsTotal }),
 });
 
+const tieredSubject = (
+  expectation: TieredCheckReceiptExpectation,
+  repository: string,
+  base: string,
+  head: string
+): TieredCheckEvidence["subject"] | null => {
+  if (expectation.subject?.kind === "merge_group") {
+    return {
+      baseSha: base,
+      headSha: head,
+      kind: "merge_group",
+      repository,
+    };
+  }
+  const prId =
+    expectation.subject?.kind === "pull_request"
+      ? expectation.subject.pullRequest
+      : expectation.pullRequest;
+  if (typeof prId !== "number" || !Number.isSafeInteger(prId) || prId < 1) {
+    return null;
+  }
+  return {
+    baseSha: base,
+    headSha: head,
+    id: prId,
+    kind: "pull_request",
+    repository,
+  };
+};
+
 const normalizeTiered = (
   receipt: unknown,
   expectation: TieredCheckReceiptExpectation
@@ -335,6 +370,10 @@ const normalizeTiered = (
   if (!isCommit(base)) {
     return "base-invalid";
   }
+  const subject = tieredSubject(expectation, repository, base, head);
+  if (subject === null) {
+    return "malformed-receipt";
+  }
   const state = stateOf(receipt, sourceBefore, sourceAfter);
   const durationMs = typeof rawDuration === "number" ? rawDuration : undefined;
 
@@ -346,13 +385,7 @@ const normalizeTiered = (
       runtimeFingerprint: expectation.provenance.runtimeFingerprint,
     },
     state,
-    subject: {
-      baseSha: base,
-      headSha: head,
-      id: expectation.pullRequest,
-      kind: "pull_request",
-      repository,
-    },
+    subject,
     tier: entry.tier,
     ...(durationMs === undefined ? {} : { durationMs }),
     ...(rawSandbox === undefined

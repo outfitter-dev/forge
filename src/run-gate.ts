@@ -16,13 +16,18 @@ import {
 import { readGateInputs } from "./gate-inputs.ts";
 import { gateOutputDocument, gateOutputVersion } from "./gate-output.ts";
 import type { GateOutputDocument } from "./gate-output.ts";
+import type { GatePolicy } from "./gate-policy.ts";
 import { gateReviewEvidence } from "./gate-review-evidence.ts";
 import type { PullRequestFindingReads } from "./github-finding-observations.ts";
 import {
   GitHubReadError,
   githubPullRequestReads,
 } from "./github-pull-request-reads.ts";
-import { normalizeCheckReceipts } from "./normalize-check-receipts.ts";
+import {
+  normalizeCheckReceipts,
+  normalizeTieredCheckReceipts,
+} from "./normalize-check-receipts.ts";
+import type { CheckReceiptRejectionCode } from "./normalize-check-receipts.ts";
 import {
   captureReviewAdapterRegistry,
   registeredReviewAdapter,
@@ -123,6 +128,68 @@ const remembering = (
         }),
   };
   return { failure: () => failure, reads: watched };
+};
+
+const mergeRejectedReceipts = (
+  receiptCount: number,
+  legacyRejected: { index: number; code: CheckReceiptRejectionCode }[],
+  tieredRejected: { index: number; code: CheckReceiptRejectionCode }[]
+): { index: number; code: CheckReceiptRejectionCode }[] => {
+  const legacyByIndex = new Map(
+    legacyRejected.map((item) => [item.index, item.code])
+  );
+  const tieredByIndex = new Map(
+    tieredRejected.map((item) => [item.index, item.code])
+  );
+  const merged: { index: number; code: CheckReceiptRejectionCode }[] = [];
+  for (let index = 0; index < receiptCount; index += 1) {
+    const legacyCode = legacyByIndex.get(index);
+    const tieredCode = tieredByIndex.get(index);
+    if (legacyCode !== undefined && legacyCode !== "check-unmapped") {
+      merged.push({ code: legacyCode, index });
+    } else if (tieredCode !== undefined && tieredCode !== "check-unmapped") {
+      merged.push({ code: tieredCode, index });
+    } else if (
+      legacyCode === "check-unmapped" &&
+      tieredCode === "check-unmapped"
+    ) {
+      merged.push({ code: "check-unmapped", index });
+    }
+  }
+  return merged;
+};
+
+const normalizeGateReceipts = (
+  receipts: unknown[],
+  policy: GatePolicy,
+  pullRequest: number
+) => {
+  const legacyReceipts = normalizeCheckReceipts(receipts, {
+    checks: policy.checks,
+    provenance: policy.evidence.verification,
+    pullRequest,
+  });
+  if (policy.tieredChecks === undefined) {
+    return {
+      checks: legacyReceipts.checks,
+      rejected: legacyReceipts.rejected,
+      tieredField: {},
+    };
+  }
+  const tieredReceipts = normalizeTieredCheckReceipts(receipts, {
+    checks: policy.tieredChecks,
+    provenance: policy.evidence.verification,
+    pullRequest,
+  });
+  return {
+    checks: legacyReceipts.checks,
+    rejected: mergeRejectedReceipts(
+      receipts.length,
+      legacyReceipts.rejected,
+      tieredReceipts.rejected
+    ),
+    tieredField: { tieredChecks: tieredReceipts.checks },
+  };
 };
 
 const gate = async ({
@@ -266,11 +333,11 @@ const gate = async ({
       status: "not-collected",
     };
   }
-  const { checks, rejected } = normalizeCheckReceipts(receipts, {
-    checks: policy.checks,
-    provenance: policy.evidence.verification,
-    pullRequest,
-  });
+  const { checks, rejected, tieredField } = normalizeGateReceipts(
+    receipts,
+    policy,
+    pullRequest
+  );
   const evaluation = evaluateEvidence(
     {
       event: "pull_request",
@@ -285,6 +352,7 @@ const gate = async ({
           policy.findingSources !== undefined
         ),
         checks,
+        ...tieredField,
       },
       schemaVersion: 2,
     },

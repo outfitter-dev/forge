@@ -71,7 +71,10 @@ export const validateSandboxContext = (value: unknown, path: string): void => {
   }
 };
 
-const validateAdversarialMetadata = (value: unknown, path: string): void => {
+export const validateAdversarialMetadata = (
+  value: unknown,
+  path: string
+): void => {
   const result = object(value, path, [
     "seed",
     "runs",
