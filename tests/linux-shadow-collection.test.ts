@@ -1,0 +1,216 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { collectShadowChecks } from "../qualification/linux-shadow/collect.ts";
+import type { ShadowCollection } from "../qualification/linux-shadow/collect.ts";
+import { linuxShadowPipeline } from "../qualification/linux-shadow/pipeline.ts";
+import {
+  shadowProfile,
+  SHADOW_PRODUCER,
+  SHADOW_ROUTE,
+} from "../qualification/linux-shadow/profile.ts";
+import {
+  SHADOW_CLUSTER,
+  SHADOW_QUEUE,
+} from "../qualification/linux-shadow/provider.ts";
+import { digest } from "../src/check-config.ts";
+import { freezeCheckPlan } from "../src/check-plan.ts";
+import {
+  checkResultsFixture,
+  BASE,
+  HEAD,
+  RUNNER,
+  uuid,
+} from "./check-results-fixture.ts";
+
+const roots: string[] = [];
+afterEach(() => {
+  for (const root of roots.splice(0)) {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+const collection = (): ShadowCollection => {
+  const root = mkdtempSync(path.join(tmpdir(), "forge-shadow-collection-"));
+  roots.push(root);
+  const config = readFileSync(
+    path.resolve(import.meta.dir, "../examples/checks/forge-linux-v2.json"),
+    "utf-8"
+  );
+  const admission = freezeCheckPlan({
+    profile: shadowProfile(RUNNER, "1.4.4", "fixture lockfile"),
+    proposedConfig: config,
+    subject: {
+      base: BASE,
+      head: HEAD,
+      kind: "pull-request",
+      repository: "outfitter-dev/forge",
+    },
+    trustedConfig: config,
+  });
+  const expected = linuxShadowPipeline(RUNNER);
+  const seed = checkResultsFixture();
+  const jobs: unknown[] = [];
+  const artifacts: ShadowCollection["artifacts"] = [];
+  for (const [index, step] of expected.steps.entries()) {
+    const checkId = step.key.replace("shadow-", "");
+    const check = admission.plan.checks.find((entry) => entry.id === checkId);
+    const route = check?.routes[0];
+    const prior = seed.observations.find((entry) => entry.checkId === checkId);
+    if (
+      route === undefined ||
+      check === undefined ||
+      prior?.receiptBytes === null ||
+      prior?.receiptBytes === undefined ||
+      prior.capture === null
+    ) {
+      throw new Error("Incomplete fixture");
+    }
+    const receipt = JSON.parse(new TextDecoder().decode(prior.receiptBytes));
+    receipt.configBefore = admission.plan.configDigest;
+    receipt.configAfter = admission.plan.configDigest;
+    const receiptBytes = `${JSON.stringify(receipt)}\n`;
+    const jobId = uuid(index + 10);
+    const capture = {
+      ...prior.capture,
+      attemptId: jobId,
+      execution: { ...prior.capture.execution, id: jobId },
+      isolationDigest: route.isolationDigest,
+      jobId,
+      planIdentity: admission.plan.identity,
+      provenanceDigest: route.provenanceDigest,
+      provenanceIdentity: SHADOW_PRODUCER,
+      receiptSha256: digest(receiptBytes),
+      requirementsDigest: check.requirementsDigest,
+      routeId: SHADOW_ROUTE,
+      toolchainProfileDigest: route.toolchainProfileDigest,
+    };
+    jobs.push({
+      agent: { arch: "amd64", os_id: "ubuntu_24.04.5", queue: "linux-medium" },
+      build_url:
+        "https://api.buildkite.com/v2/organizations/outfitter/pipelines/forge-shadow/builds/1",
+      cluster_id: SHADOW_CLUSTER,
+      cluster_queue_id: SHADOW_QUEUE,
+      command: step.command.replaceAll("$$", "$"),
+      exit_status: 0,
+      id: jobId,
+      retried: false,
+      soft_failed: false,
+      state: "passed",
+      step_key: step.key,
+      type: "script",
+    });
+    for (const [offset, name, bytes] of [
+      [0, "receipt", receiptBytes],
+      [1, "capture", `${JSON.stringify(capture)}\n`],
+    ] as const) {
+      const file = path.join(root, `${checkId}-${name}.json`);
+      writeFileSync(file, bytes);
+      artifacts.push({
+        file,
+        metadata: {
+          file_size: Buffer.byteLength(bytes),
+          id: uuid(100 + index * 2 + offset),
+          job_id: jobId,
+          path: `${checkId}/${name}.json`,
+          state: "finished",
+        },
+      });
+    }
+  }
+  const build = {
+    commit: HEAD,
+    id: uuid(3),
+    number: 1,
+    pipeline_slug: "forge-shadow",
+    source: "api",
+  };
+  return {
+    admission,
+    artifacts,
+    buildAfter: structuredClone(build),
+    buildBefore: structuredClone(build),
+    jobsAfter: structuredClone(jobs),
+    jobsBefore: jobs,
+    pipeline: {
+      cluster_id: SHADOW_CLUSTER,
+      configuration: JSON.stringify(expected),
+      id: uuid(2),
+      provider: {
+        settings: {
+          build_branches: false,
+          build_pull_request_forks: false,
+          build_pull_requests: false,
+          build_tags: false,
+          github_workflow_access_tokens_enabled: false,
+          publish_commit_status: false,
+          publish_commit_status_per_step: false,
+          trigger_mode: "none",
+        },
+      },
+      repository: "https://github.com/outfitter-dev/forge.git",
+      slug: "forge-shadow",
+    },
+  };
+};
+
+test("authenticates raw provider snapshots and exact job artifacts before aggregation", async () => {
+  const input = collection();
+  const first = await collectShadowChecks(input, RUNNER);
+  const second = await collectShadowChecks(input, RUNNER);
+  expect(first.verdict.conclusion).toBe("success");
+  expect(first.verdict.checks.map((check) => check.state)).toEqual([
+    "passed",
+    "passed",
+  ]);
+  expect(first.executionId).not.toBe(second.executionId);
+});
+
+test("a green provider job without its protected capture remains nonpassing", async () => {
+  const input = collection();
+  input.artifacts = input.artifacts.filter(
+    ({ metadata }) =>
+      (metadata as { path: string }).path !== "test/capture.json"
+  );
+  const result = await collectShadowChecks(input, RUNNER);
+  expect(result.verdict.conclusion).toBe("failure");
+});
+
+test("rejects stale source, changed command and retried API observations", async () => {
+  const stale = collection();
+  (stale.buildAfter as { commit: string }).commit = "d".repeat(40);
+  await expect(collectShadowChecks(stale, RUNNER)).rejects.toThrow(
+    "build changed"
+  );
+  const changed = collection();
+  (changed.jobsAfter[0] as { command: string }).command = "exit 0";
+  await expect(collectShadowChecks(changed, RUNNER)).rejects.toThrow(
+    "admitted command"
+  );
+  const retry = collection();
+  (retry.jobsAfter[0] as { retried: boolean }).retried = true;
+  await expect(collectShadowChecks(retry, RUNNER)).rejects.toThrow(
+    "admitted command"
+  );
+});
+
+test("refuses duplicate artifacts and an edited pipeline", async () => {
+  const duplicate = collection();
+  const [artifact] = duplicate.artifacts;
+  if (artifact === undefined) {
+    throw new Error("Missing fixture artifact");
+  }
+  duplicate.artifacts.push(artifact);
+  await expect(collectShadowChecks(duplicate, RUNNER)).rejects.toThrow(
+    "ambiguous"
+  );
+  const edited = collection();
+  (edited.pipeline as { configuration: string }).configuration = JSON.stringify(
+    { steps: [] }
+  );
+  await expect(collectShadowChecks(edited, RUNNER)).rejects.toThrow(
+    "approved settings"
+  );
+});
