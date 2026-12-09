@@ -33,6 +33,65 @@ test("renders a validated Ropes result with its outcome and exit", () => {
   );
 });
 
+test("decodes schema-8 wire-normalized results with passed batch summaries and rejects malformed wire indices", () => {
+  const wireClean = {
+    outcome: "clean",
+    passed: [{ batch: 0 }],
+    plan: {
+      batches: [
+        {
+          adapter: "rumdl",
+          package: ".",
+          paths: ["README.md"],
+          tool: "rumdl",
+          versionRange: "0.3.5",
+          writes: true,
+        },
+      ],
+      paths: [{ path: "README.md", profile: 0 }],
+      policies: [
+        [
+          {
+            key: "markdown.enabled",
+            source: { kind: "default" },
+            value: true,
+          },
+        ],
+      ],
+      profiles: [{ package: ".", policy: 0, steps: 0 }],
+      root: "/fixture",
+      schemaVersion: 8,
+      selection: { kind: "workspace" },
+      stepProfiles: [
+        [
+          {
+            adapter: "rumdl",
+            tool: "rumdl",
+            versionRange: "0.3.5",
+            writes: true,
+          },
+        ],
+      ],
+    },
+    schemaVersion: 8,
+    steps: [],
+  };
+  expect(markdownReport(JSON.stringify(wireClean), 0)).toContain(
+    "Clean. Exit code 0."
+  );
+
+  const malformedWire = {
+    ...wireClean,
+    plan: {
+      ...wireClean.plan,
+      paths: [{ path: "README.md", profile: 99 }],
+    },
+  };
+  expect(() => markdownReport(JSON.stringify(malformedWire), 0)).toThrow(
+    "invalid check result"
+  );
+});
+
 test("keeps a valid nonpassing outcome visible after validation", () => {
   const incomplete = {
     ...frame,

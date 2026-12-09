@@ -54,11 +54,12 @@ writeFileSync(
   runner,
   `import {setSystemTime} from "bun:test";
 import {check,exitCodeOf} from "@ropes/core";
+import {renderJson} from "@ropes/core/render";
 setSystemTime(new Date(process.env.ROPES_CLOCK!));
 const result = await check({cwd:process.cwd(),paths:["tsconfig.json"],strict:true,
 ...(process.env.ROPES_PREVIEW === "yes" ? {at:process.env.ROPES_CLOCK} : {})});
 if(!result.ok) throw new Error(result.error);
-await Bun.write(${JSON.stringify(resultFile)}, JSON.stringify(result.value));
+await Bun.write(${JSON.stringify(resultFile)}, renderJson(result.value));
 process.exitCode=exitCodeOf(result.value);
 `
 );
@@ -286,6 +287,10 @@ if (cli.exitCode !== 1) {
 expect(cli.exitCode).toBe(1);
 const cliParsed = parseResult(JSON.parse(cli.stdout.toString()));
 expect(cliParsed.ok).toBe(true);
+if (!cliParsed.ok) {
+  throw new Error(JSON.stringify(cliParsed.error));
+}
+expect(completeCoverage(cliParsed.value)).toBe(true);
 expect(markdownReport(cli.stdout.toString(), cli.exitCode)).toContain(
   "Exit code 1"
 );
