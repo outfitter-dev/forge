@@ -115,7 +115,7 @@ test("Markdown advice stays an advisory Actions job", () => {
   );
   expect(manifest.scripts.check).not.toContain("ropes");
   const blocking = manifest.scripts["rope:check"]?.split(" ") ?? [];
-  expect(blocking.slice(0, 2)).toEqual(["rope", "check"]);
+  expect(blocking.slice(0, 2)).toEqual(["bash", "scripts/rope-check.sh"]);
   expect(blocking.filter((entry) => /\.md$|^docs\b|^\.$/u.test(entry))).toEqual(
     []
   );

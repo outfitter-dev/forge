@@ -1,7 +1,9 @@
 import path from "node:path";
 
-import { exitCodeOf, parseResult } from "@ropes/core";
+import { exitCodeOf } from "@ropes/core";
 import { renderHuman } from "@ropes/core/render";
+
+import { readRopesResult } from "./ropes-result.ts";
 
 export const markdownReport = (stdout: string, exitCode: number): string => {
   if (stdout.trim() === "") {
@@ -10,25 +12,11 @@ export const markdownReport = (stdout: string, exitCode: number): string => {
     );
   }
 
-  let input: unknown;
-  try {
-    input = JSON.parse(stdout);
-  } catch {
-    throw new Error("Ropes returned malformed JSON.");
-  }
-
-  const parsed = parseResult(input);
-  if (!parsed.ok) {
-    throw new Error(
-      parsed.error.kind === "unknown-version"
-        ? "Ropes returned an unsupported result schema version."
-        : "Ropes returned an invalid check result."
-    );
-  }
-  if (exitCodeOf(parsed.value) !== exitCode) {
+  const result = readRopesResult(stdout);
+  if (exitCodeOf(result) !== exitCode) {
     throw new Error("Ropes exit code disagrees with the check result.");
   }
-  return renderHuman(parsed.value, { verbose: true });
+  return renderHuman(result, { verbose: true });
 };
 
 if (import.meta.main) {

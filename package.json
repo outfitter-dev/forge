@@ -9,7 +9,7 @@
     "bootstrap": "bash scripts/bootstrap.sh",
     "precheck": "test -d node_modules || ./scripts/bootstrap.sh",
     "check": "bun run rope:check && bun run typecheck && bun run test",
-    "rope:check": "rope check src tests qualification scripts release examples canary/index.js canary/package.json .github .codex .ropes forge.json forge-gate.json knip.json package.json tsconfig.json oxlint.config.ts oxfmt.config.ts lefthook.yml climb.toml ropes.toml mise.toml vite.config.ts",
+    "rope:check": "bash scripts/rope-check.sh src tests qualification scripts release examples canary/index.js canary/package.json .github .codex .ropes forge.json forge-gate.json knip.json package.json tsconfig.json oxlint.config.ts oxfmt.config.ts lefthook.yml climb.toml ropes.toml mise.toml vite.config.ts",
     "evaluate": "bun src/cli.ts",
     "format": "rope fix src tests qualification scripts release examples canary/index.js canary/package.json .github .codex .ropes forge.json forge-gate.json knip.json package.json tsconfig.json oxlint.config.ts oxfmt.config.ts lefthook.yml climb.toml ropes.toml mise.toml vite.config.ts",
     "typecheck": "bun check --no-script",
