@@ -538,12 +538,12 @@ cat "$HOME/fixture.json"
 
 const waitFor = async (condition: () => Promise<boolean>): Promise<void> => {
   const deadline = Date.now() + 2500;
-  // oxlint-disable-next-line eslint/no-await-in-loop
+  // oxlint-disable-next-line eslint/no-await-in-loop -- sequential polling until fixture reaches target state
   while (!(await condition())) {
     if (Date.now() >= deadline) {
       throw new Error("Fixture did not reach the expected process state.");
     }
-    // oxlint-disable-next-line eslint/no-await-in-loop
+    // oxlint-disable-next-line eslint/no-await-in-loop -- bounded backoff sleep between sequential polls
     await Bun.sleep(10);
   }
 };

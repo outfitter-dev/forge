@@ -17,7 +17,7 @@ const identifier = (value: unknown): value is string =>
 export const readRegularConfig = async (file: string): Promise<Buffer> => {
   const handle = await open(
     file,
-    // oxlint-disable-next-line eslint/no-bitwise
+    // oxlint-disable-next-line eslint/no-bitwise -- combine POSIX open(2) flags
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
   );
   try {

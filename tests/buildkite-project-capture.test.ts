@@ -203,7 +203,7 @@ const waitForPid = async (file: string) => {
     if (Date.now() > deadline) {
       throw new Error("Project command did not start");
     }
-    // oxlint-disable-next-line eslint/no-await-in-loop
+    // oxlint-disable-next-line eslint/no-await-in-loop -- bounded sleep while polling for fixture start file
     await Bun.sleep(10);
   }
   return Number(readFileSync(file, "utf-8"));

@@ -54,8 +54,7 @@ const start = async (onSignal: string) => {
       child.kill();
       throw new Error("Child did not start");
     }
-    // Bound the wait for actual admission rather than relying on a fixed sleep.
-    // oxlint-disable-next-line eslint/no-await-in-loop
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Poll child PID marker until admission rather than using a fixed sleep.
     await Bun.sleep(10);
   }
   processes.push(markedPid(marker));
@@ -137,7 +136,7 @@ test("cancellation cleans up descendants even when the leader exits before escal
       child.kill();
       throw new Error("Grandchild did not start");
     }
-    // oxlint-disable-next-line eslint/no-await-in-loop
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Poll grandchild PID marker sequentially until the descendant starts.
     await Bun.sleep(10);
   }
   const grandchild = markedPid(marker);

@@ -29,6 +29,13 @@ preset = true
 enabled = true
 preset = true
 
+[deadcode]
+enabled = true
+
+# Enable [rigging] once @ropes/rigging 0.2.0 (inspectFiles) is published on npm (ROPE-190).
+# [rigging]
+# enabled = true
+
 # Keep the dated closeout's prose as recorded, and still check its local links.
 [[overrides]]
 paths = ["docs/session-closeout.md"]
