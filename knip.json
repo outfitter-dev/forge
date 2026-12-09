@@ -7,6 +7,8 @@
     "canary/index.js",
     "cloudflare.config.ts",
     "qualification/*.ts",
+    "qualification/linux-shadow/execute.ts",
+    "qualification/linux-shadow/collect.ts",
     "scripts/*.ts",
     "src/index.ts",
     "src/buildkite-project-capture-cli.ts",

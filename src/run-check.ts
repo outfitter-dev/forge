@@ -11,6 +11,8 @@ import {
   readRegularConfig,
   selectCheck,
 } from "./check-config.ts";
+import { verifyProjectCheckout } from "./check-project-admission.ts";
+import type { ProjectAdmission } from "./check-project-admission.ts";
 import { git, observeSource } from "./check-source.ts";
 import type { CheckReceipt } from "./check-types.ts";
 import type { CheckSandboxContext } from "./evidence-types.ts";
@@ -85,7 +87,8 @@ const execute = (
   root: string,
   command: string[],
   receipt: CheckReceipt,
-  env?: Record<string, string>
+  env?: Record<string, string>,
+  launcher?: string
 ): Promise<void> =>
   // oxlint-disable-next-line promise/avoid-new -- Child process events have no native promise completion API.
   new Promise((resolve) => {
@@ -96,12 +99,16 @@ const execute = (
     }
     // This is project code under the caller's authority, not a sandbox. No
     // privileged orchestration credentials may be supplied by the caller.
-    const child = spawn(executable, args, {
-      cwd: root,
-      detached: true,
-      ...(env === undefined ? {} : { env }),
-      stdio: ["ignore", 2, 2],
-    });
+    const child = spawn(
+      launcher ?? executable,
+      launcher === undefined ? args : command,
+      {
+        cwd: root,
+        detached: true,
+        ...(env === undefined ? {} : { env }),
+        stdio: ["ignore", 2, 2],
+      }
+    );
     let timer: ReturnType<typeof setTimeout> | undefined;
     const kill = (signal: NodeJS.Signals) => {
       if (child.pid) {
@@ -169,33 +176,6 @@ export const receiptExitCode = (receipt: CheckReceipt): number => {
   return receipt.outcome === "passed" && receipt.evidence === "stable" ? 0 : 1;
 };
 
-interface ProjectAdmission {
-  head: string;
-  repository: string;
-  toolPath: string;
-}
-
-const verifyProjectCheckout = (
-  query: (args: string[]) => string,
-  receipt: CheckReceipt,
-  project: ProjectAdmission
-): void => {
-  const source = receipt.sourceBefore;
-  if (
-    !source?.base ||
-    source.dirty ||
-    source.head !== project.head ||
-    receipt.repository !== project.repository ||
-    query(["rev-parse", "--verify", `${source.base}^{commit}`]).trim() !==
-      source.base ||
-    query(["rev-parse", "--is-shallow-repository"]).trim() !== "false" ||
-    query(["ls-files", "--others", "--ignored", "--exclude-standard", "-z"]) !==
-      ""
-  ) {
-    throw new Error("Project checkout does not match admission");
-  }
-};
-
 const observeAfterCheck = async (
   root: string,
   configFile: string,
@@ -208,7 +188,12 @@ const observeAfterCheck = async (
       ? readRegularConfig(configFile)
       : readFile(configFile));
     receipt.configAfter = digest(configBytes);
-    receipt.sourceAfter = observeSource(root, base, project?.toolPath);
+    receipt.sourceAfter = observeSource(
+      root,
+      base,
+      project?.toolPath,
+      project?.launcher
+    );
     receipt.evidence =
       receipt.configBefore === receipt.configAfter &&
       JSON.stringify(receipt.sourceBefore) ===
@@ -257,14 +242,18 @@ const createInitialReceipt = (): CheckReceipt => ({
 
 const prepareReceiptFile = async (
   query: (args: string[]) => string,
-  receipt: CheckReceipt
+  receipt: CheckReceipt,
+  recordingRoot?: string
 ): Promise<string | null> => {
   try {
-    const directory = path.join(
-      query(["rev-parse", "--absolute-git-dir"]).trim(),
-      "forge-check",
-      receipt.receiptId
-    );
+    const directory =
+      recordingRoot === undefined
+        ? path.join(
+            query(["rev-parse", "--absolute-git-dir"]).trim(),
+            "forge-check",
+            receipt.receiptId
+          )
+        : path.join(recordingRoot, receipt.receiptId);
     await mkdir(directory, { mode: 0o700, recursive: true });
     const file = path.join(directory, "receipt.json");
     receipt.recording = { path: file, state: "persisted" };
@@ -302,10 +291,15 @@ const prepareCheckAdmission = async (
   if (base !== null && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(base)) {
     throw new Error("Base must be an explicit commit object ID");
   }
-  receipt.sourceBefore = observeSource(root, base, project?.toolPath);
+  receipt.sourceBefore = observeSource(
+    root,
+    base,
+    project?.toolPath,
+    project?.launcher
+  );
   if (project) {
     receipt.diagnostic = "project-admission-mismatch";
-    verifyProjectCheckout(query, receipt, project);
+    verifyProjectCheckout(root, query, receipt, project);
   }
   return selected.command;
 };
@@ -317,14 +311,20 @@ export const runCheck = async (
   project?: ProjectAdmission,
   options?: RunCheckOptions
 ): Promise<CheckReceipt> => {
-  const query = (args: string[]) => git(root, args, project?.toolPath);
+  const { toolPath, launcher, recordingRoot } = project ?? {};
+  const { hermetic, checkId } = options ?? {};
+  const query = (args: string[]) => git(root, args, toolPath, launcher);
   const start = performance.now();
   const receipt = createInitialReceipt();
-  const file = await prepareReceiptFile(query, receipt);
+  const file = await prepareReceiptFile(query, receipt, recordingRoot);
   if (file === null) {
     return receipt;
   }
   try {
+    if (hermetic && launcher !== undefined) {
+      receipt.diagnostic = "sandbox-launcher-incompatible";
+      throw new Error("The protected launcher owns its execution environment");
+    }
     const command = await prepareCheckAdmission(
       root,
       configFile,
@@ -332,13 +332,13 @@ export const runCheck = async (
       receipt,
       query,
       project,
-      options?.checkId
+      checkId
     );
-    if (options?.hermetic) {
+    if (hermetic) {
       receipt.diagnostic = "sandbox-setup-failed";
     }
-    const sandbox = options?.hermetic
-      ? await createHermeticSandbox(project?.toolPath)
+    const sandbox = hermetic
+      ? await createHermeticSandbox(toolPath)
       : undefined;
     if (sandbox) {
       receipt.sandbox = sandbox.context;
@@ -359,12 +359,9 @@ export const runCheck = async (
       return receipt;
     }
     const childEnv =
-      sandbox?.env ??
-      (project?.toolPath === undefined
-        ? undefined
-        : { PATH: project.toolPath });
+      sandbox?.env ?? (toolPath === undefined ? undefined : { PATH: toolPath });
     try {
-      await execute(root, command, receipt, childEnv);
+      await execute(root, command, receipt, childEnv, launcher);
     } finally {
       await sandbox?.cleanup();
     }

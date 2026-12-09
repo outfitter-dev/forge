@@ -8,14 +8,22 @@ import type { CheckSource } from "./check-types.ts";
 export const git = (
   root: string,
   args: string[],
-  toolPath?: string
+  toolPath?: string,
+  launcher?: string
 ): string => {
   const controlled =
     toolPath === undefined
       ? []
       : ["--no-replace-objects", "-c", "core.fsmonitor=false"];
+  const command = [
+    launcher === undefined ? "git" : "/usr/bin/git",
+    "--no-optional-locks",
+    ...controlled,
+    ...(launcher === undefined ? [] : ["-c", `safe.directory=${root}`]),
+    ...args,
+  ];
   const result = Bun.spawnSync(
-    ["git", "--no-optional-locks", ...controlled, ...args],
+    launcher === undefined ? command : [launcher, ...command],
     {
       cwd: root,
       env: {
@@ -36,9 +44,10 @@ export const git = (
 export const observeSource = (
   root: string,
   base: string | null,
-  toolPath?: string
+  toolPath?: string,
+  launcher?: string
 ): CheckSource => {
-  const query = (args: string[]) => git(root, args, toolPath);
+  const query = (args: string[]) => git(root, args, toolPath, launcher);
   const head = query(["rev-parse", "--verify", "HEAD^{commit}"]).trim();
   const tree = query(["rev-parse", "HEAD^{tree}"]).trim();
   const index = query(["ls-files", "--stage", "-z"]);
