@@ -11,12 +11,13 @@ const ERROR_CODES = new Set([
   "UNPROCESSABLE",
 ]);
 
-// Only fields in ForgeMergeQueue can appear in diagnostics. Array positions
-// and unknown components become static markers instead of runtime values.
+// Only fields in gate-service GraphQL queries can appear in diagnostics.
+// Array positions and unknown components become static markers instead of runtime values.
 const QUERY_FIELDS = new Set([
   "baseCommit",
   "baseRefName",
   "baseRefOid",
+  "endCursor",
   "entries",
   "hasNextPage",
   "headCommit",

@@ -153,6 +153,30 @@ const harness = async (reads: unknown[] = [queue()], prState = "success") => {
         );
       }
       if (input.endsWith("/graphql")) {
+        const payload = JSON.parse(String(init?.body ?? "{}")) as {
+          query?: string;
+          variables?: { number?: number };
+        };
+        if (payload.query?.includes("ForgePullRequestReviews")) {
+          return Promise.resolve(
+            Response.json({
+              data: {
+                repository: {
+                  pullRequest: {
+                    headRefOid: HEAD,
+                    number: payload.variables?.number ?? 12,
+                    reviewDecision: null,
+                    reviewThreads: {
+                      nodes: [],
+                      pageInfo: { endCursor: null, hasNextPage: false },
+                    },
+                    state: "OPEN",
+                  },
+                },
+              },
+            })
+          );
+        }
         const value = reads[Math.min(read, reads.length - 1)];
         read += 1;
         return Promise.resolve(

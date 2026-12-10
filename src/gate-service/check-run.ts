@@ -73,6 +73,9 @@ export const renderCheckRun = (options: {
     verdict.blockers.includes("held")
       ? `The \`${holdLabel}\` label holds the pull request. Remove it to pass.`
       : null,
+    verdict.blockers.includes("review-unresolved")
+      ? "Resolve every review thread and address requested changes to pass."
+      : null,
     ms === null
       ? null
       : `Decided ${(ms / 1000).toFixed(1)}s after Buildkite posted its status.`,

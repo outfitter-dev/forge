@@ -223,6 +223,120 @@ export const readMergeQueue = async (
   return { policy, repository: repositoryData, waitingEntries };
 };
 
+export interface PullRequestReviewState {
+  unresolved: boolean;
+}
+
+const PR_REVIEWS_QUERY = `query ForgePullRequestReviews($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){number state headRefOid reviewDecision reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}`;
+
+const parseReviewThreadsConnection = (
+  threads: unknown,
+  status: number
+): { endCursor: string | null; hasNextPage: boolean; unresolved: boolean } => {
+  const pageInfo = isRecord(threads) ? threads.pageInfo : null;
+  const nodes = isRecord(threads) ? threads.nodes : null;
+  if (
+    !isRecord(pageInfo) ||
+    typeof pageInfo.hasNextPage !== "boolean" ||
+    !Array.isArray(nodes) ||
+    !nodes.every(
+      (node) => isRecord(node) && typeof node.isResolved === "boolean"
+    )
+  ) {
+    throw new GitHubAppError("pull request review threads malformed", status);
+  }
+  const endCursor =
+    typeof pageInfo.endCursor === "string" && pageInfo.endCursor.length > 0
+      ? pageInfo.endCursor
+      : null;
+  if (pageInfo.hasNextPage && endCursor === null) {
+    throw new GitHubAppError("pull request review threads malformed", status);
+  }
+  return {
+    endCursor,
+    hasNextPage: pageInfo.hasNextPage,
+    unresolved: nodes.some(
+      (node) => isRecord(node) && node.isResolved !== true
+    ),
+  };
+};
+
+const parseReviewThreadsPage = (
+  body: unknown,
+  status: number,
+  expectedNumber: number,
+  expectedSha: string
+): { endCursor: string | null; hasNextPage: boolean; unresolved: boolean } => {
+  if (!isRecord(body) || body.errors !== undefined || !isRecord(body.data)) {
+    const error = new GitHubAppError("pull request review read", status);
+    const diagnostics = graphQLErrorDiagnostics(
+      isRecord(body) ? body.errors : undefined
+    );
+    if (diagnostics.length > 0) {
+      error.message += `; GraphQL ${JSON.stringify(diagnostics)}`;
+    }
+    throw error;
+  }
+  const { repository } = body.data;
+  const pull = isRecord(repository) ? repository.pullRequest : null;
+  if (
+    !isRecord(pull) ||
+    pull.number !== expectedNumber ||
+    pull.state !== "OPEN" ||
+    pull.headRefOid !== expectedSha
+  ) {
+    throw new GitHubAppError("pull request review state changed", status);
+  }
+  const parsed = parseReviewThreadsConnection(pull.reviewThreads, status);
+  return {
+    ...parsed,
+    unresolved:
+      pull.reviewDecision === "CHANGES_REQUESTED" || parsed.unresolved,
+  };
+};
+
+/** Reads complete review-thread and decision state for an ordinary open PR head. */
+export const readPullRequestReviewState = async (
+  fetcher: Fetch,
+  token: string,
+  repository: string,
+  number: number,
+  expectedSha: string
+): Promise<PullRequestReviewState> => {
+  const [owner, name] = repository.split("/");
+  let cursor: string | null = null;
+  let unresolved = false;
+  for (let page = 1; page <= 10; page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- Each page supplies the cursor for the next.
+    const response = await request(fetcher, "/graphql", token, {
+      body: JSON.stringify({
+        query: PR_REVIEWS_QUERY,
+        variables: { after: cursor, name, number, owner },
+      }),
+      method: "POST",
+    });
+    const body: unknown = response.ok
+      ? // oxlint-disable-next-line no-await-in-loop -- Bound to the response read above.
+        await queueResponse(response, "pull request review response")
+      : null;
+    const parsed = parseReviewThreadsPage(
+      body,
+      response.status,
+      number,
+      expectedSha
+    );
+    unresolved ||= parsed.unresolved;
+    if (!parsed.hasNextPage) {
+      return { unresolved };
+    }
+    cursor = parsed.endCursor;
+  }
+  throw new GitHubAppError(
+    "pull request review threads pagination exceeded",
+    200
+  );
+};
+
 /** Reads authoritative merge state for one repository-scoped pull request. */
 export const readPullRequest = (
   fetcher: Fetch,

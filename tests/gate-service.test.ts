@@ -112,6 +112,32 @@ interface Harness {
   tokenBodies: unknown[];
 }
 
+const graphqlResponse = (init?: RequestInit): Response => {
+  const payload = JSON.parse(String(init?.body ?? "{}")) as {
+    query?: string;
+    variables?: { number?: number };
+  };
+  if (payload.query?.includes("ForgePullRequestReviews")) {
+    return Response.json({
+      data: {
+        repository: {
+          pullRequest: {
+            headRefOid: HEAD,
+            number: payload.variables?.number ?? 12,
+            reviewDecision: null,
+            reviewThreads: {
+              nodes: [],
+              pageInfo: { endCursor: null, hasNextPage: false },
+            },
+            state: "OPEN",
+          },
+        },
+      },
+    });
+  }
+  return Response.json({ data: { repository: { mergeQueue: null } } });
+};
+
 const pull = (overrides: Record<string, unknown> = {}) => ({
   draft: false,
   head: { repo: { full_name: "outfitter-dev/forge" }, sha: HEAD },
@@ -177,7 +203,7 @@ const harness = async (
       return Response.json([]);
     }
     if (input === "https://api.github.com/graphql") {
-      return Response.json({ data: { repository: { mergeQueue: null } } });
+      return graphqlResponse(init);
     }
     if (input === "https://api.github.com/app/installations/99/access_tokens") {
       tokenBodies.push(JSON.parse(String(init?.body)));
