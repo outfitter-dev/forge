@@ -127,11 +127,17 @@ const webhook = async (
 const createFixture = async (options: {
   statusState?: string;
   reviewPages?: ReviewPageResolver;
-  pulls?: {
-    number: number;
-    draft?: boolean;
-    labels?: { name: string }[];
-  }[];
+  pulls?:
+    | {
+        number: number;
+        draft?: boolean;
+        labels?: { name: string }[];
+      }[]
+    | (() => {
+        number: number;
+        draft?: boolean;
+        labels?: { name: string }[];
+      }[]);
 }) => {
   const { privateKey } = await crypto.subtle.generateKey(
     {
@@ -145,6 +151,7 @@ const createFixture = async (options: {
   );
   const posted: Record<string, unknown>[] = [];
   const pending: Promise<unknown>[] = [];
+  const logs: Record<string, unknown>[] = [];
   const env: GateEnv = {
     BUILDKITE_STATUS_CONTEXT: CONTEXT,
     BUILDKITE_STATUS_CREATOR_ID: String(BOT),
@@ -187,9 +194,12 @@ const createFixture = async (options: {
       ]);
     }
     if (input === `${repo}/commits/${HEAD}/pulls?per_page=100`) {
-      const pulls = options.pulls ?? [{ number: 12 }];
+      const resolved =
+        typeof options.pulls === "function"
+          ? options.pulls()
+          : (options.pulls ?? [{ number: 12 }]);
       return Response.json(
-        pulls.map((pr) => ({
+        resolved.map((pr) => ({
           draft: pr.draft ?? false,
           head: { repo: { full_name: REPO }, sha: HEAD },
           labels: pr.labels ?? [],
@@ -207,14 +217,16 @@ const createFixture = async (options: {
   const deps: GateDeps = {
     env,
     fetch: fetcher,
-    log: () => {},
+    log: (event) => {
+      logs.push(event);
+    },
     now: () => NOW,
     sleep: () => Promise.resolve(),
     waitUntil: (work) => {
       pending.push(work);
     },
   };
-  return { deps, pending, posted };
+  return { deps, logs, pending, posted };
 };
 
 const memoryStore = (): CoordinatorStore & {
@@ -414,6 +426,39 @@ describe("ordinary pull request review enforcement", () => {
     });
   });
 
+  test("clears pending coordinator work and alarm if a review-unavailable PR moves head or closes", async () => {
+    let openOnHead = true;
+    const { deps, logs, posted } = await createFixture({
+      pulls: () => (openOnHead ? [{ number: 12 }] : []),
+      reviewPages: () => "graphql-error",
+    });
+    const store = memoryStore();
+    const coordinator = new GateCoordinator(store, deps);
+
+    await coordinator.receive({
+      options: {},
+      sha: HEAD,
+      source: "github:status.success",
+    });
+    await coordinator.drain();
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({ status: "in_progress" });
+    expect(store.getAlarm()).not.toBeNull();
+    expect(
+      logs.some(
+        (entry) =>
+          entry.event === "gate.review-unavailable" &&
+          String(entry.error).includes("FORBIDDEN") &&
+          !String(entry.error).includes("secret upstream message")
+      )
+    ).toBe(true);
+
+    openOnHead = false;
+    await coordinator.drain();
+    expect(store.read()?.work).toEqual({});
+    expect(store.getAlarm()).toBeNull();
+  });
+
   test("still reports failing checks directly during a review-read outage", async () => {
     const failing = await createFixture({
       reviewPages: () => "error",
@@ -506,6 +551,29 @@ describe("ordinary pull request review enforcement", () => {
       () => Response.json({ data: { repository: { pullRequest: null } } }),
     ],
     ["pullRequest number mismatch", () => ({ number: 999, threads: [] })],
+    [
+      "malformed non-SHA headRefOid",
+      () => ({ headRefOid: "not-a-sha", threads: [] }),
+    ],
+    [
+      "missing state field",
+      () =>
+        Response.json({
+          data: {
+            repository: {
+              pullRequest: {
+                headRefOid: HEAD,
+                number: 12,
+                reviewDecision: null,
+                reviewThreads: {
+                  nodes: [],
+                  pageInfo: { endCursor: null, hasNextPage: false },
+                },
+              },
+            },
+          },
+        }),
+    ],
     [
       "non-boolean isResolved node",
       () =>

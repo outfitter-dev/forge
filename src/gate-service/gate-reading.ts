@@ -169,7 +169,7 @@ const readListedCandidate = async (
 };
 
 const readOrdinaryHeads = async (
-  deps: Pick<GateDeps, "fetch" | "env">,
+  deps: Pick<GateDeps, "fetch" | "env" | "log">,
   token: string,
   sha: string,
   status: CommitStatus,
@@ -206,6 +206,14 @@ const readOrdinaryHeads = async (
     ) {
       throw rejected.reason;
     }
+    deps.log({
+      error:
+        rejected.reason instanceof Error
+          ? rejected.reason.message
+          : String(rejected.reason),
+      event: "gate.review-unavailable",
+      sha,
+    });
     if (baseVerdict.conclusion !== "success") {
       return { status, verdict: baseVerdict };
     }
@@ -218,7 +226,7 @@ const readOrdinaryHeads = async (
 export const readGateCommit = async (
   deps: Pick<
     GateDeps,
-    "fetch" | "env" | "now" | "knownCandidate" | "invalidateCandidates"
+    "fetch" | "env" | "log" | "now" | "knownCandidate" | "invalidateCandidates"
   >,
   token: string,
   sha: string,

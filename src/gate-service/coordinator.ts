@@ -311,11 +311,16 @@ export class GateCoordinator {
       sha,
       source: job?.source ?? "coordinator:retry",
     });
-    if (
-      this.read().candidates[sha]?.dirty === true &&
-      result.outcome === "skipped"
-    ) {
-      throw new Error("Candidate refresh has incomplete evidence");
+    const state = this.read();
+    if (result.outcome === "skipped") {
+      if (state.candidates[sha]?.dirty === true) {
+        throw new Error("Candidate refresh has incomplete evidence");
+      }
+      const work = state.work[sha];
+      if (work !== undefined && work.generation <= generation && work.pending) {
+        work.pending = false;
+        await this.save(state);
+      }
     }
   }
 

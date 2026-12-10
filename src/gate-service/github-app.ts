@@ -295,7 +295,12 @@ const parseReviewThreadsPage = (
   }
   const { repository } = body.data;
   const pull = isRecord(repository) ? repository.pullRequest : null;
-  if (!isRecord(pull) || pull.number !== expectedNumber) {
+  if (
+    !isRecord(pull) ||
+    pull.number !== expectedNumber ||
+    typeof pull.state !== "string" ||
+    !isCommitSha(pull.headRefOid)
+  ) {
     throw new GitHubAppError("pull request review subject malformed", status);
   }
   if (pull.state !== "OPEN" || pull.headRefOid !== expectedSha) {
