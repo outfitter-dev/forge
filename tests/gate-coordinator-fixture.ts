@@ -222,6 +222,51 @@ export const coordinatorFixture = async () => {
         target_url: "https://example.com/build",
       },
     ]);
+  const prHeads = new Map<number, string>([[12, HEAD]]);
+  const graphqlResponse = (init?: RequestInit): Response => {
+    const payload = JSON.parse(String(init?.body ?? "{}")) as {
+      query?: string;
+      variables?: { number?: number };
+    };
+    if (payload.query?.includes("ForgePullRequestReviews")) {
+      const number = payload.variables?.number ?? 12;
+      return Response.json({
+        data: {
+          repository: {
+            pullRequest: {
+              headRefOid: prHeads.get(number) ?? HEAD,
+              number,
+              reviewDecision: null,
+              reviewThreads: {
+                nodes: [],
+                pageInfo: { endCursor: null, hasNextPage: false },
+              },
+              state: "OPEN",
+            },
+          },
+        },
+      });
+    }
+    return queueResponse();
+  };
+  const pullsResponse = (sha: string | undefined): Response => {
+    if (sha === CANDIDATE && !control.candidateAlsoPr) {
+      return Response.json([]);
+    }
+    const number = sha === HEAD ? 12 : 99;
+    if (sha !== undefined) {
+      prHeads.set(number, sha);
+    }
+    return Response.json([
+      {
+        draft: control.draft && sha === HEAD,
+        head: { repo: { full_name: REPOSITORY }, sha },
+        labels: control.held && sha === HEAD ? [{ name: "forge:hold" }] : [],
+        number,
+        state: control.closed ? "closed" : "open",
+      },
+    ]);
+  };
   const deps: GateDeps = {
     env: {
       BUILDKITE_STATUS_CONTEXT: "buildkite/forge-check",
@@ -252,23 +297,11 @@ export const coordinatorFixture = async () => {
         return rulesResponse();
       }
       if (input.endsWith("/graphql")) {
-        return queueResponse();
+        return graphqlResponse(init);
       }
       const sha = /commits\/(?<sha>[a-f\d]{40})\//u.exec(input)?.groups?.sha;
       if (input.includes("/pulls?")) {
-        if (sha === CANDIDATE && !control.candidateAlsoPr) {
-          return Response.json([]);
-        }
-        return Response.json([
-          {
-            draft: control.draft && sha === HEAD,
-            head: { repo: { full_name: REPOSITORY }, sha },
-            labels:
-              control.held && sha === HEAD ? [{ name: "forge:hold" }] : [],
-            number: sha === HEAD ? 12 : 99,
-            state: control.closed ? "closed" : "open",
-          },
-        ]);
+        return pullsResponse(sha);
       }
       if (input.includes("/statuses?")) {
         return statusResponse(sha);

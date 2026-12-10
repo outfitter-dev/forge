@@ -399,7 +399,25 @@ const PULL_REQUEST_ACTIONS = new Set([
   "dequeued",
 ]);
 
-/** Draft and hold changes re-decide the pull request's current head. */
+const REVIEW_COMMENT_ACTIONS = new Set(["created", "deleted"]);
+
+const isAllowedPullRequestAction = (
+  event: string,
+  action: unknown
+): action is string => {
+  if (typeof action !== "string") {
+    return false;
+  }
+  if (event === "pull_request") {
+    return PULL_REQUEST_ACTIONS.has(action);
+  }
+  if (event === "pull_request_review_comment") {
+    return REVIEW_COMMENT_ACTIONS.has(action);
+  }
+  return true;
+};
+
+/** Draft, hold and review changes re-decide the pull request's current head. */
 const handlePullRequest = (
   payload: Record<string, unknown>,
   deps: GateDeps,
@@ -410,9 +428,7 @@ const handlePullRequest = (
     isRecord(payload.pull_request) && isRecord(payload.pull_request.head)
       ? payload.pull_request.head.sha
       : null;
-  return typeof action === "string" &&
-    (event !== "pull_request" || PULL_REQUEST_ACTIONS.has(action)) &&
-    isCommitSha(sha)
+  return isAllowedPullRequestAction(event, action) && isCommitSha(sha)
     ? accepted(
         deps,
         `github:${event}.${action}`,
@@ -427,7 +443,7 @@ const handlePullRequest = (
             }
           : {}
       )
-    : ignored({ action, event: "pull_request" });
+    : ignored({ action, event });
 };
 
 const handleGitHub = async (
@@ -482,6 +498,7 @@ const handleGitHub = async (
   }
   if (
     event === "pull_request_review" ||
+    event === "pull_request_review_comment" ||
     event === "pull_request_review_thread"
   ) {
     // Review events carry the PR as well. Its head and any queue candidate

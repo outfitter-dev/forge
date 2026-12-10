@@ -8,9 +8,12 @@ import {
 import type { KnownCandidate } from "./candidate-landing.ts";
 import type { GateDeps } from "./gate.ts";
 import {
+  GitHubAppError,
+  PULL_REQUEST_REVIEW_STATE_CHANGED_STEP,
   readCommitPullRequests,
   readCommitStatuses,
   readMergeQueue,
+  readPullRequestReviewState,
 } from "./github-app.ts";
 import type { MergeQueueRead } from "./github-app.ts";
 import { mergeCandidates } from "./merge-candidate.ts";
@@ -165,11 +168,65 @@ const readListedCandidate = async (
   return readCandidate(deps, token, candidate, status, outcome, policy);
 };
 
+const readOrdinaryHeads = async (
+  deps: Pick<GateDeps, "fetch" | "env" | "log">,
+  token: string,
+  sha: string,
+  status: CommitStatus,
+  outcome: StatusOutcome,
+  heads: ReturnType<typeof headPullRequests>
+): Promise<Decided> => {
+  const baseVerdict = decide(outcome, heads, deps.env.FORGE_HOLD_LABEL);
+  const results = await Promise.allSettled(
+    heads.map((head) =>
+      readPullRequestReviewState(
+        deps.fetch,
+        token,
+        deps.env.FORGE_REPOSITORY,
+        head.number,
+        sha
+      )
+    )
+  );
+  if (
+    results.some(
+      (entry) => entry.status === "fulfilled" && entry.value.unresolved
+    )
+  ) {
+    return {
+      status,
+      verdict: verdictFor([...baseVerdict.blockers, "review-unresolved"]),
+    };
+  }
+  const rejected = results.find((entry) => entry.status === "rejected");
+  if (rejected !== undefined) {
+    if (
+      rejected.reason instanceof GitHubAppError &&
+      rejected.reason.step === PULL_REQUEST_REVIEW_STATE_CHANGED_STEP
+    ) {
+      throw rejected.reason;
+    }
+    deps.log({
+      error:
+        rejected.reason instanceof Error
+          ? rejected.reason.message
+          : String(rejected.reason),
+      event: "gate.review-unavailable",
+      sha,
+    });
+    if (baseVerdict.conclusion !== "success") {
+      return { status, verdict: baseVerdict };
+    }
+    return { status, verdict: verdictFor(["review-unavailable"]) };
+  }
+  return { status, verdict: baseVerdict };
+};
+
 /** Classifies candidate SHAs before considering commit-associated PR heads. */
 export const readGateCommit = async (
   deps: Pick<
     GateDeps,
-    "fetch" | "env" | "now" | "knownCandidate" | "invalidateCandidates"
+    "fetch" | "env" | "log" | "now" | "knownCandidate" | "invalidateCandidates"
   >,
   token: string,
   sha: string,
@@ -240,5 +297,5 @@ export const readGateCommit = async (
   if (heads.length === 0) {
     return { reason: "not-an-open-pull-request-head" };
   }
-  return { status, verdict: decide(outcome, heads, env.FORGE_HOLD_LABEL) };
+  return readOrdinaryHeads(deps, token, sha, status, outcome, heads);
 };

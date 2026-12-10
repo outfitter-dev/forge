@@ -11,6 +11,7 @@ export const gateAppManifest = (publicUrl: string, redirectUrl: string) => ({
     "check_run",
     "pull_request",
     "pull_request_review",
+    "pull_request_review_comment",
     "pull_request_review_thread",
     "push",
     "status",
