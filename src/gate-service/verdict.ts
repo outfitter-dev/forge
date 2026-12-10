@@ -19,6 +19,7 @@ export type Blocker =
   | "candidate-refresh-pending"
   | "pr-checks-unavailable"
   | "pr-checks-pending"
+  | "review-unavailable"
   | "review-unresolved";
 
 export interface Verdict {
@@ -35,7 +36,8 @@ export const verdictFor = (blockers: readonly Blocker[]): Verdict => {
     (blocker) =>
       blocker === "checks-pending" ||
       blocker === "pr-checks-pending" ||
-      blocker === "candidate-refresh-pending"
+      blocker === "candidate-refresh-pending" ||
+      blocker === "review-unavailable"
   );
   return { blockers, conclusion: waiting ? "pending" : "failure" };
 };

@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
+import { GateCoordinator } from "../src/gate-service/coordinator.ts";
+import type {
+  CoordinatorState,
+  CoordinatorStore,
+} from "../src/gate-service/coordinator.ts";
 import { evaluateCommit, handleRequest } from "../src/gate-service/gate.ts";
 import type { GateDeps, GateEnv } from "../src/gate-service/gate.ts";
+import { readPullRequestReviewState } from "../src/gate-service/github-app.ts";
+import { gateAppManifest } from "../src/gate-service/manifest.ts";
 
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -10,11 +17,13 @@ const CONTEXT = "buildkite/forge-check";
 const NOW = Date.parse("2026-12-10T16:00:05.000Z");
 const POSTED = "2026-12-10T16:00:02Z";
 const BUILD_URL = "https://buildkite.com/outfitter/forge-check/builds/95";
+const REPO = "outfitter-dev/forge";
 const encoder = new TextEncoder();
 
 interface ReviewPageFixture {
   headRefOid?: string;
-  reviewDecision?: string | null;
+  number?: number;
+  reviewDecision?: unknown;
   state?: string;
   threads: { isResolved: boolean }[];
   hasNextPage?: boolean;
@@ -24,7 +33,7 @@ interface ReviewPageFixture {
 type ReviewPageResolver = (
   number: number,
   after: string | null
-) => ReviewPageFixture | "error" | "graphql-error";
+) => ReviewPageFixture | Response | "error" | "graphql-error";
 
 const reviewGraphqlResponse = (
   init: RequestInit | undefined,
@@ -40,6 +49,9 @@ const reviewGraphqlResponse = (
   const number = payload.variables?.number ?? 12;
   const after = payload.variables?.after ?? null;
   const page = reviewPages?.(number, after) ?? { threads: [] };
+  if (page instanceof Response) {
+    return page;
+  }
   if (page === "error") {
     return new Response("unavailable", { status: 503 });
   }
@@ -47,8 +59,14 @@ const reviewGraphqlResponse = (
     return Response.json({
       errors: [
         {
-          message: "forbidden",
-          path: ["repository", "pullRequest"],
+          message: "secret upstream message must never leak",
+          path: [
+            "repository",
+            "pullRequest",
+            "reviewThreads",
+            "pageInfo",
+            "endCursor",
+          ],
           type: "FORBIDDEN",
         },
       ],
@@ -59,8 +77,9 @@ const reviewGraphqlResponse = (
       repository: {
         pullRequest: {
           headRefOid: page.headRefOid ?? HEAD,
-          number,
-          reviewDecision: page.reviewDecision ?? null,
+          number: page.number ?? number,
+          reviewDecision:
+            page.reviewDecision === undefined ? null : page.reviewDecision,
           reviewThreads: {
             nodes: page.threads,
             pageInfo: {
@@ -92,7 +111,7 @@ const webhook = async (
   payload: Record<string, unknown>
 ): Promise<Request> => {
   const body = JSON.stringify({
-    repository: { full_name: "outfitter-dev/forge" },
+    repository: { full_name: REPO },
     ...payload,
   });
   return new Request("https://forge.example/webhooks/github", {
@@ -130,14 +149,14 @@ const createFixture = async (options: {
     BUILDKITE_STATUS_CONTEXT: CONTEXT,
     BUILDKITE_STATUS_CREATOR_ID: String(BOT),
     FORGE_HOLD_LABEL: "forge:hold",
-    FORGE_REPOSITORY: "outfitter-dev/forge",
+    FORGE_REPOSITORY: REPO,
     GITHUB_APP_CLIENT_ID: "Iv1.fixture",
     GITHUB_APP_PRIVATE_KEY: privateKey,
     GITHUB_ORGANIZATION: "outfitter-dev",
     GITHUB_WEBHOOK_SECRET: "gh-secret",
     PUBLIC_URL: "https://forge.example",
   };
-  const repo = "https://api.github.com/repos/outfitter-dev/forge";
+  const repo = `https://api.github.com/repos/${REPO}`;
   // oxlint-disable-next-line require-await -- Match async fetch signature.
   const fetcher = async (
     input: string,
@@ -172,7 +191,7 @@ const createFixture = async (options: {
       return Response.json(
         pulls.map((pr) => ({
           draft: pr.draft ?? false,
-          head: { repo: { full_name: "outfitter-dev/forge" }, sha: HEAD },
+          head: { repo: { full_name: REPO }, sha: HEAD },
           labels: pr.labels ?? [],
           number: pr.number,
           state: "open",
@@ -196,6 +215,22 @@ const createFixture = async (options: {
     },
   };
   return { deps, pending, posted };
+};
+
+const memoryStore = (): CoordinatorStore & {
+  getAlarm: () => number | null;
+} => {
+  let saved: CoordinatorState | undefined;
+  let alarm: number | null = null;
+  return {
+    getAlarm: () => alarm,
+    read: () => saved,
+    save: (state, alarmAt) => {
+      saved = structuredClone(state);
+      alarm = alarmAt;
+      return Promise.resolve();
+    },
+  };
 };
 
 describe("ordinary pull request review enforcement", () => {
@@ -251,20 +286,39 @@ describe("ordinary pull request review enforcement", () => {
     });
   });
 
-  test("paginates review threads completely and catches unresolved threads on later pages", async () => {
+  test("paginates review threads completely and short-circuits once unresolved is observed", async () => {
+    const cursors: (string | null)[] = [];
     const { deps, posted } = await createFixture({
-      reviewPages: (_number, after) =>
-        after === null
+      reviewPages: (_number, after) => {
+        cursors.push(after);
+        return after === null
           ? {
               endCursor: "cursor-1",
               hasNextPage: true,
               threads: [{ isResolved: true }],
             }
           : {
-              endCursor: null,
-              hasNextPage: false,
+              endCursor: "cursor-2",
+              hasNextPage: true,
               threads: [{ isResolved: false }],
-            },
+            };
+      },
+    });
+    await evaluateCommit(deps, HEAD);
+    expect(posted[0]).toMatchObject({
+      conclusion: "failure",
+      output: {
+        title: "Blocked: the pull request has unresolved review findings",
+      },
+    });
+    expect(cursors).toEqual([null, "cursor-1", null, "cursor-1"]);
+  });
+
+  test("blocks when any of multiple PRs sharing a head has unresolved findings even if another PR read fails", async () => {
+    const { deps, posted } = await createFixture({
+      pulls: [{ number: 12 }, { number: 13 }],
+      reviewPages: (number) =>
+        number === 12 ? { threads: [{ isResolved: false }] } : "error",
     });
     await evaluateCommit(deps, HEAD);
     expect(posted[0]).toMatchObject({
@@ -275,26 +329,92 @@ describe("ordinary pull request review enforcement", () => {
     });
   });
 
-  test("fails closed when the GraphQL headRefOid disagrees with the evaluated SHA", async () => {
+  test("post-write recheck corrects a stale pass when an unresolved thread lands mid-write", async () => {
+    let calls = 0;
     const { deps, posted } = await createFixture({
-      reviewPages: () => ({ headRefOid: OTHER, threads: [] }),
+      reviewPages: () => {
+        calls += 1;
+        return { threads: [{ isResolved: calls === 1 }] };
+      },
     });
-    await expect(evaluateCommit(deps, HEAD)).rejects.toThrow(
-      "pull request review state changed"
-    );
-    expect(posted).toHaveLength(0);
+    const result = await evaluateCommit(deps, HEAD);
+    expect(result).toMatchObject({ corrected: true, outcome: "reported" });
+    expect(posted).toHaveLength(2);
+    expect(posted[0]).toMatchObject({ conclusion: "success" });
+    expect(posted[1]).toMatchObject({
+      conclusion: "failure",
+      output: {
+        title: "Blocked: the pull request has unresolved review findings",
+      },
+    });
   });
 
-  test("fails closed on review-read outage when checks pass, but still revokes when checks fail", async () => {
-    const passing = await createFixture({
-      reviewPages: () => "graphql-error",
-      statusState: "success",
+  test("fails closed on head or open-state drift without posting", async () => {
+    const moved = await createFixture({
+      reviewPages: () => ({ headRefOid: OTHER, threads: [] }),
     });
-    await expect(evaluateCommit(passing.deps, HEAD)).rejects.toThrow(
-      "pull request review read"
+    await expect(evaluateCommit(moved.deps, HEAD)).rejects.toThrow(
+      "pull request review state changed"
     );
-    expect(passing.posted).toHaveLength(0);
+    expect(moved.posted).toHaveLength(0);
 
+    const closed = await createFixture({
+      reviewPages: () => ({ state: "CLOSED", threads: [] }),
+    });
+    await expect(evaluateCommit(closed.deps, HEAD)).rejects.toThrow(
+      "pull request review state changed"
+    );
+    expect(closed.posted).toHaveLength(0);
+  });
+
+  test("revokes a prior passing check to pending during review outage and retries in coordinator until recovery", async () => {
+    let mode: "clean" | "outage" | "unresolved" = "clean";
+    const { deps, posted } = await createFixture({
+      reviewPages: () => {
+        if (mode === "outage") {
+          return "error";
+        }
+        return { threads: [{ isResolved: mode === "clean" }] };
+      },
+    });
+    const store = memoryStore();
+    const coordinator = new GateCoordinator(store, deps);
+
+    await coordinator.receive({
+      options: {},
+      sha: HEAD,
+      source: "github:status.success",
+    });
+    await coordinator.drain();
+    expect(posted.at(-1)).toMatchObject({ conclusion: "success" });
+
+    mode = "outage";
+    await coordinator.receive({
+      options: { refreshPull: 12 },
+      sha: HEAD,
+      source: "github:pull_request_review.submitted",
+    });
+    await coordinator.drain();
+    expect(posted.at(-1)).toMatchObject({
+      output: {
+        title: "Waiting: the pull request's review state could not be read",
+      },
+      status: "in_progress",
+    });
+    expect(posted.at(-1)).not.toHaveProperty("conclusion");
+    expect(store.getAlarm()).not.toBeNull();
+
+    mode = "unresolved";
+    await coordinator.drain();
+    expect(posted.at(-1)).toMatchObject({
+      conclusion: "failure",
+      output: {
+        title: "Blocked: the pull request has unresolved review findings",
+      },
+    });
+  });
+
+  test("still reports failing checks directly during a review-read outage", async () => {
     const failing = await createFixture({
       reviewPages: () => "error",
       statusState: "failure",
@@ -306,7 +426,146 @@ describe("ordinary pull request review enforcement", () => {
     });
   });
 
-  test("pull_request_review and pull_request_review_thread webhooks flip the gate on the same head", async () => {
+  test("redacts upstream GraphQL error messages while preserving endCursor path diagnostics", async () => {
+    const error = await readPullRequestReviewState(
+      // oxlint-disable-next-line require-await -- Match async fetch signature.
+      async () =>
+        Response.json({
+          errors: [
+            {
+              message: "secret upstream message must never leak",
+              path: [
+                "repository",
+                "pullRequest",
+                "reviewThreads",
+                "pageInfo",
+                "endCursor",
+              ],
+              type: "FORBIDDEN",
+            },
+          ],
+        }),
+      "token",
+      REPO,
+      12,
+      HEAD
+    ).catch((error_: unknown) => error_);
+    expect(error).toBeInstanceOf(Error);
+    const message = error instanceof Error ? error.message : "";
+    expect(message).toContain("endCursor");
+    expect(message).toContain("FORBIDDEN");
+    expect(message).not.toContain("secret upstream message");
+  });
+
+  test.each([
+    [
+      "missing endCursor when hasNextPage is true",
+      () => ({ endCursor: null, hasNextPage: true, threads: [] }),
+    ],
+    [
+      "empty endCursor when hasNextPage is true",
+      () => ({ endCursor: "", hasNextPage: true, threads: [] }),
+    ],
+    [
+      "repeated endCursor",
+      () => ({ endCursor: "same-cursor", hasNextPage: true, threads: [] }),
+    ],
+    [
+      "pagination cap exceeded (>10 pages)",
+      (_n: number, after: string | null) => ({
+        endCursor: `c-${after === null ? 1 : Number(after.slice(2)) + 1}`,
+        hasNextPage: true,
+        threads: [{ isResolved: true }],
+      }),
+    ],
+    [
+      "invalid reviewDecision value",
+      () => ({ reviewDecision: "UNKNOWN_VALUE", threads: [] }),
+    ],
+    [
+      "missing reviewDecision field",
+      () =>
+        Response.json({
+          data: {
+            repository: {
+              pullRequest: {
+                headRefOid: HEAD,
+                number: 12,
+                reviewThreads: {
+                  nodes: [],
+                  pageInfo: { endCursor: null, hasNextPage: false },
+                },
+                state: "OPEN",
+              },
+            },
+          },
+        }),
+    ],
+    [
+      "pullRequest is null",
+      () => Response.json({ data: { repository: { pullRequest: null } } }),
+    ],
+    ["pullRequest number mismatch", () => ({ number: 999, threads: [] })],
+    [
+      "non-boolean isResolved node",
+      () =>
+        Response.json({
+          data: {
+            repository: {
+              pullRequest: {
+                headRefOid: HEAD,
+                number: 12,
+                reviewDecision: null,
+                reviewThreads: {
+                  nodes: [{ isResolved: "yes" }],
+                  pageInfo: { endCursor: null, hasNextPage: false },
+                },
+                state: "OPEN",
+              },
+            },
+          },
+        }),
+    ],
+    [
+      "null reviewThread node",
+      () =>
+        Response.json({
+          data: {
+            repository: {
+              pullRequest: {
+                headRefOid: HEAD,
+                number: 12,
+                reviewDecision: null,
+                reviewThreads: {
+                  nodes: [null],
+                  pageInfo: { endCursor: null, hasNextPage: false },
+                },
+                state: "OPEN",
+              },
+            },
+          },
+        }),
+    ],
+    [
+      "non-JSON 200 GraphQL response",
+      () => new Response("<html>bad gateway</html>", { status: 200 }),
+    ],
+  ])(
+    "refuses to pass on malformed or incomplete review response: %s",
+    async (_label, reviewPages) => {
+      const { deps, posted } = await createFixture({ reviewPages });
+      await evaluateCommit(deps, HEAD);
+      expect(posted[0]).toMatchObject({
+        output: {
+          title: "Waiting: the pull request's review state could not be read",
+        },
+        status: "in_progress",
+      });
+      expect(posted[0]).not.toHaveProperty("conclusion");
+    }
+  );
+
+  test("review, thread and review_comment webhooks flip the gate while comment edits are ignored", async () => {
     let unresolved = true;
     const { deps, pending, posted } = await createFixture({
       reviewPages: () => ({
@@ -314,14 +573,14 @@ describe("ordinary pull request review enforcement", () => {
       }),
     });
 
-    const opened = await handleRequest(
-      await webhook("pull_request_review", {
-        action: "submitted",
+    const commented = await handleRequest(
+      await webhook("pull_request_review_comment", {
+        action: "created",
         pull_request: { head: { sha: HEAD }, number: 12 },
       }),
       deps
     );
-    expect(opened.status).toBe(202);
+    expect(commented.status).toBe(202);
     await Promise.all(pending.splice(0));
     expect(posted.at(-1)).toMatchObject({
       conclusion: "failure",
@@ -329,6 +588,48 @@ describe("ordinary pull request review enforcement", () => {
         title: "Blocked: the pull request has unresolved review findings",
       },
     });
+
+    const edited = await handleRequest(
+      await webhook("pull_request_review_comment", {
+        action: "edited",
+        pull_request: { head: { sha: HEAD }, number: 12 },
+      }),
+      deps
+    );
+    expect(edited.status).toBe(202);
+    expect(pending).toHaveLength(0);
+    expect(await edited.json()).toMatchObject({
+      action: "edited",
+      event: "pull_request_review_comment",
+      ignored: true,
+    });
+
+    unresolved = false;
+    const deleted = await handleRequest(
+      await webhook("pull_request_review_comment", {
+        action: "deleted",
+        pull_request: { head: { sha: HEAD }, number: 12 },
+      }),
+      deps
+    );
+    expect(deleted.status).toBe(202);
+    await Promise.all(pending.splice(0));
+    expect(posted.at(-1)).toMatchObject({
+      conclusion: "success",
+      output: { title: "Passed: the checks passed" },
+    });
+
+    unresolved = true;
+    const submitted = await handleRequest(
+      await webhook("pull_request_review", {
+        action: "submitted",
+        pull_request: { head: { sha: HEAD }, number: 12 },
+      }),
+      deps
+    );
+    expect(submitted.status).toBe(202);
+    await Promise.all(pending.splice(0));
+    expect(posted.at(-1)).toMatchObject({ conclusion: "failure" });
 
     unresolved = false;
     const resolved = await handleRequest(
@@ -340,9 +641,12 @@ describe("ordinary pull request review enforcement", () => {
     );
     expect(resolved.status).toBe(202);
     await Promise.all(pending.splice(0));
-    expect(posted.at(-1)).toMatchObject({
-      conclusion: "success",
-      output: { title: "Passed: the checks passed" },
-    });
+    expect(posted.at(-1)).toMatchObject({ conclusion: "success" });
+
+    const manifest = gateAppManifest(
+      "https://forge.example",
+      "http://127.0.0.1:4567/callback"
+    );
+    expect(manifest.default_events).toContain("pull_request_review_comment");
   });
 });

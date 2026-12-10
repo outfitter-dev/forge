@@ -8,6 +8,8 @@ import {
 import type { KnownCandidate } from "./candidate-landing.ts";
 import type { GateDeps } from "./gate.ts";
 import {
+  GitHubAppError,
+  PULL_REQUEST_REVIEW_STATE_CHANGED_STEP,
   readCommitPullRequests,
   readCommitStatuses,
   readMergeQueue,
@@ -175,31 +177,41 @@ const readOrdinaryHeads = async (
   heads: ReturnType<typeof headPullRequests>
 ): Promise<Decided> => {
   const baseVerdict = decide(outcome, heads, deps.env.FORGE_HOLD_LABEL);
-  try {
-    const reviewStates = await Promise.all(
-      heads.map((head) =>
-        readPullRequestReviewState(
-          deps.fetch,
-          token,
-          deps.env.FORGE_REPOSITORY,
-          head.number,
-          sha
-        )
+  const results = await Promise.allSettled(
+    heads.map((head) =>
+      readPullRequestReviewState(
+        deps.fetch,
+        token,
+        deps.env.FORGE_REPOSITORY,
+        head.number,
+        sha
       )
-    );
-    if (reviewStates.some((state) => state.unresolved)) {
-      return {
-        status,
-        verdict: verdictFor([...baseVerdict.blockers, "review-unresolved"]),
-      };
+    )
+  );
+  if (
+    results.some(
+      (entry) => entry.status === "fulfilled" && entry.value.unresolved
+    )
+  ) {
+    return {
+      status,
+      verdict: verdictFor([...baseVerdict.blockers, "review-unresolved"]),
+    };
+  }
+  const rejected = results.find((entry) => entry.status === "rejected");
+  if (rejected !== undefined) {
+    if (
+      rejected.reason instanceof GitHubAppError &&
+      rejected.reason.step === PULL_REQUEST_REVIEW_STATE_CHANGED_STEP
+    ) {
+      throw rejected.reason;
     }
-    return { status, verdict: baseVerdict };
-  } catch (error) {
     if (baseVerdict.conclusion !== "success") {
       return { status, verdict: baseVerdict };
     }
-    throw error;
+    return { status, verdict: verdictFor(["review-unavailable"]) };
   }
+  return { status, verdict: baseVerdict };
 };
 
 /** Classifies candidate SHAs before considering commit-associated PR heads. */

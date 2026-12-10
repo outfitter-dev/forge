@@ -47,9 +47,12 @@ export const appJwt = async (
 };
 
 export class GitHubAppError extends Error {
+  readonly step: string;
+
   constructor(step: string, status: number) {
     super(`GitHub ${step} failed with ${status}`);
     this.name = "GitHubAppError";
+    this.step = step;
   }
 }
 
@@ -223,9 +226,22 @@ export const readMergeQueue = async (
   return { policy, repository: repositoryData, waitingEntries };
 };
 
+export const PULL_REQUEST_REVIEW_STATE_CHANGED_STEP =
+  "pull request review state changed";
+
 export interface PullRequestReviewState {
   unresolved: boolean;
 }
+
+const VALID_REVIEW_DECISIONS = new Set([
+  "APPROVED",
+  "CHANGES_REQUESTED",
+  "REVIEW_REQUIRED",
+]);
+
+const isValidReviewDecision = (value: unknown): boolean =>
+  value === null ||
+  (typeof value === "string" && VALID_REVIEW_DECISIONS.has(value));
 
 const PR_REVIEWS_QUERY = `query ForgePullRequestReviews($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){number state headRefOid reviewDecision reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}`;
 
@@ -279,13 +295,14 @@ const parseReviewThreadsPage = (
   }
   const { repository } = body.data;
   const pull = isRecord(repository) ? repository.pullRequest : null;
-  if (
-    !isRecord(pull) ||
-    pull.number !== expectedNumber ||
-    pull.state !== "OPEN" ||
-    pull.headRefOid !== expectedSha
-  ) {
-    throw new GitHubAppError("pull request review state changed", status);
+  if (!isRecord(pull) || pull.number !== expectedNumber) {
+    throw new GitHubAppError("pull request review subject malformed", status);
+  }
+  if (pull.state !== "OPEN" || pull.headRefOid !== expectedSha) {
+    throw new GitHubAppError(PULL_REQUEST_REVIEW_STATE_CHANGED_STEP, status);
+  }
+  if (!isValidReviewDecision(pull.reviewDecision)) {
+    throw new GitHubAppError("pull request review decision malformed", status);
   }
   const parsed = parseReviewThreadsConnection(pull.reviewThreads, status);
   return {
@@ -304,8 +321,8 @@ export const readPullRequestReviewState = async (
   expectedSha: string
 ): Promise<PullRequestReviewState> => {
   const [owner, name] = repository.split("/");
+  const seenCursors = new Set<string>();
   let cursor: string | null = null;
-  let unresolved = false;
   for (let page = 1; page <= 10; page += 1) {
     // oxlint-disable-next-line no-await-in-loop -- Each page supplies the cursor for the next.
     const response = await request(fetcher, "/graphql", token, {
@@ -325,10 +342,19 @@ export const readPullRequestReviewState = async (
       number,
       expectedSha
     );
-    unresolved ||= parsed.unresolved;
-    if (!parsed.hasNextPage) {
-      return { unresolved };
+    if (parsed.unresolved) {
+      return { unresolved: true };
     }
+    if (!parsed.hasNextPage) {
+      return { unresolved: false };
+    }
+    if (parsed.endCursor === null || seenCursors.has(parsed.endCursor)) {
+      throw new GitHubAppError(
+        "pull request review threads pagination stalled",
+        response.status
+      );
+    }
+    seenCursors.add(parsed.endCursor);
     cursor = parsed.endCursor;
   }
   throw new GitHubAppError(

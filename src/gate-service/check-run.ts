@@ -14,6 +14,7 @@ const BLOCKERS: Record<Blocker, string> = {
   held: "the pull request is on hold",
   "pr-checks-pending": "the pull request's checks are still running",
   "pr-checks-unavailable": "the pull request's current checks have not passed",
+  "review-unavailable": "the pull request's review state could not be read",
   "review-unresolved": "the pull request has unresolved review findings",
 };
 
@@ -72,6 +73,9 @@ export const renderCheckRun = (options: {
       : null,
     verdict.blockers.includes("held")
       ? `The \`${holdLabel}\` label holds the pull request. Remove it to pass.`
+      : null,
+    verdict.blockers.includes("review-unavailable")
+      ? "Review state could not be read from GitHub. The gate stays pending until a fresh read succeeds."
       : null,
     verdict.blockers.includes("review-unresolved")
       ? "Resolve every review thread and address requested changes to pass."
