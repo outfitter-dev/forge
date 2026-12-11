@@ -7,8 +7,8 @@
       "devDependencies": {
         "@cloudflare/vite-plugin": "2.0.0-rc.10",
         "@cloudflare/workers-types": "5.20261203.1",
-        "@ropes/cli": "0.3.0",
-        "@ropes/core": "0.3.0",
+        "@ropes/cli": "0.3.1",
+        "@ropes/core": "0.3.1",
         "@ropes/rigging": "0.2.0",
         "@types/bun": "1.4.4",
         "cf": "1.0.0-rc.1",
@@ -332,9 +332,9 @@
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.1", "", {}, "sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA=="],
 
-    "@ropes/cli": ["@ropes/cli@0.3.0", "", { "dependencies": { "@ropes/core": "0.3.0", "jq-wasm": "3.0.0-jq-1.8.2" }, "bin": { "rope": "src/cli.ts" } }, "sha512-KfMRp2HiMgzxitwnyzTzELB+l+lq7xbl4VqdbFA5hfTJNtczSCQsabLDhQjZuBbNeAyt6k9nq29/aPblqsV6dw=="],
+    "@ropes/cli": ["@ropes/cli@0.3.1", "", { "dependencies": { "@ropes/core": "0.3.1", "jq-wasm": "3.0.0-jq-1.8.2" }, "bin": { "rope": "src/cli.ts" } }, "sha512-YmjNtmHH+BSvGWqfeywh5838jpihW2uBQVTT2jsvZ2iJk2AFCB8i4h6fFHZRdaaZj9aHUZsVPHw2qkbdHhSbRA=="],
 
-    "@ropes/core": ["@ropes/core@0.3.0", "", { "dependencies": { "@taplo/cli": "0.7.0", "@types/semver": "7.8.0", "semver": "7.8.6", "zod": "4.6.7" } }, "sha512-a1DhNU5kHU18e/tHYoFoud2OBaEHSJVdRLc1L+SLi2SHhrkVtelNL8n0BORHZnI1K2V9iu29g3oWqLlzpiasuQ=="],
+    "@ropes/core": ["@ropes/core@0.3.1", "", { "dependencies": { "@taplo/cli": "0.7.0", "@types/semver": "7.8.0", "semver": "7.8.6", "zod": "4.6.7" } }, "sha512-NynQfJSUMsRcygF1BgVsOl1XSIHtz47dANieuIVo4LUCcjvnn/xsgKbBojRjR5RU40739o1KNWxkj7B1KYlNYw=="],
 
     "@ropes/rigging": ["@ropes/rigging@0.2.0", "", { "dependencies": { "mdast-util-from-markdown": "2.0.2", "parse5": "7.3.0", "typescript-parser": "npm:typescript@5.9.3" }, "bin": { "rigging": "src/cli.ts" } }, "sha512-4OZtlLVYiEGjOTLLmTt0M1oykMm3Ew66fK8en2u+9oR6Imz4BKLguyRU3iNThDqH/yGhvDOSCcGha/JpzRCRBg=="],
 

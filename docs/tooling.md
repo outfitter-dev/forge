@@ -21,7 +21,7 @@ bun run check
 
 `--no-script` explicitly selects Bun's typechecker even though `package.json` also defines an aggregate `check` script. Use the explicit typecheck command for typechecking alone; do not replace it with an ambiguous bare `bun check`. See [Bun's check-script behavior](https://github.com/oven-sh/bun/blob/main/docs/runtime/check.mdx#if-packagejson-has-a-check-script).
 
-`tsconfig.json`, `oxlint.config.ts` and `oxfmt.config.ts` extend the Ropes presets under `.ropes/generated/`, which Ropes 0.3.0 writes and `rope doctor --fix` keeps current; do not edit those copies. The tsconfig keeps Forge's own strict options and `include` list on top of the preset. The lint preset is Ultracite core with type-aware linting through `tsrs`. Forge switches off the type-aware rules it does not pass yet, and [FOR-98](https://linear.app/outfitter/issue/FOR-98) turns them back on one at a time. The formatter preset keeps Ultracite's settings and `proseWrap: "never"`.
+`tsconfig.json`, `oxlint.config.ts` and `oxfmt.config.ts` extend the Ropes presets under `.ropes/generated/`, which Ropes 0.3.1 writes and `rope doctor --fix` keeps current; do not edit those copies. The tsconfig keeps Forge's own strict options and `include` list on top of the preset. The lint preset is Ultracite core with type-aware linting through `tsrs`. Forge switches off the type-aware rules it does not pass yet, and [FOR-98](https://linear.app/outfitter/issue/FOR-98) turns them back on one at a time. The formatter preset keeps Ultracite's settings and `proseWrap: "never"`.
 
 ## Pins and editor decision
 
