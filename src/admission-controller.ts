@@ -21,7 +21,7 @@ const result = (
   requestId: attempt?.requestId ?? null,
 });
 
-const fresh = (
+export const isObservationFresh = (
   input: AdmissionRehearsalInput,
   now: number,
   maxAge: number
@@ -164,7 +164,7 @@ const assertSendAllowed = async (
   if (
     control.paused ||
     !control.live ||
-    !fresh(input, dependencies.now(), policy.maxObservationAgeMs)
+    !isObservationFresh(input, dependencies.now(), policy.maxObservationAgeMs)
   ) {
     throw new Error("Admission held immediately before request");
   }
@@ -256,7 +256,7 @@ const queueMatchesPermit = (
   !readback.merged &&
   readback.admissionRulesSatisfied;
 
-const namesSingleSubject = (
+export const namesSingleSubject = (
   input: AdmissionRehearsalInput,
   pullRequest: number
 ): boolean =>
@@ -304,7 +304,9 @@ const prepareAdmission = async (
   if (latestControl.paused) {
     return result("paused", ["operator-paused"]);
   }
-  if (!fresh(input, dependencies.now(), policy.maxObservationAgeMs)) {
+  if (
+    !isObservationFresh(input, dependencies.now(), policy.maxObservationAgeMs)
+  ) {
     return result("blocked", ["observation-expired"]);
   }
   if (!control.live || !latestControl.live) {
