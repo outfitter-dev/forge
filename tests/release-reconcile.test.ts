@@ -589,10 +589,11 @@ describe("reconcileRelease orchestration", () => {
 
   test("enforces one shared deadline across Actions polling and npm observation without granting extra time", async () => {
     let registryCalled = false;
-    const clock = fakeClock(1_700_000_000_000);
+    let current = 1_700_000_000_000;
     const fetchMock = (input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.startsWith("https://api.github.com/")) {
+        current += 2500;
         return Promise.resolve(
           Response.json({
             conclusion: null,
@@ -616,7 +617,14 @@ describe("reconcileRelease orchestration", () => {
         timeoutMs: 10_000,
         token: "ghs_test",
       },
-      { fetch: fetchMock, now: clock.now, sleep: clock.sleep }
+      {
+        fetch: fetchMock,
+        now: () => current,
+        sleep: (ms: number) => {
+          current += ms;
+          return Promise.resolve();
+        },
+      }
     );
 
     expect(result).toMatchObject({
@@ -626,7 +634,7 @@ describe("reconcileRelease orchestration", () => {
       status: "pending",
     });
     expect(registryCalled).toBe(false);
-    expect(clock.now() - 1_700_000_000_000).toBe(10_000);
+    expect(current - 1_700_000_000_000).toBe(10_000);
   });
 
   test("returns pending instead of failed when a failed run exhausts the shared deadline before npm is observed", async () => {

@@ -17,6 +17,7 @@ import {
   DEFAULT_RELEASE_WORKFLOW_PATH,
   inspectPackedManifest,
   issueReleaseAuthorization,
+  packPackageDirectory,
   parseNpmPackFilename,
   releaseAuthorizationDigest,
 } from "../src/index.ts";
@@ -48,13 +49,13 @@ const baseIssueArgs = (extra: string[] = []) => [
 
 /**
  * Offline fake `npm` binary for containers without host `npm` (such as Buildkite
- * Linux agents). Verifies the exact `npm pack --ignore-scripts --pack-destination <dir> --json`
+ * Linux agents). Verifies the exact `npm pack --ignore-scripts --pack-destination <dir> --loglevel=error`
  * invocation and builds a real `.tgz` via `tar -czf`.
  */
 const installFakeNpm = async (binDir: string): Promise<void> => {
   const script = `#!/bin/sh
 set -eu
-if [ "$#" -ne 5 ] || [ "$1" != "pack" ] || [ "$2" != "--ignore-scripts" ] || [ "$3" != "--pack-destination" ] || [ "$5" != "--json" ]; then
+if [ "$#" -ne 5 ] || [ "$1" != "pack" ] || [ "$2" != "--ignore-scripts" ] || [ "$3" != "--pack-destination" ] || [ "$5" != "--loglevel=error" ]; then
   echo "unexpected npm args: $*" >&2
   exit 1
 fi
@@ -68,7 +69,7 @@ fi
 file="offline-package-1.2.3.tgz"
 tar -czf "$dest/$file" -C "$stage" package
 rm -rf "$stage"
-printf '[{"filename":"%s"}]\\n' "$file"
+printf '%s\\n' "$file"
 `;
   const npmPath = path.join(binDir, "npm");
   await writeFile(npmPath, script);
@@ -273,6 +274,27 @@ describe("release-issue pure helpers", () => {
         workflowSha,
       })
     ).toEqual({ ok: false, reason: "invalid-clock" });
+
+    // Expanded-year (>9999 and <0000) dates fail closed as invalid-clock.
+    for (const expanded of [
+      new Date("+010000-01-01T00:00:00Z"),
+      new Date("-000001-01-01T00:00:00Z"),
+    ]) {
+      expect(
+        issueReleaseAuthorization({
+          dispatcher: "forge-release[bot]",
+          integrity: sampleIntegrity,
+          now: expanded,
+          packageName: "@example/canary",
+          repository: "example/forge",
+          sourceSha,
+          tag: "latest",
+          ttlSeconds: 60,
+          version: "0.0.2",
+          workflowSha,
+        })
+      ).toEqual({ ok: false, reason: "invalid-clock" });
+    }
   });
 });
 
@@ -560,6 +582,130 @@ describe("forge release issue offline pack integration", () => {
         kind: "forge-release-issue",
         packageName: "@example/real-npm-pack",
         version: "1.2.3",
+      });
+    }
+  );
+
+  test("returns structured errors when mkdtemp fails, subprocess times out, or output exceeds cap", async () => {
+    await writeFile(
+      path.join(pkgDir, "package.json"),
+      JSON.stringify({ name: "@example/bounded", version: "1.0.0" })
+    );
+
+    const unwritable = path.join(tempRoot, "missing-tmp");
+    const previousTmp = process.env.TMPDIR;
+    process.env.TMPDIR = unwritable;
+    try {
+      const mkdtempFail = await packPackageDirectory(pkgDir, fakeEnv);
+      expect(mkdtempFail).toEqual({
+        ok: false,
+        reason: "Unable to create temporary directory",
+      });
+    } finally {
+      if (previousTmp === undefined) {
+        delete process.env.TMPDIR;
+      } else {
+        process.env.TMPDIR = previousTmp;
+      }
+    }
+
+    const slowNpm = path.join(fakeBinDir, "npm");
+    await writeFile(slowNpm, "#!/bin/sh\nsleep 5\n");
+    await chmod(slowNpm, 0o755);
+    const timedOut = await packPackageDirectory(pkgDir, fakeEnv, {
+      timeoutMs: 50,
+    });
+    expect(timedOut).toEqual({ ok: false, reason: "npm pack timed out" });
+
+    await writeFile(
+      slowNpm,
+      "#!/bin/sh\nhead -c 512 /dev/zero | tr '\\0' 'a'\n"
+    );
+    await chmod(slowNpm, 0o755);
+    const capped = await packPackageDirectory(pkgDir, fakeEnv, {
+      maxOutputBytes: 128,
+      timeoutMs: 5000,
+    });
+    expect(capped).toEqual({
+      ok: false,
+      reason: "npm pack output exceeded limit",
+    });
+
+    expect(
+      await packPackageDirectory(pkgDir, fakeEnv, { timeoutMs: 0 })
+    ).toEqual({ ok: false, reason: "Invalid pack timeout" });
+    expect(
+      await packPackageDirectory(pkgDir, fakeEnv, {
+        maxOutputBytes: Number.NaN,
+      })
+    ).toEqual({ ok: false, reason: "Invalid pack output limit" });
+
+    // Even a package with many files keeps output small when --json and notices are omitted.
+    await installFakeNpm(fakeBinDir);
+    const largeManifest = JSON.stringify({
+      name: "@example/many-files",
+      version: "1.0.0",
+    });
+    await writeFile(path.join(pkgDir, "package.json"), largeManifest);
+    const packedQuiet = await packPackageDirectory(pkgDir, fakeEnv, {
+      maxOutputBytes: 128,
+      timeoutMs: 5000,
+    });
+    expect(packedQuiet).toMatchObject({
+      artifact: { manifest: { name: "@example/many-files", version: "1.0.0" } },
+      ok: true,
+    });
+
+    // Rejects pack destinations without a single regular .tgz file (0, 2, or symlink).
+    await writeFile(
+      slowNpm,
+      '#!/bin/sh\nset -eu\ndest="$4"\ntouch "$dest/a.tgz" "$dest/b.tgz"\n'
+    );
+    await chmod(slowNpm, 0o755);
+    expect(await packPackageDirectory(pkgDir, fakeEnv)).toEqual({
+      ok: false,
+      reason: "npm pack did not report a usable tarball filename",
+    });
+
+    await writeFile(
+      slowNpm,
+      `#!/bin/sh\nset -eu\ndest="$4"\nln -s /etc/passwd "$dest/escape.tgz"\n`
+    );
+    await chmod(slowNpm, 0o755);
+    expect(await packPackageDirectory(pkgDir, fakeEnv)).toEqual({
+      ok: false,
+      reason: "npm pack did not report a usable tarball filename",
+    });
+  });
+
+  test.skipIf(!hasNpm)(
+    "real npm pack handles many files without hitting the subprocess output cap",
+    async () => {
+      const filesDir = path.join(pkgDir, "icons");
+      await mkdir(filesDir);
+      await writeFile(
+        path.join(pkgDir, "package.json"),
+        JSON.stringify({
+          files: ["icons"],
+          name: "@example/many-files",
+          version: "1.0.0",
+        })
+      );
+      await Promise.all(
+        Array.from({ length: 200 }, (_, i) =>
+          writeFile(path.join(filesDir, `icon-${i}.svg`), "<svg/>\n")
+        )
+      );
+      // Real npm pack --json on 200 files exceeds ~15 KB; with --loglevel=error it fits well under 1 KB.
+      const packed = await packPackageDirectory(pkgDir, process.env, {
+        maxOutputBytes: 1024,
+        timeoutMs: 15_000,
+      });
+      expect(packed).toMatchObject({
+        artifact: {
+          manifest: { name: "@example/many-files", version: "1.0.0" },
+        },
+        ok: true,
       });
     }
   );

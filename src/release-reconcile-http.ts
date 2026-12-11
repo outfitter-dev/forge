@@ -143,32 +143,51 @@ export const parseGitHubActionsRun = (
   return { conclusion, htmlUrl, runId, status };
 };
 
+const cancelBody = async (response: Response): Promise<void> => {
+  try {
+    await response.body?.cancel();
+  } catch {
+    // Ignore cancellation failures while cleaning up rejected responses.
+  }
+};
+
+type StreamReadResult =
+  | { bytes: Uint8Array; ok: true }
+  | { ok: false; reason: "malformed" | "network" };
+
 const readBoundedStream = async (
   body: ReadableStream<Uint8Array>,
   maxBytes: number
-): Promise<Uint8Array | null> => {
+): Promise<StreamReadResult> => {
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
   let exceeded = false;
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- Streaming bounded response chunks sequentially.
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
+  try {
+    for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- Streaming bounded response chunks sequentially.
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      total += value.byteLength;
+      if (total > maxBytes) {
+        exceeded = true;
+        break;
+      }
+      chunks.push(value);
     }
-    total += value.byteLength;
-    if (total > maxBytes) {
-      exceeded = true;
-      break;
-    }
-    chunks.push(value);
+  } catch {
+    await reader.cancel().catch(() => {
+      // Ignore stream cancellation errors after a mid-stream read error.
+    });
+    return { ok: false, reason: "network" };
   }
   if (exceeded) {
     await reader.cancel().catch(() => {
       // Ignore stream cancellation errors after refusing an oversized body.
     });
-    return null;
+    return { ok: false, reason: "malformed" };
   }
   const bytes = new Uint8Array(total);
   let offset = 0;
@@ -176,35 +195,47 @@ const readBoundedStream = async (
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return bytes;
+  return { bytes, ok: true };
 };
 
 const readBoundedJson = async (
   response: Response,
   maxBytes: number
-): Promise<{ ok: true; value: unknown } | { ok: false }> => {
+): Promise<
+  { ok: true; value: unknown } | { ok: false; reason: "malformed" | "network" }
+> => {
   const headerLength = response.headers.get("content-length");
   if (headerLength !== null) {
     const parsedLength = Number(headerLength);
     if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
-      return { ok: false };
+      await cancelBody(response);
+      return { ok: false, reason: "malformed" };
     }
   }
+  let bytes: Uint8Array;
+  if (response.body === null) {
+    let buffer: ArrayBuffer;
+    try {
+      buffer = await response.arrayBuffer();
+    } catch {
+      return { ok: false, reason: "network" };
+    }
+    if (buffer.byteLength > maxBytes) {
+      return { ok: false, reason: "malformed" };
+    }
+    bytes = new Uint8Array(buffer);
+  } else {
+    const streamed = await readBoundedStream(response.body, maxBytes);
+    if (!streamed.ok) {
+      return streamed;
+    }
+    ({ bytes } = streamed);
+  }
   try {
-    let bytes: Uint8Array | null;
-    if (response.body === null) {
-      const buffer = await response.arrayBuffer();
-      bytes = buffer.byteLength <= maxBytes ? new Uint8Array(buffer) : null;
-    } else {
-      bytes = await readBoundedStream(response.body, maxBytes);
-    }
-    if (bytes === null) {
-      return { ok: false };
-    }
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     return { ok: true, value: JSON.parse(text) };
   } catch {
-    return { ok: false };
+    return { ok: false, reason: "malformed" };
   }
 };
 
@@ -246,28 +277,32 @@ export const readGitHubActionsRun = async (
     return unavailableRun(runId, "network");
   }
   if (response.status === 401) {
+    await cancelBody(response);
     return unavailableRun(runId, "authentication");
   }
   if (response.status === 403) {
-    return unavailableRun(
-      runId,
-      response.headers.get("x-ratelimit-remaining") === "0"
-        ? "rate-limit"
-        : "authentication"
-    );
+    const rateLimited = response.headers.get("x-ratelimit-remaining") === "0";
+    await cancelBody(response);
+    return unavailableRun(runId, rateLimited ? "rate-limit" : "authentication");
   }
   if (response.status === 404) {
+    await cancelBody(response);
     return unavailableRun(runId, "not-found");
   }
   if (response.status === 429) {
+    await cancelBody(response);
     return unavailableRun(runId, "rate-limit");
   }
   if (response.status !== 200) {
+    await cancelBody(response);
     return unavailableRun(runId, "github-error");
   }
   const parsed = await readBoundedJson(response, MAX_RUN_RESPONSE_BYTES);
   if (!parsed.ok) {
-    return unavailableRun(runId, "malformed-response");
+    return unavailableRun(
+      runId,
+      parsed.reason === "network" ? "network" : "malformed-response"
+    );
   }
   return parseGitHubActionsRun(runId, parsed.value);
 };
@@ -288,6 +323,9 @@ export const pollGitHubActionsRun = async (
   io: ReleaseReconcileIO
 ): Promise<ReleaseRunObservation> => {
   const started = io.now();
+  if (!Number.isFinite(started)) {
+    return unavailableRun(options.runId, "invalid-input");
+  }
   let previous = started;
   const remaining = (): number => {
     const current = io.now();
@@ -303,7 +341,10 @@ export const pollGitHubActionsRun = async (
   let latest: ReleaseRunObservation = unavailableRun(options.runId, "network");
   while (attempts < limit) {
     const budget = remaining();
-    if (!Number.isFinite(budget) || budget <= 0) {
+    if (Number.isNaN(budget)) {
+      return unavailableRun(options.runId, "invalid-input");
+    }
+    if (budget <= 0) {
       break;
     }
     attempts += 1;
@@ -324,13 +365,15 @@ export const pollGitHubActionsRun = async (
       return latest;
     }
     const afterRead = remaining();
-    if (!Number.isFinite(afterRead) || afterRead <= 0) {
+    if (Number.isNaN(afterRead)) {
+      return unavailableRun(options.runId, "invalid-input");
+    }
+    if (afterRead <= 0 || delay >= afterRead) {
       return latest;
     }
-    const waitMs = Math.min(delay, afterRead);
     try {
       // oxlint-disable-next-line no-await-in-loop -- Backoff separates consecutive run polls.
-      await io.sleep(waitMs, AbortSignal.timeout(Math.ceil(afterRead)));
+      await io.sleep(delay, AbortSignal.timeout(Math.ceil(afterRead)));
     } catch {
       return latest;
     }
@@ -378,24 +421,31 @@ export const createNpmRegistryReader = (
       return { reason: "network", status: "unavailable" };
     }
     if (response.status === 404) {
+      await cancelBody(response);
       return { status: "not-found" };
     }
     if (response.status === 401 || response.status === 403) {
+      await cancelBody(response);
       return { reason: "authentication", status: "unavailable" };
     }
     if (response.status === 429) {
+      await cancelBody(response);
       return { reason: "rate-limit", status: "unavailable" };
     }
     if (response.status !== 200) {
+      await cancelBody(response);
       return { reason: "registry-error", status: "unavailable" };
     }
     const parsed = await readBoundedJson(
       response,
       MAX_PACKUMENT_RESPONSE_BYTES
     );
-    return parsed.ok
-      ? { document: parsed.value, status: "found" }
-      : { document: null, status: "found" };
+    if (!parsed.ok) {
+      return parsed.reason === "network"
+        ? { reason: "network", status: "unavailable" }
+        : { document: null, status: "found" };
+    }
+    return { document: parsed.value, status: "found" };
   };
 };
 
