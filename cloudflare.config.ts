@@ -21,15 +21,20 @@ export default defineConfig({
       // GitHub user ID, the only author whose status counts.
       BUILDKITE_STATUS_CONTEXT: bindings.text("buildkite/forge-check"),
       BUILDKITE_STATUS_CREATOR_ID: bindings.text("157537426"),
+      FORGE_GATE_COORDINATOR: bindings.durableObject({
+        exportName: "ForgeGateCoordinator",
+        worker: "forge",
+      }),
       // The label that holds a pull request, from forge-gate.json.
       FORGE_HOLD_LABEL: bindings.text("forge:hold"),
       FORGE_REPOSITORY: bindings.text("outfitter-dev/forge"),
-      FORGE_GATE_COORDINATOR: bindings.durableObject({ exportName: "ForgeGateCoordinator", worker: "forge" }),
       GITHUB_ORGANIZATION: bindings.text("outfitter-dev"),
       PUBLIC_URL: bindings.text("https://forge.outfitter.dev"),
     },
+    exports: {
+      ForgeGateCoordinator: exports.durableObject({ storage: "sqlite" }),
+    },
     name: "forge",
-    exports: { ForgeGateCoordinator: exports.durableObject({ storage: "sqlite" }) },
     observability: { enabled: true },
     previewUrls: false,
     workersDev: false,

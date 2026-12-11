@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeAll, expect, test } from "bun:test";
 import { realpathSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -129,6 +129,11 @@ test("captured project runner bytes qualify through the committed policy and gat
   });
 });
 
+let sharedPassingRun: ProjectRun | null = null;
+beforeAll(async () => {
+  sharedPassingRun = await projectRun("exit 0");
+});
+
 test.each([
   "failed",
   "missing",
@@ -139,9 +144,10 @@ test.each([
 ])(
   "%s project evidence stays withheld and blocks every mapped verification gate",
   async (scenario) => {
-    const input = await projectRun(
-      scenario === "failed" ? "exit 17" : "exit 0"
-    );
+    const input =
+      scenario === "failed"
+        ? await projectRun("exit 17")
+        : (sharedPassingRun ?? (await projectRun("exit 0")));
     if (scenario === "failed") {
       expect(input.capture.runnerExitCode).toBe(1);
       expect(input.job).toMatchObject({ exitStatus: 1, state: "failed" });

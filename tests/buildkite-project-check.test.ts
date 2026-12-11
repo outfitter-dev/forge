@@ -13,6 +13,7 @@ import path from "node:path";
 import { readRegularConfig } from "../src/check-config.ts";
 import type { CheckReceipt } from "../src/check-types.ts";
 import { configure, fixture, gitFixture } from "./check-fixtures.ts";
+import { compiledProjectCheck } from "./compiled-project-check.ts";
 
 const roots: string[] = [];
 const directory = () => {
@@ -23,20 +24,7 @@ const directory = () => {
 
 let executable = "";
 beforeAll(() => {
-  executable = path.join(directory(), "forge-buildkite-project-check");
-  const build = Bun.spawnSync([
-    process.execPath,
-    "build",
-    "--compile",
-    "--no-compile-autoload-dotenv",
-    "--no-compile-autoload-bunfig",
-    path.resolve(import.meta.dir, "../src/buildkite-project-check.ts"),
-    "--outfile",
-    executable,
-  ]);
-  if (build.exitCode !== 0) {
-    throw new Error(build.stderr.toString());
-  }
+  executable = compiledProjectCheck();
 });
 
 afterAll(() => {

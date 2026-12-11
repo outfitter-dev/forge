@@ -40,6 +40,8 @@ export const git = (
   return result.stdout.toString();
 };
 
+const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+
 /** Hash bytes and mode of current files, including staged/deleted/untracked changes. */
 export const observeSource = (
   root: string,
@@ -48,19 +50,45 @@ export const observeSource = (
   launcher?: string
 ): CheckSource => {
   const query = (args: string[]) => git(root, args, toolPath, launcher);
-  const head = query(["rev-parse", "--verify", "HEAD^{commit}"]).trim();
-  const tree = query(["rev-parse", "HEAD^{tree}"]).trim();
-  const index = query(["ls-files", "--stage", "-z"]);
-  // Submodule contents are outside this initial coverage contract.
-  if (index.split("\0").some((entry) => entry.startsWith("160000 "))) {
-    throw new Error("Submodule coverage unavailable");
+  const revisions = query(["rev-parse", "HEAD^{commit}", "HEAD^{tree}", "--"])
+    .trim()
+    .split("\n");
+  const [head, tree, marker] = revisions;
+  if (
+    revisions.length !== 3 ||
+    marker !== "--" ||
+    !head ||
+    !tree ||
+    !OBJECT_ID.test(head) ||
+    !OBJECT_ID.test(tree)
+  ) {
+    throw new Error("Source observation unavailable");
   }
-  // Git status can hide working-tree changes for these index flags.
-  const taggedFiles = query(["ls-files", "-v", "-z"]);
-  if (taggedFiles.split("\0").some((entry) => /^[a-zS] /u.test(entry))) {
-    throw new Error("Flagged index coverage unavailable");
+  const taggedStage = query(["ls-files", "-v", "--stage", "-z"]);
+  const rawEntries = taggedStage.split("\0").filter(Boolean);
+  const stageEntries: string[] = [];
+  const tracked: string[] = [];
+  for (const entry of rawEntries) {
+    // Git status can hide working-tree changes for these index flags.
+    if (/^[a-zS] /u.test(entry)) {
+      throw new Error("Flagged index coverage unavailable");
+    }
+    if (entry.length < 3 || entry[1] !== " ") {
+      throw new Error("Source observation unavailable");
+    }
+    const stageEntry = entry.slice(2);
+    // Submodule contents are outside this initial coverage contract.
+    if (stageEntry.startsWith("160000 ")) {
+      throw new Error("Submodule coverage unavailable");
+    }
+    const tab = stageEntry.indexOf("\t");
+    if (tab === -1) {
+      throw new Error("Source observation unavailable");
+    }
+    stageEntries.push(stageEntry);
+    tracked.push(stageEntry.slice(tab + 1));
   }
-  const tracked = query(["ls-files", "-z"]).split("\0").filter(Boolean);
+  const index = stageEntries.length === 0 ? "" : `${stageEntries.join("\0")}\0`;
   const untracked = query(["ls-files", "--others", "--exclude-standard", "-z"])
     .split("\0")
     .filter(Boolean);

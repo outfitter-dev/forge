@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { constants, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -79,12 +79,16 @@ export const configure = (root: string, command: string[]) => {
   );
 };
 
-export const fixture = (code = "process.exit(0)"): string => {
-  const root = mkdtempSync(path.join(tmpdir(), "forge-check-"));
+let defaultTemplate: string | null = null;
+const getDefaultTemplate = (): string => {
+  if (defaultTemplate !== null) {
+    return defaultTemplate;
+  }
+  const root = mkdtempSync(path.join(tmpdir(), "forge-check-template-"));
   gitFixture(root, "init", "-q");
   writeFileSync(path.join(root, ".gitignore"), "ignored\n");
   writeFileSync(path.join(root, "input.txt"), "original\n");
-  configure(root, [process.execPath, "-e", code]);
+  configure(root, [process.execPath, "-e", "process.exit(0)"]);
   gitFixture(root, "add", ".");
   gitFixture(
     root,
@@ -94,6 +98,33 @@ export const fixture = (code = "process.exit(0)"): string => {
     "-qm",
     "fixture"
   );
+  defaultTemplate = root;
+  process.on("exit", () => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  return root;
+};
+
+export const fixture = (code = "process.exit(0)"): string => {
+  const root = mkdtempSync(path.join(tmpdir(), "forge-check-"));
+  cpSync(getDefaultTemplate(), root, {
+    mode: constants.COPYFILE_FICLONE,
+    recursive: true,
+    verbatimSymlinks: true,
+  });
+  if (code !== "process.exit(0)") {
+    configure(root, [process.execPath, "-e", code]);
+    gitFixture(root, "add", "forge.json");
+    gitFixture(
+      root,
+      "-c",
+      "core.hooksPath=/dev/null",
+      "commit",
+      "--amend",
+      "--no-edit",
+      "-q"
+    );
+  }
   return root;
 };
 
