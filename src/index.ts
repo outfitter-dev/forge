@@ -186,6 +186,7 @@ export {
 } from "./release-reconcile.ts";
 export type {
   ReconcileReleaseOptions,
+  ReleaseFetch,
   ReleaseReconcileDocument,
   ReleaseReconcileInputError,
   ReleaseReconcileIO,

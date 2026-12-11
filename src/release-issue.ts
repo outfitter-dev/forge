@@ -154,12 +154,25 @@ export const parseNpmPackFilename = (stdout: string): string | null => {
   return filename;
 };
 
-const wholeSecondIso = (seconds: number): string =>
-  `${new Date(seconds * 1000).toISOString().slice(0, 19)}Z`;
+const wholeSecondIso = (seconds: number): string | null => {
+  const millis = seconds * 1000;
+  if (!Number.isFinite(millis)) {
+    return null;
+  }
+  const date = new Date(millis);
+  if (!Number.isFinite(date.getTime())) {
+    return null;
+  }
+  return `${date.toISOString().slice(0, 19)}Z`;
+};
 
 /**
  * Pure authorization construction and validation. Checks digestability and
  * `claimReleaseAuthorization` lifetime bounds without touching any ledger.
+ *
+ * When paired with `.github/workflows/npm-publish.yml`, the package must pack
+ * reproducibly from a clean checkout at `sourceSha` with `npm pack --ignore-scripts`
+ * so the workflow's packed tarball SHA-512 matches this authorization's integrity.
  */
 export const issueReleaseAuthorization = (
   input: IssueReleaseAuthorizationInput
@@ -177,6 +190,9 @@ export const issueReleaseAuthorization = (
   const nowSeconds = Math.floor(input.now.getTime() / 1000);
   const nowIso = wholeSecondIso(nowSeconds);
   const expiresAt = wholeSecondIso(nowSeconds + ttlSeconds);
+  if (nowIso === null || expiresAt === null) {
+    return { ok: false, reason: "invalid-clock" };
+  }
   const authorization: ReleaseAuthorization = {
     expiresAt,
     integrity: input.integrity,
@@ -242,6 +258,10 @@ const runSubprocess = async (
  * Packs a package directory with `npm pack --ignore-scripts` into an isolated
  * temp directory, extracts `package/package.json` from the tarball via `tar`,
  * hashes the exact tarball bytes, and cleans up the temp directory.
+ *
+ * The packed tarball must be reproducible from a clean checkout at `sourceSha`
+ * (no uncommitted or pre-built files) so `.github/workflows/npm-publish.yml`
+ * computes the same canonical SHA-512 integrity.
  */
 export const packPackageDirectory = async (
   packageDirectory: string,

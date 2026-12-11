@@ -7,6 +7,9 @@ const GITHUB_API_VERSION = "2026-03-10";
 const MAX_RUN_RESPONSE_BYTES = 1_048_576;
 const MAX_PACKUMENT_RESPONSE_BYTES = 33_554_432;
 const GITHUB_TOKEN_VALUE = /^[a-z0-9_-]{1,64}$/u;
+const GITHUB_REPOSITORY =
+  /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9_-][A-Za-z0-9._-]*$/u;
+const LOCALHOST_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 export type ReleaseFetch = (
   input: string | URL | Request,
@@ -14,6 +17,7 @@ export type ReleaseFetch = (
 ) => Promise<Response>;
 
 export type ReleaseRunErrorReason =
+  | "invalid-input"
   | "authentication"
   | "not-found"
   | "rate-limit"
@@ -53,6 +57,36 @@ const unavailableRun = (
   status: "unavailable",
 });
 
+/**
+ * Validates and normalizes an npm registry base URL. Requires HTTPS except for
+ * explicit loopback hosts used in local/offline tests, and forbids embedded
+ * credentials, query strings, or fragments.
+ */
+export const validateRegistryUrl = (raw: string): string | null => {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
+    return null;
+  }
+  const httpsAllowed = parsed.protocol === "https:";
+  const loopbackAllowed =
+    parsed.protocol === "http:" && LOCALHOST_HOSTS.has(parsed.hostname);
+  if (!httpsAllowed && !loopbackAllowed) {
+    return null;
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/u, "");
+  return `${parsed.origin}${cleanPath}`;
+};
+
 /** Encodes a package name (including scoped `@scope/pkg`) with a cache-busting query param. */
 export const npmPackumentUrl = (
   registryBase: string,
@@ -70,14 +104,21 @@ export const parseGitHubActionsRun = (
   runId: number,
   body: unknown
 ): ReleaseRunObservation => {
-  if (!isPlainObject(body)) {
-    return unavailableRun(runId, "malformed-response");
-  }
-  if (Object.hasOwn(body, "id") && body.id !== runId) {
+  if (
+    !Number.isSafeInteger(runId) ||
+    runId <= 0 ||
+    !isPlainObject(body) ||
+    !Object.hasOwn(body, "id") ||
+    body.id !== runId
+  ) {
     return unavailableRun(runId, "malformed-response");
   }
   const status = Object.hasOwn(body, "status") ? body.status : undefined;
-  if (typeof status !== "string" || !GITHUB_TOKEN_VALUE.test(status)) {
+  if (
+    typeof status !== "string" ||
+    status === "unavailable" ||
+    !GITHUB_TOKEN_VALUE.test(status)
+  ) {
     return unavailableRun(runId, "malformed-response");
   }
   const rawConclusion = Object.hasOwn(body, "conclusion")
@@ -167,6 +208,9 @@ const readBoundedJson = async (
   }
 };
 
+const validGitHubRepository = (repository: string): boolean =>
+  repository.length <= 140 && GITHUB_REPOSITORY.test(repository);
+
 /** Reads one GitHub Actions workflow run with sanitized status mapping. */
 export const readGitHubActionsRun = async (
   repository: string,
@@ -175,6 +219,14 @@ export const readGitHubActionsRun = async (
   fetchImpl: ReleaseFetch,
   signal: AbortSignal
 ): Promise<ReleaseRunObservation> => {
+  if (
+    !validGitHubRepository(repository) ||
+    !Number.isSafeInteger(runId) ||
+    runId <= 0 ||
+    !token
+  ) {
+    return unavailableRun(runId, "invalid-input");
+  }
   const url = `${GITHUB_API_ORIGIN}/repos/${repository}/actions/runs/${runId}`;
   let response: Response;
   try {
@@ -292,6 +344,12 @@ export const createNpmRegistryReader = (
   registryBase: string,
   io: Pick<ReleaseReconcileIO, "fetch" | "now">
 ): ((name: string, signal: AbortSignal) => Promise<NpmRegistryRead>) => {
+  const normalizedBase = validateRegistryUrl(registryBase);
+  if (normalizedBase === null) {
+    throw new RangeError(
+      "registryBase must be an https URL (or http localhost/loopback) without credentials or query"
+    );
+  }
   let requestCount = 0;
   return async (
     name: string,
@@ -299,7 +357,7 @@ export const createNpmRegistryReader = (
   ): Promise<NpmRegistryRead> => {
     requestCount += 1;
     const url = npmPackumentUrl(
-      registryBase,
+      normalizedBase,
       name,
       `${io.now()}-${requestCount}`
     );

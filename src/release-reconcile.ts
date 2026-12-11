@@ -14,6 +14,7 @@ import { authorizedPublication } from "./release-authorization.ts";
 import {
   createNpmRegistryReader,
   pollGitHubActionsRun,
+  validateRegistryUrl,
 } from "./release-reconcile-http.ts";
 import type {
   ReleaseReconcileIO,
@@ -26,6 +27,7 @@ export {
   npmPackumentUrl,
   parseGitHubActionsRun,
   readGitHubActionsRun,
+  validateRegistryUrl,
 } from "./release-reconcile-http.ts";
 export type {
   ReleaseFetch,
@@ -43,8 +45,6 @@ export const DEFAULT_RECONCILE_MAX_DELAY_MS = 30_000;
 
 export const MAX_RECONCILE_TIMEOUT_MS = 900_000;
 export const MAX_RECONCILE_ATTEMPTS = 1000;
-
-const LOCALHOST_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 export type ReleaseReconcileStatus =
   | "published"
@@ -87,36 +87,6 @@ const inputError = (diagnostic: string): ReleaseReconcileInputError => ({
   kind: "forge-release-reconcile-input-error",
   schemaVersion: 1,
 });
-
-/**
- * Validates and normalizes an npm registry base URL. Requires HTTPS except for
- * explicit loopback hosts used in local/offline tests, and forbids embedded
- * credentials, query strings, or fragments.
- */
-export const validateRegistryUrl = (raw: string): string | null => {
-  let parsed: URL;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    return null;
-  }
-  if (
-    parsed.username !== "" ||
-    parsed.password !== "" ||
-    parsed.search !== "" ||
-    parsed.hash !== ""
-  ) {
-    return null;
-  }
-  const httpsAllowed = parsed.protocol === "https:";
-  const loopbackAllowed =
-    parsed.protocol === "http:" && LOCALHOST_HOSTS.has(parsed.hostname);
-  if (!httpsAllowed && !loopbackAllowed) {
-    return null;
-  }
-  const cleanPath = parsed.pathname.replace(/\/+$/u, "");
-  return `${parsed.origin}${cleanPath}`;
-};
 
 /**
  * Deterministic reconciliation decision from registry observation and optional
@@ -171,6 +141,29 @@ interface ValidatedReconcileConfig {
   timeoutMs: number;
   token: string | undefined;
 }
+
+const validateDelayOptions = (
+  options: ReconcileReleaseOptions
+):
+  | { initialDelayMs: number; maxDelayMs: number; ok: true }
+  | { error: ReleaseReconcileInputError; ok: false } => {
+  const initialDelayMs =
+    options.initialDelayMs ?? DEFAULT_RECONCILE_INITIAL_DELAY_MS;
+  const maxDelayMs = options.maxDelayMs ?? DEFAULT_RECONCILE_MAX_DELAY_MS;
+  if (
+    !boundedPositiveInteger(initialDelayMs, MAX_RECONCILE_TIMEOUT_MS) ||
+    !boundedPositiveInteger(maxDelayMs, MAX_RECONCILE_TIMEOUT_MS) ||
+    initialDelayMs > maxDelayMs
+  ) {
+    return {
+      error: inputError(
+        `Delay options must be integers between 1 and ${MAX_RECONCILE_TIMEOUT_MS} with initialDelayMs <= maxDelayMs`
+      ),
+      ok: false,
+    };
+  }
+  return { initialDelayMs, maxDelayMs, ok: true };
+};
 
 const validateReconcileConfig = (
   options: ReconcileReleaseOptions
@@ -231,14 +224,17 @@ const validateReconcileConfig = (
       };
     }
   }
+  const delays = validateDelayOptions(options);
+  if (!delays.ok) {
+    return delays;
+  }
   return {
     config: {
       authorization: copy,
       digest,
-      initialDelayMs:
-        options.initialDelayMs ?? DEFAULT_RECONCILE_INITIAL_DELAY_MS,
+      initialDelayMs: delays.initialDelayMs,
       maxAttempts,
-      maxDelayMs: options.maxDelayMs ?? DEFAULT_RECONCILE_MAX_DELAY_MS,
+      maxDelayMs: delays.maxDelayMs,
       noWait,
       publication,
       registry,
@@ -252,22 +248,16 @@ const validateReconcileConfig = (
 
 const computeObservationPolicy = (
   config: ValidatedReconcileConfig,
-  elapsedMs: number
-): NpmObservationPolicy => {
-  const remaining = config.timeoutMs - elapsedMs;
-  const observeMaxAttempts =
-    config.noWait || remaining <= 0 ? 1 : config.maxAttempts;
-  let observeTimeoutMs: number;
-  if (config.noWait) {
-    observeTimeoutMs = config.timeoutMs;
-  } else if (remaining <= 0) {
-    observeTimeoutMs = Math.max(1, Math.min(config.timeoutMs, 10_000));
-  } else {
-    observeTimeoutMs = Math.max(
-      1,
-      Math.min(config.timeoutMs, Math.ceil(remaining))
-    );
+  remainingMs: number
+): NpmObservationPolicy | null => {
+  if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
+    return null;
   }
+  const observeMaxAttempts = config.noWait ? 1 : config.maxAttempts;
+  const observeTimeoutMs = Math.max(
+    1,
+    Math.min(config.timeoutMs, Math.ceil(remainingMs))
+  );
   const initialDelayMs = Math.max(
     1,
     Math.min(config.initialDelayMs, observeTimeoutMs)
@@ -284,6 +274,19 @@ const computeObservationPolicy = (
     timeoutMs: observeTimeoutMs,
   };
 };
+
+const deadlineExhaustedObservation = (
+  publication: NpmPublication
+): NpmObservationResult => ({
+  attempts: 0,
+  complete: false,
+  packages: [],
+  policy: null,
+  provenanceVerification: "reference-only",
+  publications: [publication],
+  schemaVersion: 1,
+  stopped: "deadline",
+});
 
 /**
  * Reconciles an authorized release against an optional GitHub Actions run and
@@ -333,16 +336,15 @@ export const reconcileRelease = async (
     Number.isFinite(afterRunNow) && afterRunNow >= started
       ? afterRunNow - started
       : config.timeoutMs;
-  const policy = computeObservationPolicy(config, elapsed);
-  const observation = await observeNpmPublications(
-    [config.publication],
-    policy,
-    {
-      now: io.now,
-      read: createNpmRegistryReader(config.registry, io),
-      sleep: io.sleep,
-    }
-  );
+  const policy = computeObservationPolicy(config, config.timeoutMs - elapsed);
+  const observation =
+    policy === null
+      ? deadlineExhaustedObservation(config.publication)
+      : await observeNpmPublications([config.publication], policy, {
+          now: io.now,
+          read: createNpmRegistryReader(config.registry, io),
+          sleep: io.sleep,
+        });
   const status = decideReleaseReconciliation(observation, run);
   return {
     digest: config.digest,

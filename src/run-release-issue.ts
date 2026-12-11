@@ -147,16 +147,17 @@ export const runReleaseIssue = async (
   if (!parsedArgs.ok) {
     return parsedArgs.error;
   }
-  const now = runtime.now();
-  if (!(now instanceof Date) || !Number.isFinite(now.getTime())) {
-    return inputError("Invalid release authorization: invalid-clock");
-  }
   const { parsed } = parsedArgs;
   const packed = runtime.pack
     ? await runtime.pack(parsed.packageDir)
     : await packPackageDirectory(parsed.packageDir, runtime.env);
   if (!packed.ok) {
     return inputError(packed.reason);
+  }
+  // Sample the clock after packing finishes so pack time does not eat into the TTL.
+  const now = runtime.now();
+  if (!(now instanceof Date) || !Number.isFinite(now.getTime())) {
+    return inputError("Invalid release authorization: invalid-clock");
   }
   const releaseId =
     parsed.releaseId ?? (runtime.randomId ? runtime.randomId() : randomUUID());

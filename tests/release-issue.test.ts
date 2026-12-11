@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -20,6 +27,53 @@ const sampleIntegrity = computeTarballIntegrity(sampleTarball);
 const sourceSha = "a".repeat(40);
 const workflowSha = "b".repeat(40);
 const fixedNow = new Date("2026-12-10T12:00:00.750Z");
+const hasNpm = Bun.which("npm") !== null;
+
+const baseIssueArgs = (extra: string[] = []) => [
+  "issue",
+  "--package-dir",
+  "canary",
+  "--repository",
+  "example/forge",
+  "--source-sha",
+  sourceSha,
+  "--workflow-sha",
+  workflowSha,
+  "--dispatcher",
+  "forge-release[bot]",
+  "--tag",
+  "latest",
+  ...extra,
+];
+
+/**
+ * Offline fake `npm` binary for containers without host `npm` (such as Buildkite
+ * Linux agents). Verifies the exact `npm pack --ignore-scripts --pack-destination <dir> --json`
+ * invocation and builds a real `.tgz` via `tar -czf`.
+ */
+const installFakeNpm = async (binDir: string): Promise<void> => {
+  const script = `#!/bin/sh
+set -eu
+if [ "$#" -ne 5 ] || [ "$1" != "pack" ] || [ "$2" != "--ignore-scripts" ] || [ "$3" != "--pack-destination" ] || [ "$5" != "--json" ]; then
+  echo "unexpected npm args: $*" >&2
+  exit 1
+fi
+dest="$4"
+stage="$dest/.stage-$$"
+mkdir -p "$stage/package"
+cp package.json "$stage/package/package.json"
+if [ -f index.js ]; then
+  cp index.js "$stage/package/index.js"
+fi
+file="offline-package-1.2.3.tgz"
+tar -czf "$dest/$file" -C "$stage" package
+rm -rf "$stage"
+printf '[{"filename":"%s"}]\\n' "$file"
+`;
+  const npmPath = path.join(binDir, "npm");
+  await writeFile(npmPath, script);
+  await chmod(npmPath, 0o755);
+};
 
 describe("release-issue pure helpers", () => {
   test("inspectPackedManifest accepts valid manifests and rejects target overrides", () => {
@@ -127,7 +181,7 @@ describe("release-issue pure helpers", () => {
     });
   });
 
-  test("issueReleaseAuthorization enforces 24h lifetime bound and authorization rules", () => {
+  test("issueReleaseAuthorization enforces 24h lifetime bound, clock overflow, and authorization rules", () => {
     const exactDay = issueReleaseAuthorization({
       dispatcher: "forge-release[bot]",
       environment: "npm-custom",
@@ -203,45 +257,49 @@ describe("release-issue pure helpers", () => {
         workflowSha,
       })
     ).toEqual({ ok: false, reason: "invalid-clock" });
+
+    // Date overflow near max JS Date (+8.64e15 ms) fails closed as invalid-clock.
+    expect(
+      issueReleaseAuthorization({
+        dispatcher: "forge-release[bot]",
+        integrity: sampleIntegrity,
+        now: new Date(8_640_000_000_000_000),
+        packageName: "@example/canary",
+        repository: "example/forge",
+        sourceSha,
+        tag: "latest",
+        ttlSeconds: 60,
+        version: "0.0.2",
+        workflowSha,
+      })
+    ).toEqual({ ok: false, reason: "invalid-clock" });
   });
 });
 
-const baseIssueArgs = (extra: string[] = []) => [
-  "issue",
-  "--package-dir",
-  "canary",
-  "--repository",
-  "example/forge",
-  "--source-sha",
-  sourceSha,
-  "--workflow-sha",
-  workflowSha,
-  "--dispatcher",
-  "forge-release[bot]",
-  "--tag",
-  "latest",
-  ...extra,
-];
-
 describe("runReleaseIssue with injected pack", () => {
-  test("emits a validated authorization without spawning npm", async () => {
+  test("samples runtime.now() after packing completes so pack time does not eat into TTL", async () => {
+    let clockMs = Date.parse("2026-12-10T12:00:00Z");
     const document = await runReleaseIssue(
       baseIssueArgs(["--release-id", "canary-0.0.2", "--ttl-seconds", "900"]),
       {
-        now: () => fixedNow,
-        pack: () =>
-          Promise.resolve({
+        now: () => new Date(clockMs),
+        pack: () => {
+          // Simulate a 2-minute pack step.
+          clockMs += 120_000;
+          return Promise.resolve({
             artifact: {
               integrity: sampleIntegrity,
               manifest: { name: "@example/canary", version: "0.0.2" },
             },
             ok: true,
-          }),
+          });
+        },
       }
     );
     expect(document).toMatchObject({
       authorization: {
-        expiresAt: "2026-12-10T12:15:00Z",
+        // 12:02:00Z + 900s = 12:17:00Z (not 12:15:00Z).
+        expiresAt: "2026-12-10T12:17:00Z",
         releaseId: "canary-0.0.2",
       },
       integrity: sampleIntegrity,
@@ -279,20 +337,32 @@ describe("runReleaseIssue with injected pack", () => {
   });
 });
 
-describe("forge release issue offline npm pack integration", () => {
+describe("forge release issue offline pack integration", () => {
   let tempRoot = "";
+  let pkgDir = "";
+  let fakeBinDir = "";
+  let fakeEnv: Record<string, string | undefined> = {};
 
   beforeEach(async () => {
     tempRoot = await mkdtemp(path.join(tmpdir(), "forge-release-issue-test-"));
+    pkgDir = path.join(tempRoot, "pkg");
+    fakeBinDir = path.join(tempRoot, "bin");
+    await mkdir(pkgDir);
+    await mkdir(fakeBinDir);
+    await installFakeNpm(fakeBinDir);
+    fakeEnv = {
+      ...process.env,
+      PATH: `${fakeBinDir}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+    };
   });
 
   afterEach(async () => {
     await rm(tempRoot, { force: true, recursive: true });
   });
 
-  test("packs a disposable package with --ignore-scripts and cleans up temp tarballs", async () => {
+  test("packs a disposable package via npm+tar without host npm and leaves package dir clean", async () => {
     await writeFile(
-      path.join(tempRoot, "package.json"),
+      path.join(pkgDir, "package.json"),
       JSON.stringify({
         files: ["index.js"],
         main: "index.js",
@@ -305,16 +375,13 @@ describe("forge release issue offline npm pack integration", () => {
         version: "1.2.3",
       })
     );
-    await writeFile(
-      path.join(tempRoot, "index.js"),
-      "export const ok = true;\n"
-    );
+    await writeFile(path.join(pkgDir, "index.js"), "export const ok = true;\n");
 
     const document = await runReleaseIssue(
       [
         "issue",
         "--package-dir",
-        tempRoot,
+        pkgDir,
         "--repository",
         "example/forge",
         "--source-sha",
@@ -329,7 +396,7 @@ describe("forge release issue offline npm pack integration", () => {
         "offline-pack-1.2.3",
       ],
       {
-        env: process.env,
+        env: fakeEnv,
         now: () => fixedNow,
       }
     );
@@ -345,7 +412,7 @@ describe("forge release issue offline npm pack integration", () => {
       document.digest
     );
     // No tarball was written into the package directory itself.
-    const entries = await readdir(tempRoot);
+    const entries = await readdir(pkgDir);
     expect(entries.toSorted()).toEqual(["index.js", "package.json"]);
   });
 
@@ -358,7 +425,7 @@ describe("forge release issue offline npm pack integration", () => {
     ],
   ])("rejects a packed package setting %s", async (_label, publishConfig) => {
     await writeFile(
-      path.join(tempRoot, "package.json"),
+      path.join(pkgDir, "package.json"),
       JSON.stringify({
         files: ["index.js"],
         name: "@example/offline-pack",
@@ -366,16 +433,13 @@ describe("forge release issue offline npm pack integration", () => {
         version: "1.2.3",
       })
     );
-    await writeFile(
-      path.join(tempRoot, "index.js"),
-      "export const ok = true;\n"
-    );
+    await writeFile(path.join(pkgDir, "index.js"), "export const ok = true;\n");
 
     const document = await runReleaseIssue(
       [
         "issue",
         "--package-dir",
-        tempRoot,
+        pkgDir,
         "--repository",
         "example/forge",
         "--source-sha",
@@ -388,7 +452,7 @@ describe("forge release issue offline npm pack integration", () => {
         "latest",
       ],
       {
-        env: process.env,
+        env: fakeEnv,
         now: () => fixedNow,
       }
     );
@@ -397,17 +461,14 @@ describe("forge release issue offline npm pack integration", () => {
 
   test("CLI exits 0 on valid package and 2 on invalid input", async () => {
     await writeFile(
-      path.join(tempRoot, "package.json"),
+      path.join(pkgDir, "package.json"),
       JSON.stringify({
         files: ["index.js"],
         name: "@example/cli-pack",
         version: "0.1.0",
       })
     );
-    await writeFile(
-      path.join(tempRoot, "index.js"),
-      "export const ok = true;\n"
-    );
+    await writeFile(path.join(pkgDir, "index.js"), "export const ok = true;\n");
     const cli = path.join(import.meta.dir, "../src/forge-cli.ts");
 
     const ok = Bun.spawnSync(
@@ -417,7 +478,7 @@ describe("forge release issue offline npm pack integration", () => {
         "release",
         "issue",
         "--package-dir",
-        tempRoot,
+        pkgDir,
         "--repository",
         "example/forge",
         "--source-sha",
@@ -429,7 +490,7 @@ describe("forge release issue offline npm pack integration", () => {
         "--tag",
         "latest",
       ],
-      { env: process.env }
+      { env: fakeEnv }
     );
     expect(ok.exitCode).toBe(0);
     expect(JSON.parse(ok.stdout.toString())).toMatchObject({
@@ -440,7 +501,7 @@ describe("forge release issue offline npm pack integration", () => {
     });
 
     const bad = Bun.spawnSync([process.execPath, cli, "release", "issue"], {
-      env: process.env,
+      env: fakeEnv,
     });
     expect(bad.exitCode).toBe(2);
     expect(JSON.parse(bad.stdout.toString())).toMatchObject({
@@ -448,4 +509,58 @@ describe("forge release issue offline npm pack integration", () => {
       schemaVersion: 1,
     });
   });
+
+  test.skipIf(!hasNpm)(
+    "real npm pack --ignore-scripts skips lifecycle scripts and computes canonical integrity",
+    async () => {
+      await writeFile(
+        path.join(pkgDir, "package.json"),
+        JSON.stringify({
+          files: ["index.js"],
+          main: "index.js",
+          name: "@example/real-npm-pack",
+          publishConfig: { access: "public" },
+          scripts: {
+            prepack: "exit 1",
+            prepare: "exit 1",
+          },
+          version: "1.2.3",
+        })
+      );
+      await writeFile(
+        path.join(pkgDir, "index.js"),
+        "export const ok = true;\n"
+      );
+
+      const document = await runReleaseIssue(
+        [
+          "issue",
+          "--package-dir",
+          pkgDir,
+          "--repository",
+          "example/forge",
+          "--source-sha",
+          sourceSha,
+          "--workflow-sha",
+          workflowSha,
+          "--dispatcher",
+          "forge-release[bot]",
+          "--tag",
+          "latest",
+          "--release-id",
+          "real-npm-pack-1.2.3",
+        ],
+        {
+          env: process.env,
+          now: () => fixedNow,
+        }
+      );
+
+      expect(document).toMatchObject({
+        kind: "forge-release-issue",
+        packageName: "@example/real-npm-pack",
+        version: "1.2.3",
+      });
+    }
+  );
 });

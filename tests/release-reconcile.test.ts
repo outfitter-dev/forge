@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import {
+  createNpmRegistryReader,
   decideReleaseReconciliation,
   npmPackumentUrl,
   parseGitHubActionsRun,
+  readGitHubActionsRun,
   reconcileRelease,
   releaseAuthorizationDigest,
   SLSA_PROVENANCE_PREDICATE_V1,
@@ -174,10 +176,52 @@ describe("release-reconcile pure helpers", () => {
     expect(
       parseGitHubActionsRun(42, { id: 99, status: "completed" })
     ).toMatchObject({ error: "malformed-response", status: "unavailable" });
+    expect(parseGitHubActionsRun(42, { status: "completed" })).toMatchObject({
+      error: "malformed-response",
+      status: "unavailable",
+    });
+    expect(
+      parseGitHubActionsRun(42, { id: 42, status: "unavailable" })
+    ).toMatchObject({ error: "malformed-response", status: "unavailable" });
     expect(parseGitHubActionsRun(42, "raw error string")).toMatchObject({
       error: "malformed-response",
       status: "unavailable",
     });
+  });
+
+  test("exported transport helpers validate repository, runId, and registryBase at the boundary", async () => {
+    let called = false;
+    const trackingFetch = () => {
+      called = true;
+      return Promise.resolve(new Response("unexpected", { status: 500 }));
+    };
+    const signal = AbortSignal.timeout(5000);
+    expect(
+      await readGitHubActionsRun(
+        "../bad/repo",
+        42,
+        "ghs_test",
+        trackingFetch,
+        signal
+      )
+    ).toMatchObject({ error: "invalid-input", status: "unavailable" });
+    expect(
+      await readGitHubActionsRun(
+        "outfitter-dev/forge",
+        0,
+        "ghs_test",
+        trackingFetch,
+        signal
+      )
+    ).toMatchObject({ error: "invalid-input", status: "unavailable" });
+    expect(called).toBe(false);
+
+    expect(() =>
+      createNpmRegistryReader("http://registry.npmjs.org", {
+        fetch: trackingFetch,
+        now: () => 1_700_000_000_000,
+      })
+    ).toThrow(RangeError);
   });
 
   test("decideReleaseReconciliation covers every deterministic outcome", () => {
@@ -542,6 +586,109 @@ describe("reconcileRelease orchestration", () => {
     const serialized = JSON.stringify(result);
     expect(serialized).not.toContain("ghs_top_secret");
     expect(serialized).not.toContain("secret-detail");
+  });
+
+  test("enforces one shared deadline across Actions polling and npm observation without granting extra time", async () => {
+    let registryCalled = false;
+    const clock = fakeClock(1_700_000_000_000);
+    const fetchMock = (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("https://api.github.com/")) {
+        return Promise.resolve(
+          Response.json({
+            conclusion: null,
+            html_url: "https://github.com/outfitter-dev/forge/actions/runs/77",
+            id: 77,
+            status: "in_progress",
+          })
+        );
+      }
+      registryCalled = true;
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    };
+
+    const result = await reconcileRelease(
+      {
+        authorization,
+        initialDelayMs: 5000,
+        maxAttempts: 5,
+        maxDelayMs: 5000,
+        runId: 77,
+        timeoutMs: 10_000,
+        token: "ghs_test",
+      },
+      { fetch: fetchMock, now: clock.now, sleep: clock.sleep }
+    );
+
+    expect(result).toMatchObject({
+      kind: "forge-release-reconcile",
+      observation: { attempts: 0, complete: false, stopped: "deadline" },
+      run: { runId: 77, status: "in_progress" },
+      status: "pending",
+    });
+    expect(registryCalled).toBe(false);
+    expect(clock.now() - 1_700_000_000_000).toBe(10_000);
+  });
+
+  test("--no-wait clamps registry observation timeout to the remaining shared budget", async () => {
+    let current = 1_700_000_000_000;
+    const fetchMock = (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("https://api.github.com/")) {
+        current += 4000;
+        return Promise.resolve(
+          Response.json({
+            conclusion: "success",
+            html_url: "https://github.com/outfitter-dev/forge/actions/runs/78",
+            id: 78,
+            status: "completed",
+          })
+        );
+      }
+      return Promise.resolve(Response.json(matchingPackument()));
+    };
+
+    const result = await reconcileRelease(
+      {
+        authorization,
+        noWait: true,
+        runId: 78,
+        timeoutMs: 10_000,
+        token: "ghs_test",
+      },
+      {
+        fetch: fetchMock,
+        now: () => current,
+        sleep: () => Promise.resolve(),
+      }
+    );
+
+    expect(result).toMatchObject({
+      kind: "forge-release-reconcile",
+      observation: {
+        attempts: 1,
+        complete: true,
+        policy: { maxAttempts: 1, timeoutMs: 6000 },
+      },
+      status: "published",
+    });
+  });
+
+  test("rejects invalid programmatic delay options", async () => {
+    const io = {
+      fetch: noopFetch,
+      now: () => 1_700_000_000_000,
+      sleep: () => Promise.resolve(),
+    };
+    expect(
+      await reconcileRelease({ authorization, initialDelayMs: 0 }, io)
+    ).toMatchObject({ kind: "forge-release-reconcile-input-error" });
+    expect(
+      await reconcileRelease(
+        { authorization, initialDelayMs: 5000, maxDelayMs: 1000 },
+        io
+      )
+    ).toMatchObject({ kind: "forge-release-reconcile-input-error" });
   });
 });
 
