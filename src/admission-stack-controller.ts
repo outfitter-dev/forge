@@ -8,7 +8,10 @@ import {
   namesSingleSubject,
   runAdmissionController,
 } from "./admission-controller.ts";
-import type { AdmissionRehearsalPolicy } from "./admission-rehearsal-types.ts";
+import type {
+  AdmissionRehearsalInput,
+  AdmissionRehearsalPolicy,
+} from "./admission-rehearsal-types.ts";
 import { rehearseAdmission } from "./admission-rehearsal.ts";
 
 const SHA = /^[a-f0-9]{40}$/u;
@@ -169,7 +172,7 @@ const evaluateUpperAfterLanding = async (
   target: StackAdmissionLayerTarget,
   policy: StackAdmissionControllerPolicy,
   layerDeps: StackAdmissionLayerDependencies,
-  now: number,
+  now: () => number,
   newMain: string
 ): Promise<StackAdmissionLayerResult> => {
   let input;
@@ -181,6 +184,7 @@ const evaluateUpperAfterLanding = async (
       "observation-unavailable",
     ]);
   }
+  const observedNow = now();
   if (!namesSingleSubject(input, target.pullRequest)) {
     return layerResult(target, "rebase-required", [
       "rebase-required",
@@ -199,7 +203,7 @@ const evaluateUpperAfterLanding = async (
     observedBaseRef === policy.trunk
       ? rawReasons.filter((reason) => reason !== "stack-relation-mismatch")
       : rawReasons;
-  if (!isObservationFresh(input, now, policy.maxObservationAgeMs)) {
+  if (!isObservationFresh(input, observedNow, policy.maxObservationAgeMs)) {
     diagnosticReasons.push("observation-expired");
   }
   const baseRefreshRequired = diagnosticReasons.includes(
@@ -246,7 +250,7 @@ const observeUpperSnapshot = async (
   target: StackAdmissionLayerTarget,
   policy: StackAdmissionControllerPolicy,
   layerDeps: StackAdmissionLayerDependencies,
-  now: number
+  now: () => number
 ): Promise<UpperObservationSnapshot> => {
   let input;
   try {
@@ -260,6 +264,7 @@ const observeUpperSnapshot = async (
       target,
     };
   }
+  const observedNow = now();
   if (!namesSingleSubject(input, target.pullRequest)) {
     return {
       base: null,
@@ -275,16 +280,20 @@ const observeUpperSnapshot = async (
   });
   const [rehearsalLayer = null] = decision.layers;
   const reasons = [...decision.reasons, ...(rehearsalLayer?.reasons ?? [])];
-  if (!isObservationFresh(input, now, policy.maxObservationAgeMs)) {
+  if (!isObservationFresh(input, observedNow, policy.maxObservationAgeMs)) {
     reasons.push("observation-expired");
   }
   if (!matchesTargetRevision(rehearsalLayer, target)) {
     reasons.push("permit-revision-mismatch");
   }
   if (layerDeps.control) {
-    const layerControl = await layerDeps.control();
-    if (layerControl.paused) {
-      reasons.push("layer-paused");
+    try {
+      const layerControl = await layerDeps.control();
+      if (layerControl.paused) {
+        reasons.push("layer-paused");
+      }
+    } catch {
+      reasons.push("control-unavailable");
     }
   }
   const observed =
@@ -300,17 +309,55 @@ const observeUpperSnapshot = async (
   };
 };
 
+const extractObservedHead = (
+  input: AdmissionRehearsalInput | null,
+  pullRequest: number,
+  policy: StackAdmissionControllerPolicy
+): ObservedLayerHead | null => {
+  if (!input || !namesSingleSubject(input, pullRequest)) {
+    return null;
+  }
+  const [rehearsalLayer] = rehearseAdmission(input, policy).layers;
+  if (
+    !rehearsalLayer?.head ||
+    !rehearsalLayer.headRef ||
+    rehearsalLayer.reasons.includes("head-changed") ||
+    rehearsalLayer.reasons.includes("observation-unreadable")
+  ) {
+    return null;
+  }
+  return { head: rehearsalLayer.head, headRef: rehearsalLayer.headRef };
+};
+
+const resolveBottomObservedHead = async (
+  captured: AdmissionRehearsalInput | null,
+  bottom: StackAdmissionLayerTarget,
+  bottomDeps: StackAdmissionLayerDependencies,
+  policy: StackAdmissionControllerPolicy
+): Promise<ObservedLayerHead | null> => {
+  if (captured !== null) {
+    return extractObservedHead(captured, bottom.pullRequest, policy);
+  }
+  try {
+    const input = await bottomDeps.observe();
+    return extractObservedHead(input, bottom.pullRequest, policy);
+  } catch {
+    return null;
+  }
+};
+
 const classifyUpperSnapshots = (
-  snapshots: UpperObservationSnapshot[]
+  snapshots: UpperObservationSnapshot[],
+  bottomObserved: ObservedLayerHead | null
 ): StackAdmissionLayerResult[] => {
   const results: StackAdmissionLayerResult[] = [];
-  let previousObserved: ObservedLayerHead | null = null;
+  let previousObserved: ObservedLayerHead | null = bottomObserved;
   for (const snapshot of snapshots) {
     const reasons = [...snapshot.reasons];
     if (
-      previousObserved !== null &&
-      (snapshot.baseRef !== previousObserved.headRef ||
-        snapshot.base !== previousObserved.head)
+      previousObserved === null ||
+      snapshot.baseRef !== previousObserved.headRef ||
+      snapshot.base !== previousObserved.head
     ) {
       reasons.push("stack-relation-mismatch");
     }
@@ -373,6 +420,7 @@ export const runStackAdmissionController = async (
     repository: policy.repository,
     trunk: policy.trunk,
   };
+  let capturedBottomObservation: AdmissionRehearsalInput | null = null;
   const bottomResult = await runAdmissionController(bottomPolicy, {
     control: async () => {
       const [shared, layerControl] = await Promise.all([
@@ -388,7 +436,11 @@ export const runStackAdmissionController = async (
     },
     enqueue: bottomDeps.enqueue,
     now: dependencies.now,
-    observe: bottomDeps.observe,
+    observe: async () => {
+      const input = await bottomDeps.observe();
+      capturedBottomObservation = input;
+      return input;
+    },
     readQueue: bottomDeps.readQueue,
     withLock: bottomDeps.withLock,
   });
@@ -404,31 +456,42 @@ export const runStackAdmissionController = async (
   ];
   const newMain =
     bottomResult.disposition === "landed" ? bottomResult.mergeCommit : null;
-  const upperResults =
-    newMain === null
-      ? classifyUpperSnapshots(
-          await Promise.all(
-            upperTargets.map((target, index) =>
-              observeUpperSnapshot(
-                target,
-                policy,
-                dependencies.forLayer(target, index + 1),
-                dependencies.now()
-              )
-            )
-          )
-        )
-      : await Promise.all(
+  let upperResults: StackAdmissionLayerResult[] = [];
+  if (upperTargets.length > 0) {
+    if (newMain === null) {
+      const [bottomObserved, snapshots] = await Promise.all([
+        resolveBottomObservedHead(
+          capturedBottomObservation,
+          bottom,
+          bottomDeps,
+          policy
+        ),
+        Promise.all(
           upperTargets.map((target, index) =>
-            evaluateUpperAfterLanding(
+            observeUpperSnapshot(
               target,
               policy,
               dependencies.forLayer(target, index + 1),
-              dependencies.now(),
-              newMain
+              dependencies.now
             )
           )
-        );
+        ),
+      ]);
+      upperResults = classifyUpperSnapshots(snapshots, bottomObserved);
+    } else {
+      upperResults = await Promise.all(
+        upperTargets.map((target, index) =>
+          evaluateUpperAfterLanding(
+            target,
+            policy,
+            dependencies.forLayer(target, index + 1),
+            dependencies.now,
+            newMain
+          )
+        )
+      );
+    }
+  }
   layers.push(...upperResults);
   return {
     activePullRequest: bottom.pullRequest,

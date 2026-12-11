@@ -485,6 +485,101 @@ describe("stack-prefix admission controller", () => {
     expect(baseStack.lower.requests).toBe(0);
     expect(baseStack.upper.requests).toBe(0);
   });
+
+  test("clock advancing across upper observe does not false-expire fresh observations", async () => {
+    const stack = twoLayerStack();
+    let currentTime = Date.parse("2026-12-09T18:00:01Z");
+    stack.dependencies.now = () => currentTime;
+    const originalUpperObserve = stack.upper.deps.observe;
+    stack.upper.deps.observe = () => {
+      const nextObservedAt = "2026-12-09T18:00:02Z";
+      stack.upper.observation.observedAt = nextObservedAt;
+      if (stack.upper.observation.threads) {
+        stack.upper.observation.threads.observedAt = nextObservedAt;
+      }
+      currentTime = Date.parse("2026-12-09T18:00:03Z");
+      return originalUpperObserve();
+    };
+
+    const outcome = await runStackAdmissionController(
+      stack.policy,
+      stack.dependencies
+    );
+    expect(outcome.disposition).toBe("queued");
+    expect(outcome.layers[1]?.disposition).toBe("waiting-lower");
+    expect(outcome.layers[1]?.reasons).not.toContain("observation-expired");
+  });
+
+  test("upper targeting an unrelated branch at layer 0 head SHA blocks with stack-relation-mismatch", async () => {
+    const stack = twoLayerStack();
+    const unrelatedTarget: StackAdmissionLayerTarget = {
+      ...stack.upper.target,
+      expectedBaseRef: "unrelated-branch",
+    };
+    const unrelatedUpper = makeLayer(unrelatedTarget, "upper");
+    const policy: StackAdmissionControllerPolicy = {
+      ...stack.policy,
+      layers: [stack.lower.target, unrelatedTarget],
+    };
+    const dependencies: StackAdmissionControllerDependencies = {
+      ...stack.dependencies,
+      forLayer: (_layer, index) =>
+        index === 0 ? stack.lower.deps : unrelatedUpper.deps,
+    };
+
+    const first = await runStackAdmissionController(policy, dependencies);
+    expect(first.disposition).toBe("queued");
+    expect(first.layers[1]?.disposition).toBe("blocked");
+    expect(first.layers[1]?.reasons).toContain("stack-relation-mismatch");
+    expect(unrelatedUpper.requests).toBe(0);
+
+    const second = await runStackAdmissionController(policy, dependencies);
+    expect(second.disposition).toBe("queued");
+    expect(second.layers[1]?.disposition).toBe("blocked");
+    expect(second.layers[1]?.reasons).toContain("stack-relation-mismatch");
+  });
+
+  test("upper control error, stale observation, and revision mismatch degrade upper to blocked without dropping lower", async () => {
+    const controlErrorStack = twoLayerStack();
+    controlErrorStack.upper.deps.control = () =>
+      Promise.reject(new Error("control read failed"));
+    const controlErr = await runStackAdmissionController(
+      controlErrorStack.policy,
+      controlErrorStack.dependencies
+    );
+    expect(controlErr.disposition).toBe("queued");
+    expect(controlErr.layers[1]?.disposition).toBe("blocked");
+    expect(controlErr.layers[1]?.reasons).toContain("control-unavailable");
+
+    const staleStack = twoLayerStack();
+    staleStack.upper.observation.observedAt = "2026-12-09T17:59:00Z";
+    if (staleStack.upper.observation.threads) {
+      staleStack.upper.observation.threads.observedAt = "2026-12-09T17:59:00Z";
+    }
+    const stale = await runStackAdmissionController(
+      staleStack.policy,
+      staleStack.dependencies
+    );
+    expect(stale.disposition).toBe("queued");
+    expect(stale.layers[1]?.disposition).toBe("blocked");
+    expect(stale.layers[1]?.reasons).toContain("observation-expired");
+
+    const mismatchStack = twoLayerStack();
+    mismatchStack.upper.observation = admissionObservation(
+      13,
+      "9".repeat(40),
+      HEAD,
+      "upper",
+      "lower"
+    );
+    const mismatch = await runStackAdmissionController(
+      mismatchStack.policy,
+      mismatchStack.dependencies
+    );
+    expect(mismatch.disposition).toBe("queued");
+    expect(mismatch.layers[1]?.disposition).toBe("blocked");
+    expect(mismatch.layers[1]?.reasons).toContain("permit-revision-mismatch");
+  });
 });
 
 describe("protected trial stack manifest", () => {
@@ -540,16 +635,39 @@ describe("protected trial stack manifest", () => {
       await symlink(file, link);
       expect(await readTrialStack(link, digest(bytes), now)).toBeNull();
 
-      const broken = JSON.stringify({
-        ...manifest,
-        layers: [
-          manifest.layers[0],
-          { ...manifest.layers[1], expectedBase: BASE },
-        ],
-      });
-      const brokenFile = path.join(directory, "broken.json");
-      await writeFile(brokenFile, broken);
-      expect(await readTrialStack(brokenFile, digest(broken), now)).toBeNull();
+      const invalidVariants = [
+        {
+          ...manifest,
+          layers: [
+            manifest.layers[0],
+            { ...manifest.layers[1], expectedBase: BASE },
+          ],
+        },
+        {
+          ...manifest,
+          layers: [
+            manifest.layers[0],
+            { ...manifest.layers[1], expectedBaseRef: "main" },
+          ],
+        },
+        {
+          ...manifest,
+          layers: [
+            manifest.layers[0],
+            { ...manifest.layers[1], pullRequest: 12 },
+          ],
+        },
+      ];
+      await Promise.all(
+        invalidVariants.map(async (variant, index) => {
+          const raw = JSON.stringify(variant);
+          const invalidFile = path.join(directory, `invalid-${index}.json`);
+          await writeFile(invalidFile, raw);
+          expect(
+            await readTrialStack(invalidFile, digest(raw), now)
+          ).toBeNull();
+        })
+      );
 
       await rm(file);
       expect(await readTrialStack(file, digest(bytes), now)).toBeNull();
