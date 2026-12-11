@@ -27,6 +27,15 @@ export default defineConfig({
       }),
       // The label that holds a pull request, from forge-gate.json.
       FORGE_HOLD_LABEL: bindings.text("forge:hold"),
+      FORGE_REPOSITORIES: bindings.text(
+        JSON.stringify({
+          "outfitter-dev/climb": "buildkite/climb-check",
+          "outfitter-dev/forge": "buildkite/forge-check",
+          "outfitter-dev/logbook": "buildkite/logbook-check",
+          "outfitter-dev/outpost": "buildkite/outpost-check",
+          "outfitter-dev/ropes": "buildkite/ropes-check",
+        })
+      ),
       FORGE_REPOSITORY: bindings.text("outfitter-dev/forge"),
       GITHUB_ORGANIZATION: bindings.text("outfitter-dev"),
       PUBLIC_URL: bindings.text("https://forge.outfitter.dev"),

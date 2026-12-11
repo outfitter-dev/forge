@@ -18,6 +18,7 @@ import {
 import type { Fetch } from "./github-app.ts";
 import { verifyGitHubSignature } from "./github-webhook.ts";
 import { mergeCandidates } from "./merge-candidate.ts";
+import { resolveRepositoryEnv } from "./repositories.ts";
 import type { StatusPolicy } from "./status.ts";
 import { sameVerdict } from "./verdict.ts";
 
@@ -30,6 +31,8 @@ export interface GateEnv {
   /** Label that holds a pull request: the gate fails while it is applied. */
   FORGE_HOLD_LABEL: string;
   FORGE_REPOSITORY: string;
+  /** Optional JSON map of `owner/repo` -> `buildkite/<slug>` status contexts. */
+  FORGE_REPOSITORIES?: string | undefined;
   GITHUB_APP_CLIENT_ID?: string;
   /** `secret_key` binding: a non-extractable RS256 signing key. */
   GITHUB_APP_PRIVATE_KEY?: CryptoKey | undefined;
@@ -59,6 +62,7 @@ export interface GateDeps {
 }
 
 export interface GateJob {
+  repository?: string;
   source: string;
   sha: string;
   options: EvaluateOptions;
@@ -253,6 +257,7 @@ const evaluateAndLog = async (
     deps.log({
       ...result,
       event: "gate.evaluated",
+      repository: deps.env.FORGE_REPOSITORY,
       sha,
       source,
       workMs: deps.now() - started,
@@ -261,6 +266,7 @@ const evaluateAndLog = async (
     deps.log({
       error: error instanceof Error ? error.message : String(error),
       event: "gate.failed",
+      repository: deps.env.FORGE_REPOSITORY,
       sha,
       source,
     });
@@ -326,7 +332,12 @@ const accepted = (
 ): Promise<Response> => {
   if (deps.dispatch !== undefined) {
     return deps
-      .dispatch({ options, sha, source })
+      .dispatch({
+        options,
+        repository: deps.env.FORGE_REPOSITORY,
+        sha,
+        source,
+      })
       .then(() => Response.json({ accepted: true }, { status: 202 }));
   }
   const work = async () => {
@@ -472,27 +483,35 @@ const handleGitHub = async (
   if (!isRecord(payload)) {
     return ignored({ event });
   }
-  if (
-    !isRecord(payload.repository) ||
-    payload.repository.full_name !== deps.env.FORGE_REPOSITORY
-  ) {
+  const repositoryName =
+    isRecord(payload.repository) &&
+    typeof payload.repository.full_name === "string"
+      ? payload.repository.full_name
+      : null;
+  const scopedEnv =
+    repositoryName === null
+      ? null
+      : resolveRepositoryEnv(deps.env, repositoryName);
+  if (scopedEnv === null) {
     return ignored({ event, reason: "repository-not-configured" });
   }
+  const scopedDeps =
+    scopedEnv === deps.env ? deps : { ...deps, env: scopedEnv };
   if (event === "status") {
-    return handleStatus(payload, deps);
+    return handleStatus(payload, scopedDeps);
   }
   if (event === "check_run") {
-    return handleCheckRun(payload, deps);
+    return handleCheckRun(payload, scopedDeps);
   }
   if (event === "pull_request") {
-    return handlePullRequest(payload, deps);
+    return handlePullRequest(payload, scopedDeps);
   }
   if (
     event === "push" &&
     payload.ref === "refs/heads/main" &&
     isCommitSha(payload.after)
   ) {
-    return accepted(deps, "github:push.main", payload.after, {
+    return accepted(scopedDeps, "github:push.main", payload.after, {
       refreshAll: true,
     });
   }
@@ -503,7 +522,7 @@ const handleGitHub = async (
   ) {
     // Review events carry the PR as well. Its head and any queue candidate
     // are re-read regardless of the review payload's claimed disposition.
-    return handlePullRequest(payload, deps, event);
+    return handlePullRequest(payload, scopedDeps, event);
   }
   return ignored({ event });
 };
