@@ -17,6 +17,7 @@ import {
   DEFAULT_RELEASE_WORKFLOW_PATH,
   inspectPackedManifest,
   issueReleaseAuthorization,
+  packPackageDirectory,
   parseNpmPackFilename,
   releaseAuthorizationDigest,
 } from "../src/index.ts";
@@ -273,6 +274,27 @@ describe("release-issue pure helpers", () => {
         workflowSha,
       })
     ).toEqual({ ok: false, reason: "invalid-clock" });
+
+    // Expanded-year (>9999 and <0000) dates fail closed as invalid-clock.
+    for (const expanded of [
+      new Date("+010000-01-01T00:00:00Z"),
+      new Date("-000001-01-01T00:00:00Z"),
+    ]) {
+      expect(
+        issueReleaseAuthorization({
+          dispatcher: "forge-release[bot]",
+          integrity: sampleIntegrity,
+          now: expanded,
+          packageName: "@example/canary",
+          repository: "example/forge",
+          sourceSha,
+          tag: "latest",
+          ttlSeconds: 60,
+          version: "0.0.2",
+          workflowSha,
+        })
+      ).toEqual({ ok: false, reason: "invalid-clock" });
+    }
   });
 });
 
@@ -563,4 +585,50 @@ describe("forge release issue offline pack integration", () => {
       });
     }
   );
+
+  test("returns structured errors when mkdtemp fails, subprocess times out, or output exceeds cap", async () => {
+    await writeFile(
+      path.join(pkgDir, "package.json"),
+      JSON.stringify({ name: "@example/bounded", version: "1.0.0" })
+    );
+
+    const unwritable = path.join(tempRoot, "missing-tmp");
+    const previousTmp = process.env.TMPDIR;
+    process.env.TMPDIR = unwritable;
+    try {
+      const mkdtempFail = await packPackageDirectory(pkgDir, fakeEnv);
+      expect(mkdtempFail).toEqual({
+        ok: false,
+        reason: "Unable to create temporary directory",
+      });
+    } finally {
+      if (previousTmp === undefined) {
+        delete process.env.TMPDIR;
+      } else {
+        process.env.TMPDIR = previousTmp;
+      }
+    }
+
+    const slowNpm = path.join(fakeBinDir, "npm");
+    await writeFile(slowNpm, "#!/bin/sh\nsleep 5\n");
+    await chmod(slowNpm, 0o755);
+    const timedOut = await packPackageDirectory(pkgDir, fakeEnv, {
+      timeoutMs: 50,
+    });
+    expect(timedOut).toEqual({ ok: false, reason: "npm pack timed out" });
+
+    await writeFile(
+      slowNpm,
+      "#!/bin/sh\nhead -c 512 /dev/zero | tr '\\0' 'a'\n"
+    );
+    await chmod(slowNpm, 0o755);
+    const capped = await packPackageDirectory(pkgDir, fakeEnv, {
+      maxOutputBytes: 128,
+      timeoutMs: 5000,
+    });
+    expect(capped).toEqual({
+      ok: false,
+      reason: "npm pack output exceeded limit",
+    });
+  });
 });

@@ -295,6 +295,19 @@ const deadlineExhaustedObservation = (
   stopped: "deadline",
 });
 
+const invalidClockObservation = (
+  publication: NpmPublication
+): NpmObservationResult => ({
+  attempts: 0,
+  complete: false,
+  packages: [],
+  policy: null,
+  provenanceVerification: "reference-only",
+  publications: [publication],
+  schemaVersion: 1,
+  stopped: "invalid-input",
+});
+
 /**
  * Reconciles an authorized release against an optional GitHub Actions run and
  * the npm registry using `observeNpmPublications`.
@@ -312,6 +325,18 @@ export const reconcileRelease = async (
   if (!Number.isFinite(started)) {
     return inputError("Clock returned a non-finite timestamp");
   }
+
+  let highWater = started;
+  let clockInvalid = false;
+  const monotonicRunNow = () => {
+    const current = io.now();
+    if (!Number.isFinite(current) || current < highWater) {
+      clockInvalid = true;
+    } else {
+      highWater = current;
+    }
+    return current;
+  };
 
   let run: ReleaseRunObservation | null = null;
   if (config.runId !== undefined && config.token) {
@@ -334,24 +359,28 @@ export const reconcileRelease = async (
         timeoutMs: config.timeoutMs,
         token: config.token,
       },
-      io
+      { ...io, now: monotonicRunNow }
     );
   }
 
-  const afterRunNow = io.now();
-  const elapsed =
-    Number.isFinite(afterRunNow) && afterRunNow >= started
-      ? afterRunNow - started
-      : config.timeoutMs;
-  const policy = computeObservationPolicy(config, config.timeoutMs - elapsed);
-  const observation =
-    policy === null
-      ? deadlineExhaustedObservation(config.publication)
-      : await observeNpmPublications([config.publication], policy, {
-          now: io.now,
-          read: createNpmRegistryReader(config.registry, io),
-          sleep: io.sleep,
-        });
+  const afterRunNow = monotonicRunNow();
+  let observation: NpmObservationResult;
+  if (clockInvalid || run?.error === "invalid-input") {
+    observation = invalidClockObservation(config.publication);
+  } else {
+    const policy = computeObservationPolicy(
+      config,
+      config.timeoutMs - (afterRunNow - started)
+    );
+    observation =
+      policy === null
+        ? deadlineExhaustedObservation(config.publication)
+        : await observeNpmPublications([config.publication], policy, {
+            now: io.now,
+            read: createNpmRegistryReader(config.registry, io),
+            sleep: io.sleep,
+          });
+  }
   const status = decideReleaseReconciliation(observation, run);
   return {
     digest: config.digest,

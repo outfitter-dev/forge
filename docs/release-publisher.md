@@ -23,7 +23,7 @@ It packs `<dir>` into an isolated temporary directory with `npm pack --ignore-sc
 
 Because [`.github/workflows/npm-publish.yml`](../.github/workflows/npm-publish.yml) checks out `sourceSha` cleanly and runs `npm pack --ignore-scripts` without running build steps, `forge release issue` requires the package's `npm pack --ignore-scripts` tarball to be reproducible directly from a clean checkout at `sourceSha` with no uncommitted or pre-built artifacts. Packages that publish build-time generated directories such as `dist/` require either a clean-checkout-reproducible pack or a future trusted artifact channel so the workflow's packed tarball SHA-512 matches the authorized `integrity`.
 
-It prints `{ kind: "forge-release-issue", schemaVersion: 1, authorization, digest, packageName, version, integrity }` and exits 0 when the authorization is valid, or 2 for unusable input, invalid manifest, or pack failure.
+It prints `{ kind: "forge-release-issue", schemaVersion: 1, authorization, digest, packageName, version, integrity }` and exits 0 when the authorization is valid, or 2 for unusable input, invalid manifest, or pack failure. `forge release start` and `forge release reconcile` consume the inner `.authorization` object rather than the wrapper document (for example, extract it with `jq .authorization issue.json > authorization.json`).
 
 ## `forge release start`
 

@@ -10,10 +10,17 @@ import {
   MAX_AUTHORIZATION_LIFETIME_MS,
 } from "./release-authorization.ts";
 
+export const DEFAULT_RELEASE_TTL_SECONDS = 1800;
 export const DEFAULT_RELEASE_ENVIRONMENT = "npm-forge";
 export const DEFAULT_RELEASE_WORKFLOW_PATH =
   ".github/workflows/npm-publish.yml";
-export const DEFAULT_RELEASE_TTL_SECONDS = 1800;
+export const DEFAULT_PACK_SUBPROCESS_TIMEOUT_MS = 60_000;
+export const DEFAULT_PACK_SUBPROCESS_MAX_OUTPUT_BYTES = 1_048_576;
+
+export interface PackPackageOptions {
+  maxOutputBytes?: number;
+  timeoutMs?: number;
+}
 
 export interface PackedPackageManifest {
   name: string;
@@ -163,6 +170,10 @@ const wholeSecondIso = (seconds: number): string | null => {
   if (!Number.isFinite(date.getTime())) {
     return null;
   }
+  const year = date.getUTCFullYear();
+  if (year < 0 || year > 9999) {
+    return null;
+  }
   return `${date.toISOString().slice(0, 19)}Z`;
 };
 
@@ -235,10 +246,78 @@ export const issueReleaseAuthorization = (
   };
 };
 
+type SubprocessResult =
+  | { exitCode: number; ok: true; stdout: string }
+  | { ok: false; reason: "output-limit" | "timeout" };
+
+const readBoundedOutput = async (
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  signal: AbortSignal,
+  onExceed: () => void
+): Promise<{ exceeded: false; bytes: Uint8Array } | { exceeded: true }> => {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const onAbort = () => {
+    void reader.cancel().catch(() => {
+      // Ignore cancellation errors when enforcing subprocess limits.
+    });
+  };
+  if (signal.aborted) {
+    onAbort();
+    return { bytes: new Uint8Array(0), exceeded: false };
+  }
+  signal.addEventListener("abort", onAbort, { once: true });
+  const readAll = async (): Promise<boolean> => {
+    if (signal.aborted) {
+      return false;
+    }
+    const { done, value } = await reader.read();
+    if (done) {
+      return false;
+    }
+    total += value.byteLength;
+    if (total > maxBytes) {
+      onExceed();
+      await reader.cancel().catch(() => {
+        // Ignore cancellation errors when enforcing output bounds.
+      });
+      return true;
+    }
+    chunks.push(value);
+    return readAll();
+  };
+  try {
+    if (await readAll()) {
+      return { exceeded: true };
+    }
+  } catch {
+    await reader.cancel().catch(() => {
+      // Ignore stream errors after subprocess termination.
+    });
+    return { bytes: new Uint8Array(0), exceeded: false };
+  } finally {
+    signal.removeEventListener("abort", onAbort);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { bytes, exceeded: false };
+};
+
 const runSubprocess = async (
   command: string[],
-  options: { cwd?: string; env: Record<string, string | undefined> }
-): Promise<{ exitCode: number; stdout: string }> => {
+  options: {
+    cwd?: string;
+    env: Record<string, string | undefined>;
+    maxOutputBytes: number;
+    timeoutMs: number;
+  }
+): Promise<SubprocessResult> => {
   const child = Bun.spawn(command, {
     ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     env: options.env,
@@ -246,12 +325,96 @@ const runSubprocess = async (
     stdin: "ignore",
     stdout: "pipe",
   });
-  const [exitCode, stdout] = await Promise.all([
-    child.exited,
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-  ]);
-  return { exitCode, stdout };
+  const controller = new AbortController();
+  let timedOut = false;
+  let exceeded = false;
+  const terminate = () => {
+    controller.abort();
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      // Child may already have exited.
+    }
+  };
+  const timer = setTimeout(() => {
+    timedOut = true;
+    terminate();
+  }, options.timeoutMs);
+  try {
+    const [exitCode, stdoutRead, stderrRead] = await Promise.all([
+      child.exited,
+      readBoundedOutput(
+        child.stdout,
+        options.maxOutputBytes,
+        controller.signal,
+        () => {
+          exceeded = true;
+          terminate();
+        }
+      ),
+      readBoundedOutput(
+        child.stderr,
+        options.maxOutputBytes,
+        controller.signal,
+        () => {
+          exceeded = true;
+          terminate();
+        }
+      ),
+    ]);
+    if (timedOut) {
+      return { ok: false, reason: "timeout" };
+    }
+    if (exceeded || stdoutRead.exceeded || stderrRead.exceeded) {
+      return { ok: false, reason: "output-limit" };
+    }
+    const stdout = new TextDecoder("utf-8", { fatal: false }).decode(
+      stdoutRead.bytes
+    );
+    return { exitCode, ok: true, stdout };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const extractTarballManifest = async (
+  tarballPath: string,
+  env: Record<string, string | undefined>,
+  limits: { maxOutputBytes: number; timeoutMs: number }
+): Promise<
+  { manifest: PackedPackageManifest; ok: true } | { ok: false; reason: string }
+> => {
+  let tarResult: SubprocessResult;
+  try {
+    tarResult = await runSubprocess(
+      ["tar", "-xzOf", tarballPath, "package/package.json"],
+      { env, ...limits }
+    );
+  } catch {
+    return { ok: false, reason: "Unable to extract package/package.json" };
+  }
+  if (!tarResult.ok) {
+    return {
+      ok: false,
+      reason:
+        tarResult.reason === "timeout"
+          ? "tar timed out extracting package/package.json"
+          : "tar output exceeded limit",
+    };
+  }
+  if (tarResult.exitCode !== 0) {
+    return {
+      ok: false,
+      reason: "Failed to extract package/package.json from tarball",
+    };
+  }
+  let manifestJson: unknown;
+  try {
+    manifestJson = JSON.parse(tarResult.stdout);
+  } catch {
+    return { ok: false, reason: "Packed package/package.json is not JSON" };
+  }
+  return inspectPackedManifest(manifestJson);
 };
 
 /**
@@ -265,9 +428,13 @@ const runSubprocess = async (
  */
 export const packPackageDirectory = async (
   packageDirectory: string,
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  options: PackPackageOptions = {}
 ): Promise<PackPackageResult> => {
   const resolvedDirectory = path.resolve(packageDirectory);
+  const timeoutMs = options.timeoutMs ?? DEFAULT_PACK_SUBPROCESS_TIMEOUT_MS;
+  const maxOutputBytes =
+    options.maxOutputBytes ?? DEFAULT_PACK_SUBPROCESS_MAX_OUTPUT_BYTES;
   try {
     const info = await stat(resolvedDirectory);
     if (!info.isDirectory()) {
@@ -277,13 +444,18 @@ export const packPackageDirectory = async (
     return { ok: false, reason: "Package directory does not exist" };
   }
 
-  const tempDir = await mkdtemp(path.join(tmpdir(), "forge-release-issue-"));
+  let tempDir: string | null = null;
   try {
+    try {
+      tempDir = await mkdtemp(path.join(tmpdir(), "forge-release-issue-"));
+    } catch {
+      return { ok: false, reason: "Unable to create temporary directory" };
+    }
     const packEnv: Record<string, string | undefined> = {
       ...env,
       npm_config_cache: path.join(tempDir, ".npm-cache"),
     };
-    let packResult: { exitCode: number; stdout: string };
+    let packResult: SubprocessResult;
     try {
       packResult = await runSubprocess(
         [
@@ -294,10 +466,19 @@ export const packPackageDirectory = async (
           tempDir,
           "--json",
         ],
-        { cwd: resolvedDirectory, env: packEnv }
+        { cwd: resolvedDirectory, env: packEnv, maxOutputBytes, timeoutMs }
       );
     } catch {
       return { ok: false, reason: "Unable to run npm pack" };
+    }
+    if (!packResult.ok) {
+      return {
+        ok: false,
+        reason:
+          packResult.reason === "timeout"
+            ? "npm pack timed out"
+            : "npm pack output exceeded limit",
+      };
     }
     if (packResult.exitCode !== 0) {
       return { ok: false, reason: "npm pack failed" };
@@ -321,30 +502,10 @@ export const packPackageDirectory = async (
       return { ok: false, reason: "Unable to read packed tarball" };
     }
     const integrity = computeTarballIntegrity(tarballBytes);
-
-    let tarResult: { exitCode: number; stdout: string };
-    try {
-      tarResult = await runSubprocess(
-        ["tar", "-xzOf", tarballPath, "package/package.json"],
-        { env }
-      );
-    } catch {
-      return { ok: false, reason: "Unable to extract package/package.json" };
-    }
-    if (tarResult.exitCode !== 0) {
-      return {
-        ok: false,
-        reason: "Failed to extract package/package.json from tarball",
-      };
-    }
-
-    let manifestJson: unknown;
-    try {
-      manifestJson = JSON.parse(tarResult.stdout);
-    } catch {
-      return { ok: false, reason: "Packed package/package.json is not JSON" };
-    }
-    const inspected = inspectPackedManifest(manifestJson);
+    const inspected = await extractTarballManifest(tarballPath, env, {
+      maxOutputBytes,
+      timeoutMs,
+    });
     if (!inspected.ok) {
       return inspected;
     }
@@ -353,6 +514,8 @@ export const packPackageDirectory = async (
       ok: true,
     };
   } finally {
-    await rm(tempDir, { force: true, recursive: true });
+    if (tempDir !== null) {
+      await rm(tempDir, { force: true, recursive: true });
+    }
   }
 };
