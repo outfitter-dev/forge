@@ -4,11 +4,14 @@ import { bindings, defineConfig, exports } from "cf/config";
 const accountId = "a99f870938c35bab699690600efd5a35";
 
 /**
- * The Forge gate service. It reads the `buildkite/forge-check` commit status
- * that `buildkite[bot]` posts and posts the "Forge gate" check run.
- * It holds no Buildkite credentials. Secrets set outside this file, by
- * `scripts/gate-app-convert.ts`: GITHUB_APP_PRIVATE_KEY (a `secret_key`
- * binding), GITHUB_APP_CLIENT_ID and GITHUB_WEBHOOK_SECRET.
+ * Multi-repository Forge gate service. It reads each configured repository's
+ * `buildkite/<pipeline>` commit status posted by `buildkite[bot]` (from
+ * `FORGE_REPOSITORIES`, falling back to `FORGE_REPOSITORY` /
+ * `BUILDKITE_STATUS_CONTEXT` when omitted) and posts the "Forge gate" check run
+ * with per-repository single-repo installation tokens. It holds no Buildkite
+ * credentials. Secrets set outside this file, by `scripts/gate-app-convert.ts`:
+ * GITHUB_APP_PRIVATE_KEY (a `secret_key` binding), GITHUB_APP_CLIENT_ID and
+ * GITHUB_WEBHOOK_SECRET.
  */
 export default defineConfig({
   accountId,
@@ -17,8 +20,8 @@ export default defineConfig({
     domains: ["forge.outfitter.dev"],
     entrypoint: "./src/gate-service/worker.ts",
     env: {
-      // The forge-check pipeline's status context, and buildkite[bot]'s
-      // GitHub user ID, the only author whose status counts.
+      // Default single-repo fallback status context when FORGE_REPOSITORIES is
+      // omitted, and buildkite[bot]'s GitHub user ID (the only trusted author).
       BUILDKITE_STATUS_CONTEXT: bindings.text("buildkite/forge-check"),
       BUILDKITE_STATUS_CREATOR_ID: bindings.text("157537426"),
       FORGE_GATE_COORDINATOR: bindings.durableObject({
@@ -27,6 +30,7 @@ export default defineConfig({
       }),
       // The label that holds a pull request, from forge-gate.json.
       FORGE_HOLD_LABEL: bindings.text("forge:hold"),
+      // Explicit allowlist mapping org-owned `owner/repo` -> `buildkite/<slug>`.
       FORGE_REPOSITORIES: bindings.text(
         JSON.stringify({
           "outfitter-dev/auth": "buildkite/auth-check",
@@ -37,6 +41,7 @@ export default defineConfig({
           "outfitter-dev/ropes": "buildkite/ropes-check",
         })
       ),
+      // Default single-repo fallback when FORGE_REPOSITORIES is omitted.
       FORGE_REPOSITORY: bindings.text("outfitter-dev/forge"),
       GITHUB_ORGANIZATION: bindings.text("outfitter-dev"),
       PUBLIC_URL: bindings.text("https://forge.outfitter.dev"),

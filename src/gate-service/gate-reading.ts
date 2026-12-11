@@ -212,6 +212,7 @@ const readOrdinaryHeads = async (
           ? rejected.reason.message
           : String(rejected.reason),
       event: "gate.review-unavailable",
+      repository: deps.env.FORGE_REPOSITORY,
       sha,
     });
     if (baseVerdict.conclusion !== "success") {

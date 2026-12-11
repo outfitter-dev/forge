@@ -448,6 +448,7 @@ describe("ordinary pull request review enforcement", () => {
       logs.some(
         (entry) =>
           entry.event === "gate.review-unavailable" &&
+          entry.repository === "outfitter-dev/forge" &&
           String(entry.error).includes("FORBIDDEN") &&
           !String(entry.error).includes("secret upstream message")
       )

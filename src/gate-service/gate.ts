@@ -1,5 +1,4 @@
 import { isRecord } from "../github-response.ts";
-import type { KnownCandidate } from "./candidate-landing.ts";
 import {
   isCommitSha,
   parseExternalId,
@@ -9,92 +8,34 @@ import {
 } from "./check-run.ts";
 import { readGateCommit } from "./gate-reading.ts";
 import type { Decided, Reading } from "./gate-reading.ts";
+import type {
+  EvaluateOptions,
+  EvaluationResult,
+  GateDeps,
+  GateEnv,
+} from "./gate-types.ts";
 import {
   appJwt,
   createCheckRun,
   installationToken,
   readMergeQueue,
 } from "./github-app.ts";
-import type { Fetch } from "./github-app.ts";
 import { verifyGitHubSignature } from "./github-webhook.ts";
 import { mergeCandidates } from "./merge-candidate.ts";
-import { resolveRepositoryEnv } from "./repositories.ts";
+import {
+  configuredRepositories,
+  resolveRepositoryEnv,
+} from "./repositories.ts";
 import type { StatusPolicy } from "./status.ts";
 import { sameVerdict } from "./verdict.ts";
 
-/** Worker bindings. Secrets are optional so a missing one fails closed, not at load. */
-export interface GateEnv {
-  /** GitHub status context Buildkite posts for the gate pipeline. */
-  BUILDKITE_STATUS_CONTEXT: string;
-  /** GitHub user ID of `buildkite[bot]`, the only author the gate trusts. */
-  BUILDKITE_STATUS_CREATOR_ID: string;
-  /** Label that holds a pull request: the gate fails while it is applied. */
-  FORGE_HOLD_LABEL: string;
-  FORGE_REPOSITORY: string;
-  /** Optional JSON map of `owner/repo` -> `buildkite/<slug>` status contexts. */
-  FORGE_REPOSITORIES?: string | undefined;
-  GITHUB_APP_CLIENT_ID?: string;
-  /** `secret_key` binding: a non-extractable RS256 signing key. */
-  GITHUB_APP_PRIVATE_KEY?: CryptoKey | undefined;
-  GITHUB_ORGANIZATION: string;
-  GITHUB_WEBHOOK_SECRET?: string;
-  PUBLIC_URL: string;
-}
-
-export interface GateDeps {
-  /** Retains revocation work when current queue eligibility becomes unsafe. */
-  invalidateCandidates?: () => Promise<void>;
-  knownCandidate?: (sha: string) => KnownCandidate | undefined;
-  publish?: (
-    sha: string,
-    decided: Decided,
-    write: (value: Decided) => Promise<number>
-  ) => Promise<number>;
-  dispatch?: (job: GateJob) => Promise<void>;
-  env: GateEnv;
-  fetch: Fetch;
-  now: () => number;
-  log: (event: Record<string, unknown>) => void;
-  /** Waits before a re-read; tests pass a fake that does not wait. */
-  sleep: (ms: number) => Promise<void>;
-  /** Keeps work alive after the response (Worker `ctx.waitUntil`). */
-  waitUntil: (work: Promise<unknown>) => void;
-}
-
-export interface GateJob {
-  repository?: string;
-  source: string;
-  sha: string;
-  options: EvaluateOptions;
-}
-
-export type EvaluationResult =
-  | {
-      outcome: "reported";
-      checkRunId: number;
-      /** True when a read after posting changed the verdict and it was posted again. */
-      corrected: boolean;
-      latencyMs: number;
-      /** Set when the read after posting failed; the posted verdict stands unchecked. */
-      recheckError?: string;
-      /** Extra reads made because GitHub's API had not yet shown the final status. */
-      lagRetries?: number;
-    }
-  | { outcome: "skipped"; reason: string; lagRetries?: number };
-
-export interface EvaluateOptions {
-  /** A PR event also refreshes its live queue candidate, if there is one. */
-  refreshPull?: number;
-  /** A source-head rebuild also refreshes the candidate built from that head. */
-  refreshHead?: boolean;
-  /**
-   * Set when a webhook announced a final status for the commit. GitHub can
-   * send that event before its API lists the status, so a read that still
-   * sees no final trusted status is repeated after short waits.
-   */
-  awaitFinal?: boolean;
-  refreshAll?: boolean;
-}
+export type {
+  EvaluateOptions,
+  EvaluationResult,
+  GateDeps,
+  GateEnv,
+  GateJob,
+} from "./gate-types.ts";
 
 /** Waits between re-reads when the API lags a final-status webhook. */
 export const LAGGED_STATUS_WAITS_MS = [1000, 2000, 4000] as const;
@@ -319,6 +260,7 @@ const refreshQueuedPull = async (
     deps.log({
       error: error instanceof Error ? error.message : String(error),
       event: "gate.queue-refresh-failed",
+      repository: env.FORGE_REPOSITORY,
       ...subject,
     });
   }
@@ -488,6 +430,21 @@ const handleGitHub = async (
     typeof payload.repository.full_name === "string"
       ? payload.repository.full_name
       : null;
+  if (configuredRepositories(deps.env) === null) {
+    deps.log({
+      error: "FORGE_REPOSITORIES is invalid",
+      event: "gate.repositories-misconfigured",
+      ...(repositoryName === null ? {} : { repository: repositoryName }),
+      webhookEvent: event,
+    });
+    return Response.json(
+      {
+        error: "Forge repositories configuration is invalid",
+        reason: "repositories-misconfigured",
+      },
+      { status: 503 }
+    );
+  }
   const scopedEnv =
     repositoryName === null
       ? null

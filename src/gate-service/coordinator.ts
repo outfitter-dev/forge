@@ -69,10 +69,24 @@ export class GateCoordinator {
   private tail: Promise<void> = Promise.resolve();
   private readonly store: CoordinatorStore;
   private readonly deps: GateDeps;
+  private knownRepository: string | null = null;
 
   constructor(store: CoordinatorStore, deps: GateDeps) {
     this.store = store;
     this.deps = deps;
+  }
+
+  private currentRepository(): string {
+    try {
+      const repo = this.store.read()?.repository;
+      if (repo !== undefined) {
+        this.knownRepository = repo;
+        return repo;
+      }
+    } catch {
+      // Storage read failed during error reporting; fall back to cached or default repo.
+    }
+    return this.knownRepository ?? this.deps.env.FORGE_REPOSITORY;
   }
 
   private read(): CoordinatorState {
@@ -80,10 +94,16 @@ export class GateCoordinator {
     if (state.version !== 1) {
       throw new Error("Unsupported Forge coordinator state");
     }
+    if (state.repository !== undefined) {
+      this.knownRepository = state.repository;
+    }
     return state;
   }
 
   private save(state: CoordinatorState): Promise<void> {
+    if (state.repository !== undefined) {
+      this.knownRepository = state.repository;
+    }
     return this.store.save(
       state,
       hasWork(state) ? this.deps.now() + COORDINATOR_RETRY_MS : null
@@ -173,6 +193,7 @@ export class GateCoordinator {
       this.deps.log({
         error: String(error),
         event: "gate.coordinator-storage-failed",
+        repository: this.currentRepository(),
       });
     });
     return running;
@@ -430,6 +451,7 @@ export class GateCoordinator {
       this.deps.log({
         error: error instanceof Error ? error.message : String(error),
         event: "gate.coordinator-retry",
+        repository: initial.repository ?? this.deps.env.FORGE_REPOSITORY,
       });
       await this.save(this.read());
     }
@@ -447,6 +469,7 @@ export class GateCoordinator {
       this.deps.log({
         error: error instanceof Error ? error.message : String(error),
         event: "gate.coordinator-retry",
+        repository: this.currentRepository(),
         sha,
       });
       return false;
