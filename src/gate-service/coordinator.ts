@@ -75,6 +75,10 @@ export class GateCoordinator {
     this.deps = deps;
   }
 
+  private currentRepository(): string {
+    return this.store.read()?.repository ?? this.deps.env.FORGE_REPOSITORY;
+  }
+
   private read(): CoordinatorState {
     const state = this.store.read() ?? emptyState();
     if (state.version !== 1) {
@@ -173,6 +177,7 @@ export class GateCoordinator {
       this.deps.log({
         error: String(error),
         event: "gate.coordinator-storage-failed",
+        repository: this.currentRepository(),
       });
     });
     return running;
@@ -430,6 +435,7 @@ export class GateCoordinator {
       this.deps.log({
         error: error instanceof Error ? error.message : String(error),
         event: "gate.coordinator-retry",
+        repository: initial.repository ?? this.deps.env.FORGE_REPOSITORY,
       });
       await this.save(this.read());
     }
@@ -447,6 +453,7 @@ export class GateCoordinator {
       this.deps.log({
         error: error instanceof Error ? error.message : String(error),
         event: "gate.coordinator-retry",
+        repository: this.currentRepository(),
         sha,
       });
       return false;

@@ -7,7 +7,7 @@ import type { GateJob } from "./gate.ts";
 import { workerGateDeps } from "./worker-handler.ts";
 import type { WorkerGateEnv } from "./worker-handler.ts";
 
-/** One SQLite-backed object serializes Forge/main gate publications. */
+/** One SQLite-backed object serializes one repository's main gate publications. */
 export class ForgeGateCoordinator extends DurableObject<WorkerGateEnv> {
   private readonly coordinator: GateCoordinator;
 
