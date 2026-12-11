@@ -29,6 +29,7 @@ export default defineConfig({
       FORGE_HOLD_LABEL: bindings.text("forge:hold"),
       FORGE_REPOSITORIES: bindings.text(
         JSON.stringify({
+          "outfitter-dev/auth": "buildkite/auth-check",
           "outfitter-dev/climb": "buildkite/climb-check",
           "outfitter-dev/forge": "buildkite/forge-check",
           "outfitter-dev/logbook": "buildkite/logbook-check",

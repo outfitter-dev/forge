@@ -24,6 +24,7 @@ const baseEnv = (overrides: Partial<GateEnv> = {}): GateEnv => ({
   BUILDKITE_STATUS_CREATOR_ID: "157537426",
   FORGE_HOLD_LABEL: "forge:hold",
   FORGE_REPOSITORIES: JSON.stringify({
+    "outfitter-dev/auth": "buildkite/auth-check",
     "outfitter-dev/climb": "buildkite/climb-check",
     "outfitter-dev/forge": "buildkite/forge-check",
     "outfitter-dev/logbook": "buildkite/logbook-check",
