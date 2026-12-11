@@ -36,11 +36,13 @@ export default {
     context: WaitUntilContext
   ): Promise<Response> {
     const deps = workerGateDeps(env, context);
+    let dispatchedRepository = env.FORGE_REPOSITORY;
     deps.dispatch = async (job) => {
       if (env.FORGE_GATE_COORDINATOR === undefined) {
         throw new Error("Forge gate coordinator is not configured");
       }
       const repository = job.repository ?? env.FORGE_REPOSITORY;
+      dispatchedRepository = repository;
       if (resolveRepositoryEnv(env, repository) === null) {
         throw new Error("Repository is not configured for Forge gate");
       }
@@ -54,6 +56,7 @@ export default {
       deps.log({
         error: error instanceof Error ? error.message : String(error),
         event: "gate.dispatch-failed",
+        repository: dispatchedRepository,
       });
       return Response.json(
         { error: "The gate delivery could not be retained; retry" },

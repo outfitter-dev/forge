@@ -101,6 +101,9 @@ export class GateCoordinator {
   }
 
   private save(state: CoordinatorState): Promise<void> {
+    if (state.repository !== undefined) {
+      this.knownRepository = state.repository;
+    }
     return this.store.save(
       state,
       hasWork(state) ? this.deps.now() + COORDINATOR_RETRY_MS : null
