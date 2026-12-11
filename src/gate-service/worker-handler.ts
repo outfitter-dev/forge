@@ -1,5 +1,6 @@
 import { handleRequest } from "./gate.ts";
 import type { GateDeps, GateEnv, GateJob } from "./gate.ts";
+import { resolveRepositoryEnv } from "./repositories.ts";
 
 export interface GateCoordinatorNamespace {
   getByName: (name: string) => { accept: (job: GateJob) => Promise<void> };
@@ -39,9 +40,13 @@ export default {
       if (env.FORGE_GATE_COORDINATOR === undefined) {
         throw new Error("Forge gate coordinator is not configured");
       }
-      await env.FORGE_GATE_COORDINATOR.getByName(
-        `${env.FORGE_REPOSITORY}:main`
-      ).accept(job);
+      const repository = job.repository ?? env.FORGE_REPOSITORY;
+      if (resolveRepositoryEnv(env, repository) === null) {
+        throw new Error("Repository is not configured for Forge gate");
+      }
+      await env.FORGE_GATE_COORDINATOR.getByName(`${repository}:main`).accept(
+        job
+      );
     };
     try {
       return await handleRequest(request, deps);

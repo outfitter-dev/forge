@@ -3,6 +3,7 @@ import type { Decided } from "./gate-reading.ts";
 import { evaluateCommit } from "./gate.ts";
 import type { GateDeps, GateJob } from "./gate.ts";
 import { appJwt, createCheckRun, installationToken } from "./github-app.ts";
+import { resolveRepositoryEnv } from "./repositories.ts";
 import { verdictFor } from "./verdict.ts";
 
 export const COORDINATOR_RETRY_MS = 5000;
@@ -24,6 +25,7 @@ interface PendingWork {
 }
 export interface CoordinatorState {
   version: 1;
+  repository?: string;
   generation: number;
   work: Record<string, PendingWork>;
   candidates: Record<string, CandidateRecord>;
@@ -90,8 +92,30 @@ export class GateCoordinator {
     return this.save(this.read());
   }
 
+  private scopedDeps(): GateDeps {
+    const repository = this.read().repository ?? this.deps.env.FORGE_REPOSITORY;
+    const scopedEnv = resolveRepositoryEnv(this.deps.env, repository);
+    if (scopedEnv === null) {
+      throw new Error("Repository is not configured for Forge gate");
+    }
+    return scopedEnv === this.deps.env
+      ? this.deps
+      : { ...this.deps, env: scopedEnv };
+  }
+
   async receive(job: GateJob): Promise<void> {
     const state = this.read();
+    const targetRepository = job.repository ?? this.deps.env.FORGE_REPOSITORY;
+    if (resolveRepositoryEnv(this.deps.env, targetRepository) === null) {
+      throw new Error("Repository is not configured for Forge gate");
+    }
+    if (
+      state.repository !== undefined &&
+      state.repository !== targetRepository
+    ) {
+      throw new Error("Forge coordinator repository mismatch");
+    }
+    state.repository = targetRepository;
     const affected = Object.entries(state.candidates).filter(
       ([sha, candidate]) => affects(job, sha, candidate)
     );
@@ -196,7 +220,7 @@ export class GateCoordinator {
 
   private evaluationDeps(generation: number): GateDeps {
     return {
-      ...this.deps,
+      ...this.scopedDeps(),
       invalidateCandidates: () => this.invalidateCandidatePolicy(),
       knownCandidate: (sha) => {
         const candidate = this.read().candidates[sha];
@@ -240,7 +264,7 @@ export class GateCoordinator {
     if (records.length === 0) {
       return;
     }
-    const { env } = this.deps;
+    const { env } = this.scopedDeps();
     if (!env.GITHUB_APP_PRIVATE_KEY || !env.GITHUB_APP_CLIENT_ID) {
       throw new Error("GitHub App is unavailable for candidate invalidation");
     }
@@ -257,11 +281,12 @@ export class GateCoordinator {
     for (const [sha, record] of records) {
       try {
         // oxlint-disable-next-line no-await-in-loop -- Candidate writes share one publication order.
-        await this.invalidateOne(sha, record, token);
+        await this.invalidateOne(sha, record, token, env);
       } catch (error) {
         this.deps.log({
           error: String(error),
           event: "gate.coordinator-retry",
+          repository: env.FORGE_REPOSITORY,
           sha,
         });
       }
@@ -271,15 +296,16 @@ export class GateCoordinator {
   private async invalidateOne(
     sha: string,
     record: CandidateRecord,
-    token: string
+    token: string,
+    env: GateDeps["env"]
   ): Promise<void> {
     await createCheckRun(
       this.deps.fetch,
       token,
-      this.deps.env.FORGE_REPOSITORY,
+      env.FORGE_REPOSITORY,
       renderCheckRun({
-        context: this.deps.env.BUILDKITE_STATUS_CONTEXT,
-        holdLabel: this.deps.env.FORGE_HOLD_LABEL,
+        context: env.BUILDKITE_STATUS_CONTEXT,
+        holdLabel: env.FORGE_HOLD_LABEL,
         now: this.deps.now(),
         sha,
         status: record.decision.status,
@@ -308,6 +334,7 @@ export class GateCoordinator {
       ...result,
       event: "gate.evaluated",
       generation,
+      repository: this.read().repository ?? this.deps.env.FORGE_REPOSITORY,
       sha,
       source: job?.source ?? "coordinator:retry",
     });
