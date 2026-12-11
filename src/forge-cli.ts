@@ -14,9 +14,17 @@ import {
   runReleaseDispatch,
 } from "./run-release-dispatch.ts";
 import {
+  RELEASE_ISSUE_SYNOPSIS,
+  runReleaseIssue,
+} from "./run-release-issue.ts";
+import {
   RELEASE_PUBLISH_CHECK_SYNOPSIS,
   runReleasePublishCheck,
 } from "./run-release-publish-check.ts";
+import {
+  RELEASE_RECONCILE_SYNOPSIS,
+  runReleaseReconcile,
+} from "./run-release-reconcile.ts";
 import {
   RELEASE_VERSION_SYNOPSIS,
   runReleaseVersion,
@@ -118,6 +126,13 @@ if (command === "buildkite") {
   });
   console.log(JSON.stringify(document));
   process.exitCode = gateExitCode(document);
+} else if (command === "release" && args[0] === "issue") {
+  const document = await runReleaseIssue(args, {
+    env: process.env,
+    now: () => new Date(),
+  });
+  console.log(JSON.stringify(document));
+  process.exitCode = document.kind === "forge-release-issue" ? 0 : 2;
 } else if (command === "release" && args[0] === "start") {
   const document = await runReleaseDispatch(args, {
     env: process.env,
@@ -142,6 +157,18 @@ if (command === "buildkite") {
   } else {
     process.exitCode = 2;
   }
+} else if (command === "release" && args[0] === "reconcile") {
+  const document = await runReleaseReconcile(args, {
+    env: process.env,
+    fetch: globalThis.fetch,
+    now: () => Date.now(),
+  });
+  console.log(JSON.stringify(document));
+  if (document.kind === "forge-release-reconcile") {
+    process.exitCode = document.status === "published" ? 0 : 1;
+  } else {
+    process.exitCode = 2;
+  }
 } else if (command === "release") {
   const document = await runReleaseVersion(args);
   console.log(JSON.stringify(document));
@@ -152,6 +179,6 @@ if (command === "buildkite") {
   }
 } else {
   inputError(
-    `${CHECK_USAGE} | ${GATE_SYNOPSIS} | ${RELEASE_VERSION_SYNOPSIS} | ${RELEASE_START_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`
+    `${CHECK_USAGE} | ${GATE_SYNOPSIS} | ${RELEASE_VERSION_SYNOPSIS} | ${RELEASE_ISSUE_SYNOPSIS} | ${RELEASE_START_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS} | ${RELEASE_RECONCILE_SYNOPSIS}`
   );
 }

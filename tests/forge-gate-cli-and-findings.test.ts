@@ -10,7 +10,9 @@ import path from "node:path";
 
 import { VERIFICATION_GATES } from "../src/index.ts";
 import { RELEASE_START_SYNOPSIS } from "../src/run-release-dispatch.ts";
+import { RELEASE_ISSUE_SYNOPSIS } from "../src/run-release-issue.ts";
 import { RELEASE_PUBLISH_CHECK_SYNOPSIS } from "../src/run-release-publish-check.ts";
+import { RELEASE_RECONCILE_SYNOPSIS } from "../src/run-release-reconcile.ts";
 import {
   finding,
   HOSTED,
@@ -470,7 +472,7 @@ test("an unknown subcommand prints usage for check, gate and release", () => {
     );
     expect(child.exitCode).toBe(2);
     expect(JSON.parse(child.stdout.toString())).toStrictEqual({
-      diagnostic: `Usage: forge check [--config <file>] [--base <commit-oid>] [--check <id>] [--hermetic] | ${USAGE.slice("Usage: ".length)} | forge release version <versions.json> --policy <policy.json> | ${RELEASE_START_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS}`,
+      diagnostic: `Usage: forge check [--config <file>] [--base <commit-oid>] [--check <id>] [--hermetic] | ${USAGE.slice("Usage: ".length)} | forge release version <versions.json> --policy <policy.json> | ${RELEASE_ISSUE_SYNOPSIS} | ${RELEASE_START_SYNOPSIS} | ${RELEASE_PUBLISH_CHECK_SYNOPSIS} | ${RELEASE_RECONCILE_SYNOPSIS}`,
       kind: "forge-check-input-error",
       schemaVersion: 1,
     });
