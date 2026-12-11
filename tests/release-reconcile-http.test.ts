@@ -62,6 +62,21 @@ const trackedBodyResponse = (options: {
   });
 };
 
+const oversizedStream = (chunkSize: number, onCancel: () => void) => {
+  const chunk = new Uint8Array(chunkSize);
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      cancel() {
+        onCancel();
+      },
+      pull(controller) {
+        controller.enqueue(chunk);
+      },
+    }),
+    { status: 200 }
+  );
+};
+
 describe("release-reconcile HTTP and clock hardening", () => {
   test("distinguishes mid-stream read errors (network) from JSON parse and byte-cap failures", async () => {
     const signal = AbortSignal.timeout(5000);
@@ -112,6 +127,42 @@ describe("release-reconcile HTTP and clock hardening", () => {
       document: null,
       status: "found",
     });
+
+    let runStreamCanceled = false;
+    expect(
+      await readGitHubActionsRun(
+        "outfitter-dev/forge",
+        42,
+        "ghs_test",
+        () =>
+          Promise.resolve(
+            oversizedStream(600_000, () => {
+              runStreamCanceled = true;
+            })
+          ),
+        signal
+      )
+    ).toMatchObject({ error: "malformed-response", status: "unavailable" });
+    expect(runStreamCanceled).toBe(true);
+
+    let pkgStreamCanceled = false;
+    const readerOversizedStream = createNpmRegistryReader(
+      "https://registry.npmjs.org",
+      {
+        fetch: () =>
+          Promise.resolve(
+            oversizedStream(4_000_000, () => {
+              pkgStreamCanceled = true;
+            })
+          ),
+        now: () => 1_700_000_000_000,
+      }
+    );
+    expect(await readerOversizedStream("@outfitter/pkg", signal)).toEqual({
+      document: null,
+      status: "found",
+    });
+    expect(pkgStreamCanceled).toBe(true);
   });
 
   test("cancels response bodies on early non-200 and oversized content-length rejections", async () => {
@@ -303,4 +354,58 @@ describe("release-reconcile HTTP and clock hardening", () => {
       });
     }
   );
+
+  test("latches clock regression inside createNpmRegistryReader even if later now() calls recover", async () => {
+    // Sequence: started (1000), poll started/budget/afterRead (1000,1000,1000), afterRunNow (1000),
+    // observe started/budget (1000,1000), npmPackumentUrl cache-buster regresses to 500 -> latches invalid,
+    // even though observe remaining() sees recovered 1100.
+    const sequence = [
+      1_700_000_001_000, 1_700_000_001_000, 1_700_000_001_000,
+      1_700_000_001_000, 1_700_000_001_000, 1_700_000_001_000,
+      1_700_000_000_500, 1_700_000_001_100,
+    ];
+    let index = 0;
+    const result = await reconcileRelease(
+      {
+        authorization,
+        noWait: true,
+        runId: 89,
+        timeoutMs: 10_000,
+        token: "ghs_test",
+      },
+      {
+        fetch: (input) => {
+          const url = typeof input === "string" ? input : input.toString();
+          if (url.startsWith("https://api.github.com/")) {
+            return Promise.resolve(
+              Response.json({
+                conclusion: "success",
+                html_url:
+                  "https://github.com/outfitter-dev/forge/actions/runs/89",
+                id: 89,
+                status: "completed",
+              })
+            );
+          }
+          return Promise.resolve(new Response("Not Found", { status: 404 }));
+        },
+        now: () => {
+          const value = sequence[index] ?? 1_700_000_001_100;
+          index += 1;
+          return value;
+        },
+        sleep: () => Promise.resolve(),
+      }
+    );
+
+    expect(result).toMatchObject({
+      kind: "forge-release-reconcile",
+      observation: {
+        attempts: 0,
+        complete: false,
+        stopped: "invalid-input",
+      },
+      status: "blocked",
+    });
+  });
 });

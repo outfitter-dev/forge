@@ -329,6 +329,9 @@ export const reconcileRelease = async (
   let highWater = started;
   let clockInvalid = false;
   const monotonicRunNow = () => {
+    if (clockInvalid) {
+      return Number.NaN;
+    }
     const current = io.now();
     if (!Number.isFinite(current) || current < highWater) {
       clockInvalid = true;
@@ -381,6 +384,9 @@ export const reconcileRelease = async (
             read: createNpmRegistryReader(config.registry, monotonicIo),
             sleep: io.sleep,
           });
+    if (clockInvalid) {
+      observation = invalidClockObservation(config.publication);
+    }
   }
   const status = decideReleaseReconciliation(observation, run);
   return {
