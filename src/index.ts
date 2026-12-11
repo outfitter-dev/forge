@@ -150,6 +150,8 @@ export {
 } from "./release-signature.ts";
 export {
   computeTarballIntegrity,
+  DEFAULT_PACK_SUBPROCESS_MAX_OUTPUT_BYTES,
+  DEFAULT_PACK_SUBPROCESS_TIMEOUT_MS,
   DEFAULT_RELEASE_ENVIRONMENT,
   DEFAULT_RELEASE_TTL_SECONDS,
   DEFAULT_RELEASE_WORKFLOW_PATH,
@@ -162,6 +164,7 @@ export type {
   IssueReleaseAuthorizationInput,
   PackedPackageArtifact,
   PackedPackageManifest,
+  PackPackageOptions,
   PackPackageResult,
   ReleaseIssueDocument,
   ReleaseIssueResult,

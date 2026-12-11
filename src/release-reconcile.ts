@@ -332,11 +332,12 @@ export const reconcileRelease = async (
     const current = io.now();
     if (!Number.isFinite(current) || current < highWater) {
       clockInvalid = true;
-    } else {
-      highWater = current;
+      return Number.NaN;
     }
+    highWater = current;
     return current;
   };
+  const monotonicIo: ReleaseReconcileIO = { ...io, now: monotonicRunNow };
 
   let run: ReleaseRunObservation | null = null;
   if (config.runId !== undefined && config.token) {
@@ -359,7 +360,7 @@ export const reconcileRelease = async (
         timeoutMs: config.timeoutMs,
         token: config.token,
       },
-      { ...io, now: monotonicRunNow }
+      monotonicIo
     );
   }
 
@@ -376,8 +377,8 @@ export const reconcileRelease = async (
       policy === null
         ? deadlineExhaustedObservation(config.publication)
         : await observeNpmPublications([config.publication], policy, {
-            now: io.now,
-            read: createNpmRegistryReader(config.registry, io),
+            now: monotonicRunNow,
+            read: createNpmRegistryReader(config.registry, monotonicIo),
             sleep: io.sleep,
           });
   }
