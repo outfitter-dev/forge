@@ -122,6 +122,13 @@ export const decideReleaseReconciliation = (
   if (run.status !== "completed" || run.conclusion === "success") {
     return "pending";
   }
+  if (
+    observation.attempts < 1 ||
+    observation.packages.length === 0 ||
+    !observation.packages.some((item) => item.state === "incomplete")
+  ) {
+    return "pending";
+  }
   return "failed";
 };
 

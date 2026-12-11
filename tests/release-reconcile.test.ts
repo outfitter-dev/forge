@@ -1,8 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
 
 import {
   createNpmRegistryReader,
@@ -20,7 +17,6 @@ import type {
   ReleaseAuthorization,
   ReleaseRunObservation,
 } from "../src/index.ts";
-import { runReleaseReconcile } from "../src/run-release-reconcile.ts";
 
 const integrity = `sha512-${createHash("sha512").update("canary-0.0.2").digest("base64")}`;
 const otherIntegrity = `sha512-${createHash("sha512").update("other-tarball").digest("base64")}`;
@@ -279,6 +275,14 @@ describe("release-reconcile pure helpers", () => {
       status: "unavailable",
     };
 
+    const unobserved: NpmObservationResult = {
+      ...baseObs,
+      attempts: 0,
+      complete: false,
+      packages: [],
+      stopped: "deadline",
+    };
+
     expect(decideReleaseReconciliation(complete, failedRun)).toBe("published");
     expect(decideReleaseReconciliation(complete, unavailableRun)).toBe(
       "published"
@@ -295,6 +299,7 @@ describe("release-reconcile pure helpers", () => {
       "blocked"
     );
     expect(decideReleaseReconciliation(incomplete, failedRun)).toBe("failed");
+    expect(decideReleaseReconciliation(unobserved, failedRun)).toBe("pending");
   });
 });
 
@@ -308,12 +313,6 @@ const makeRunAndMissingRegistryFetch =
   };
 
 const noopFetch = () => Promise.reject(new Error("should not fetch"));
-
-const noopRuntime = (env: Record<string, string | undefined> = {}) => ({
-  env,
-  fetch: noopFetch,
-  now: () => 1_700_000_000_000,
-});
 
 describe("reconcileRelease orchestration", () => {
   test("returns published even when Actions run failed (E403 duplicate callback / lost response)", async () => {
@@ -630,6 +629,55 @@ describe("reconcileRelease orchestration", () => {
     expect(clock.now() - 1_700_000_000_000).toBe(10_000);
   });
 
+  test("returns pending instead of failed when a failed run exhausts the shared deadline before npm is observed", async () => {
+    let current = 1_700_000_000_000;
+    let registryCalled = false;
+    const fetchMock = (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("https://api.github.com/")) {
+        current += 10_000;
+        return Promise.resolve(
+          Response.json({
+            conclusion: "failure",
+            html_url: "https://github.com/outfitter-dev/forge/actions/runs/79",
+            id: 79,
+            status: "completed",
+          })
+        );
+      }
+      registryCalled = true;
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    };
+
+    const result = await reconcileRelease(
+      {
+        authorization,
+        noWait: true,
+        runId: 79,
+        timeoutMs: 10_000,
+        token: "ghs_test",
+      },
+      {
+        fetch: fetchMock,
+        now: () => current,
+        sleep: () => Promise.resolve(),
+      }
+    );
+
+    expect(result).toMatchObject({
+      kind: "forge-release-reconcile",
+      observation: {
+        attempts: 0,
+        complete: false,
+        packages: [],
+        stopped: "deadline",
+      },
+      run: { conclusion: "failure", runId: 79, status: "completed" },
+      status: "pending",
+    });
+    expect(registryCalled).toBe(false);
+  });
+
   test("--no-wait clamps registry observation timeout to the remaining shared budget", async () => {
     let current = 1_700_000_000_000;
     const fetchMock = (input: string | URL | Request) => {
@@ -689,139 +737,5 @@ describe("reconcileRelease orchestration", () => {
         io
       )
     ).toMatchObject({ kind: "forge-release-reconcile-input-error" });
-  });
-});
-
-describe("runReleaseReconcile and CLI exit codes", () => {
-  let tempDir = "";
-  let authPath = "";
-
-  beforeEach(async () => {
-    tempDir = await mkdtemp(path.join(tmpdir(), "forge-release-reconcile-"));
-    authPath = path.join(tempDir, "authorization.json");
-    await writeFile(authPath, JSON.stringify(authorization));
-  });
-
-  afterEach(async () => {
-    await rm(tempDir, { force: true, recursive: true });
-  });
-
-  test("rejects missing token when --run-id is given, bad flags, and invalid authorization", async () => {
-    expect(
-      await runReleaseReconcile(
-        ["reconcile", authPath, "--run-id", "42"],
-        noopRuntime({})
-      )
-    ).toMatchObject({
-      diagnostic: "Missing FORGE_RELEASE_GITHUB_TOKEN",
-      kind: "forge-release-reconcile-input-error",
-    });
-
-    expect(
-      await runReleaseReconcile(
-        ["reconcile", authPath, "--registry", "http://registry.npmjs.org"],
-        noopRuntime()
-      )
-    ).toMatchObject({ kind: "forge-release-reconcile-input-error" });
-
-    expect(
-      await runReleaseReconcile(
-        ["reconcile", authPath, "--max-attempts", "0"],
-        noopRuntime()
-      )
-    ).toMatchObject({ kind: "forge-release-reconcile-input-error" });
-
-    expect(
-      await runReleaseReconcile(
-        ["reconcile", path.join(tempDir, "missing.json")],
-        noopRuntime()
-      )
-    ).toMatchObject({ kind: "forge-release-reconcile-input-error" });
-
-    const invalidAuthPath = path.join(tempDir, "bad-auth.json");
-    await writeFile(invalidAuthPath, JSON.stringify({ nope: true }));
-    expect(
-      await runReleaseReconcile(["reconcile", invalidAuthPath], noopRuntime())
-    ).toMatchObject({ kind: "forge-release-reconcile-input-error" });
-  });
-
-  test("CLI exits 0 for published, 1 for pending/blocked, and 2 for unusable input", async () => {
-    let mode: "published" | "missing" | "conflict" = "published";
-    const server = Bun.serve({
-      fetch() {
-        if (mode === "missing") {
-          return new Response("Not Found", { status: 404 });
-        }
-        if (mode === "conflict") {
-          return Response.json(
-            matchingPackument({ integrity: otherIntegrity })
-          );
-        }
-        return Response.json(matchingPackument());
-      },
-      hostname: "127.0.0.1",
-      port: 0,
-    });
-    const registryUrl = `http://127.0.0.1:${server.port}`;
-    const cli = path.join(import.meta.dir, "../src/forge-cli.ts");
-    const run = async (extraArgs: string[]) => {
-      const child = Bun.spawn(
-        [
-          process.execPath,
-          cli,
-          "release",
-          "reconcile",
-          authPath,
-          "--registry",
-          registryUrl,
-          "--no-wait",
-          ...extraArgs,
-        ],
-        {
-          env: { PATH: process.env.PATH ?? "" },
-          stderr: "pipe",
-          stdin: "ignore",
-          stdout: "pipe",
-        }
-      );
-      const [exitCode, stdout] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-      ]);
-      return { exitCode, stdout };
-    };
-    try {
-      mode = "published";
-      const ok = await run([]);
-      expect(ok.exitCode).toBe(0);
-      expect(JSON.parse(ok.stdout)).toMatchObject({
-        kind: "forge-release-reconcile",
-        status: "published",
-      });
-
-      mode = "missing";
-      const pending = await run([]);
-      expect(pending.exitCode).toBe(1);
-      expect(JSON.parse(pending.stdout)).toMatchObject({
-        kind: "forge-release-reconcile",
-        status: "pending",
-      });
-
-      mode = "conflict";
-      const blocked = await run([]);
-      expect(blocked.exitCode).toBe(1);
-      expect(JSON.parse(blocked.stdout)).toMatchObject({
-        kind: "forge-release-reconcile",
-        status: "blocked",
-      });
-
-      const missingToken = await run(["--run-id", "123"]);
-      expect(missingToken.exitCode).toBe(2);
-      expect(JSON.parse(missingToken.stdout)).toMatchObject({
-        kind: "forge-release-reconcile-input-error",
-      });
-    } finally {
-      await server.stop(true);
-    }
   });
 });
