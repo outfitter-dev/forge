@@ -23,8 +23,8 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-rc.10",
     "@cloudflare/workers-types": "5.20261203.1",
-    "@ropes/cli": "0.3.0",
-    "@ropes/core": "0.3.0",
+    "@ropes/cli": "0.3.1",
+    "@ropes/core": "0.3.1",
     "@ropes/rigging": "0.2.0",
     "@types/bun": "1.4.4",
     "cf": "1.0.0-rc.1",

@@ -45,7 +45,7 @@ The check runs `rope check` over the code and config files (Oxlint with the Rope
 
 ## Advisory Markdown check
 
-Forge pins `@ropes/cli@0.3.0`. With Bun and mise available, run this check from the repository root after bootstrap. It is advisory until the CI `check` job and the Buildkite lane install rumdl and Lychee.
+Forge pins `@ropes/cli@0.3.1`. With Bun and mise available, run this check from the repository root after bootstrap. It is advisory until the CI `check` job and the Buildkite lane install rumdl and Lychee.
 
 ```sh
 mise install

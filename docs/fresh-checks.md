@@ -14,7 +14,7 @@ Dependency downloads may be reused with frozen dependency pins and integrity ver
 
 `bun run rope:check` scans the same explicit paths once. `scripts/rope-check.sh` requests the installed Ropes JSON protocol and prints both its usual verbose report and normalized actual adapter/status counts, including clean Oxlint steps. It retains Ropes' native exit status, including incomplete scans, missing binaries and signal-derived failures. `report_exit` describes instrumentation separately; a reporting failure does not replace the native scan verdict. The separate evidence qualification below rejects missing or failed instrumentation. No extra lint scan or new mandatory gate is introduced.
 
-The installed `@ropes/core@0.3.0` Oxlint adapter directly launches the installed Oxlint binary, validates its JSON and checked-file coverage, and returns actual step outcomes. The reporter uses that package's supported `parseResult` decoder, including compact passed-batch results. Protocol validation does not authenticate the producer; only trusted collection from the authoritative job binds these lines to an execution. Saved `rope inspect` reports and copied terminal output are not fresh execution proof.
+The installed `@ropes/core@0.3.1` Oxlint adapter directly launches the installed Oxlint binary, validates its JSON and checked-file coverage, and returns actual step outcomes. The reporter uses that package's supported `parseResult` decoder, including compact passed-batch results. Protocol validation does not authenticate the producer; only trusted collection from the authoritative job binds these lines to an execution. Saved `rope inspect` reports and copied terminal output are not fresh execution proof.
 
 ## Consumer example
 
