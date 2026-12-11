@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { createHmac } from "node:crypto";
 
 import { GateCoordinator } from "../src/gate-service/coordinator.ts";
 import type {
@@ -14,48 +13,13 @@ import {
 } from "../src/gate-service/repositories.ts";
 import worker from "../src/gate-service/worker-handler.ts";
 import type { WorkerGateEnv } from "../src/gate-service/worker-handler.ts";
-
-const SECRET = "multi-repo-webhook-secret";
-const HEAD = "a".repeat(40);
-const BASE = "b".repeat(40);
-const NOW = Date.parse("2026-12-10T21:00:00Z");
-
-const baseEnv = (overrides: Partial<GateEnv> = {}): GateEnv => ({
-  BUILDKITE_STATUS_CONTEXT: "buildkite/forge-check",
-  BUILDKITE_STATUS_CREATOR_ID: "157537426",
-  FORGE_HOLD_LABEL: "forge:hold",
-  FORGE_REPOSITORIES: JSON.stringify({
-    "outfitter-dev/auth": "buildkite/auth-check",
-    "outfitter-dev/climb": "buildkite/climb-check",
-    "outfitter-dev/forge": "buildkite/forge-check",
-    "outfitter-dev/logbook": "buildkite/logbook-check",
-    "outfitter-dev/outpost": "buildkite/outpost-check",
-    "outfitter-dev/ropes": "buildkite/ropes-check",
-  }),
-  FORGE_REPOSITORY: "outfitter-dev/forge",
-  GITHUB_APP_CLIENT_ID: "Iv23test",
-  GITHUB_ORGANIZATION: "outfitter-dev",
-  GITHUB_WEBHOOK_SECRET: SECRET,
-  PUBLIC_URL: "https://forge.outfitter.dev",
-  ...overrides,
-});
-
-const signedWebhook = (
-  event: string,
-  payload: Record<string, unknown>
-): Request => {
-  const body = JSON.stringify(payload);
-  const sig = `sha256=${createHmac("sha256", SECRET).update(body).digest("hex")}`;
-  return new Request("https://forge.outfitter.dev/webhooks/github", {
-    body,
-    headers: {
-      "content-type": "application/json",
-      "x-github-event": event,
-      "x-hub-signature-256": sig,
-    },
-    method: "POST",
-  });
-};
+import {
+  MULTI_REPO_BASE as BASE,
+  MULTI_REPO_HEAD as HEAD,
+  MULTI_REPO_NOW as NOW,
+  multiRepoBaseEnv as baseEnv,
+  signedMultiRepoWebhook as signedWebhook,
+} from "./gate-multi-repo-fixtures.ts";
 
 describe("multi-repository allowlist parsing", () => {
   test("falls back to single FORGE_REPOSITORY when FORGE_REPOSITORIES is omitted", () => {
@@ -696,7 +660,31 @@ describe("multi-repository routing and coordinator isolation", () => {
     expect(fetchCalls).toBe(0);
 
     let stored: CoordinatorState = {
-      candidates: {},
+      candidates: {
+        [BASE]: {
+          decision: {
+            candidate: true,
+            candidateBase: HEAD,
+            candidatePullHead: HEAD,
+            candidatePullNumber: 1,
+            status: {
+              context: "buildkite/climb-check",
+              createdAt: "2026-12-10T20:59:58Z",
+              creatorId: 157_537_426,
+              creatorLogin: "buildkite[bot]",
+              description: "Passed",
+              state: "success",
+              targetUrl:
+                "https://buildkite.com/outfitter/climb-check/builds/10",
+            },
+            verdict: { blockers: [], conclusion: "success" },
+          },
+          dirty: true,
+          generation: 1,
+          invalidated: false,
+          retired: false,
+        },
+      },
       generation: 1,
       repository: "outfitter-dev/climb",
       version: 1,

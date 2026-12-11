@@ -69,6 +69,7 @@ export class GateCoordinator {
   private tail: Promise<void> = Promise.resolve();
   private readonly store: CoordinatorStore;
   private readonly deps: GateDeps;
+  private knownRepository: string | null = null;
 
   constructor(store: CoordinatorStore, deps: GateDeps) {
     this.store = store;
@@ -76,13 +77,25 @@ export class GateCoordinator {
   }
 
   private currentRepository(): string {
-    return this.store.read()?.repository ?? this.deps.env.FORGE_REPOSITORY;
+    try {
+      const repo = this.store.read()?.repository;
+      if (repo !== undefined) {
+        this.knownRepository = repo;
+        return repo;
+      }
+    } catch {
+      // Storage read failed during error reporting; fall back to cached or default repo.
+    }
+    return this.knownRepository ?? this.deps.env.FORGE_REPOSITORY;
   }
 
   private read(): CoordinatorState {
     const state = this.store.read() ?? emptyState();
     if (state.version !== 1) {
       throw new Error("Unsupported Forge coordinator state");
+    }
+    if (state.repository !== undefined) {
+      this.knownRepository = state.repository;
     }
     return state;
   }
