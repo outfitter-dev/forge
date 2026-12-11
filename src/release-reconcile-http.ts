@@ -1,0 +1,349 @@
+import { setTimeout as delayPromise } from "node:timers/promises";
+
+import type { NpmRegistryRead } from "./npm-evidence-types.ts";
+
+const GITHUB_API_ORIGIN = "https://api.github.com";
+const GITHUB_API_VERSION = "2026-03-10";
+const MAX_RUN_RESPONSE_BYTES = 1_048_576;
+const MAX_PACKUMENT_RESPONSE_BYTES = 33_554_432;
+const GITHUB_TOKEN_VALUE = /^[a-z0-9_-]{1,64}$/u;
+
+export type ReleaseFetch = (
+  input: string | URL | Request,
+  init?: RequestInit
+) => Promise<Response>;
+
+export type ReleaseRunErrorReason =
+  | "authentication"
+  | "not-found"
+  | "rate-limit"
+  | "network"
+  | "github-error"
+  | "malformed-response";
+
+export interface ReleaseRunObservation {
+  conclusion: string | null;
+  error?: ReleaseRunErrorReason;
+  htmlUrl: string | null;
+  runId: number;
+  status: string;
+}
+
+export interface ReleaseReconcileIO {
+  fetch: ReleaseFetch;
+  now: () => number;
+  sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+}
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null &&
+  typeof value === "object" &&
+  !Array.isArray(value) &&
+  (Object.getPrototypeOf(value) === Object.prototype ||
+    Object.getPrototypeOf(value) === null);
+
+const unavailableRun = (
+  runId: number,
+  error: ReleaseRunErrorReason
+): ReleaseRunObservation => ({
+  conclusion: null,
+  error,
+  htmlUrl: null,
+  runId,
+  status: "unavailable",
+});
+
+/** Encodes a package name (including scoped `@scope/pkg`) with a cache-busting query param. */
+export const npmPackumentUrl = (
+  registryBase: string,
+  packageName: string,
+  cacheBust: string
+): string => {
+  const encoded = packageName.startsWith("@")
+    ? `@${encodeURIComponent(packageName.slice(1))}`
+    : encodeURIComponent(packageName);
+  return `${registryBase}/${encoded}?forge_check=${encodeURIComponent(cacheBust)}`;
+};
+
+/** Extracts a sanitized `{ runId, status, conclusion, htmlUrl }` from GitHub Actions run JSON. */
+export const parseGitHubActionsRun = (
+  runId: number,
+  body: unknown
+): ReleaseRunObservation => {
+  if (!isPlainObject(body)) {
+    return unavailableRun(runId, "malformed-response");
+  }
+  if (Object.hasOwn(body, "id") && body.id !== runId) {
+    return unavailableRun(runId, "malformed-response");
+  }
+  const status = Object.hasOwn(body, "status") ? body.status : undefined;
+  if (typeof status !== "string" || !GITHUB_TOKEN_VALUE.test(status)) {
+    return unavailableRun(runId, "malformed-response");
+  }
+  const rawConclusion = Object.hasOwn(body, "conclusion")
+    ? body.conclusion
+    : null;
+  let conclusion: string | null;
+  if (rawConclusion === null || rawConclusion === undefined) {
+    conclusion = null;
+  } else if (
+    typeof rawConclusion === "string" &&
+    GITHUB_TOKEN_VALUE.test(rawConclusion)
+  ) {
+    conclusion = rawConclusion;
+  } else {
+    return unavailableRun(runId, "malformed-response");
+  }
+  const rawUrl = Object.hasOwn(body, "html_url") ? body.html_url : null;
+  const htmlUrl =
+    typeof rawUrl === "string" && rawUrl.startsWith("https://github.com/")
+      ? rawUrl
+      : null;
+  return { conclusion, htmlUrl, runId, status };
+};
+
+const readBoundedStream = async (
+  body: ReadableStream<Uint8Array>,
+  maxBytes: number
+): Promise<Uint8Array | null> => {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let exceeded = false;
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- Streaming bounded response chunks sequentially.
+    const { done, value } = await reader.read();
+    if (done) {
+      break;
+    }
+    total += value.byteLength;
+    if (total > maxBytes) {
+      exceeded = true;
+      break;
+    }
+    chunks.push(value);
+  }
+  if (exceeded) {
+    await reader.cancel().catch(() => {
+      // Ignore stream cancellation errors after refusing an oversized body.
+    });
+    return null;
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+};
+
+const readBoundedJson = async (
+  response: Response,
+  maxBytes: number
+): Promise<{ ok: true; value: unknown } | { ok: false }> => {
+  const headerLength = response.headers.get("content-length");
+  if (headerLength !== null) {
+    const parsedLength = Number(headerLength);
+    if (Number.isFinite(parsedLength) && parsedLength > maxBytes) {
+      return { ok: false };
+    }
+  }
+  try {
+    let bytes: Uint8Array | null;
+    if (response.body === null) {
+      const buffer = await response.arrayBuffer();
+      bytes = buffer.byteLength <= maxBytes ? new Uint8Array(buffer) : null;
+    } else {
+      bytes = await readBoundedStream(response.body, maxBytes);
+    }
+    if (bytes === null) {
+      return { ok: false };
+    }
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return { ok: true, value: JSON.parse(text) };
+  } catch {
+    return { ok: false };
+  }
+};
+
+/** Reads one GitHub Actions workflow run with sanitized status mapping. */
+export const readGitHubActionsRun = async (
+  repository: string,
+  runId: number,
+  token: string,
+  fetchImpl: ReleaseFetch,
+  signal: AbortSignal
+): Promise<ReleaseRunObservation> => {
+  const url = `${GITHUB_API_ORIGIN}/repos/${repository}/actions/runs/${runId}`;
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      cache: "no-store",
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "User-Agent": "forge",
+        "X-GitHub-Api-Version": GITHUB_API_VERSION,
+      },
+      method: "GET",
+      redirect: "error",
+      signal,
+    });
+  } catch {
+    return unavailableRun(runId, "network");
+  }
+  if (response.status === 401) {
+    return unavailableRun(runId, "authentication");
+  }
+  if (response.status === 403) {
+    return unavailableRun(
+      runId,
+      response.headers.get("x-ratelimit-remaining") === "0"
+        ? "rate-limit"
+        : "authentication"
+    );
+  }
+  if (response.status === 404) {
+    return unavailableRun(runId, "not-found");
+  }
+  if (response.status === 429) {
+    return unavailableRun(runId, "rate-limit");
+  }
+  if (response.status !== 200) {
+    return unavailableRun(runId, "github-error");
+  }
+  const parsed = await readBoundedJson(response, MAX_RUN_RESPONSE_BYTES);
+  if (!parsed.ok) {
+    return unavailableRun(runId, "malformed-response");
+  }
+  return parseGitHubActionsRun(runId, parsed.value);
+};
+
+export interface PollRunOptions {
+  initialDelayMs: number;
+  maxAttempts: number;
+  maxDelayMs: number;
+  noWait: boolean;
+  repository: string;
+  runId: number;
+  timeoutMs: number;
+  token: string;
+}
+
+export const pollGitHubActionsRun = async (
+  options: PollRunOptions,
+  io: ReleaseReconcileIO
+): Promise<ReleaseRunObservation> => {
+  const started = io.now();
+  let previous = started;
+  const remaining = (): number => {
+    const current = io.now();
+    if (!Number.isFinite(current) || current < previous) {
+      return Number.NaN;
+    }
+    previous = current;
+    return options.timeoutMs - (current - started);
+  };
+  let attempts = 0;
+  let delay = options.initialDelayMs;
+  const limit = options.noWait ? 1 : options.maxAttempts;
+  let latest: ReleaseRunObservation = unavailableRun(options.runId, "network");
+  while (attempts < limit) {
+    const budget = remaining();
+    if (!Number.isFinite(budget) || budget <= 0) {
+      break;
+    }
+    attempts += 1;
+    // oxlint-disable-next-line no-await-in-loop -- Each bounded poll reads fresh Actions run state.
+    latest = await readGitHubActionsRun(
+      options.repository,
+      options.runId,
+      options.token,
+      io.fetch,
+      AbortSignal.timeout(Math.ceil(budget))
+    );
+    if (
+      options.noWait ||
+      latest.status === "completed" ||
+      latest.status === "unavailable" ||
+      attempts >= limit
+    ) {
+      return latest;
+    }
+    const afterRead = remaining();
+    if (!Number.isFinite(afterRead) || afterRead <= 0) {
+      return latest;
+    }
+    const waitMs = Math.min(delay, afterRead);
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- Backoff separates consecutive run polls.
+      await io.sleep(waitMs, AbortSignal.timeout(Math.ceil(afterRead)));
+    } catch {
+      return latest;
+    }
+    delay = Math.min(delay * 2, options.maxDelayMs);
+  }
+  return latest;
+};
+
+/** Creates a cache-busted, read-only npm packument reader for `observeNpmPublications`. */
+export const createNpmRegistryReader = (
+  registryBase: string,
+  io: Pick<ReleaseReconcileIO, "fetch" | "now">
+): ((name: string, signal: AbortSignal) => Promise<NpmRegistryRead>) => {
+  let requestCount = 0;
+  return async (
+    name: string,
+    signal: AbortSignal
+  ): Promise<NpmRegistryRead> => {
+    requestCount += 1;
+    const url = npmPackumentUrl(
+      registryBase,
+      name,
+      `${io.now()}-${requestCount}`
+    );
+    let response: Response;
+    try {
+      response = await io.fetch(url, {
+        cache: "no-store",
+        headers: {
+          Accept: "application/json",
+          "Cache-Control": "no-cache",
+          "User-Agent": "forge",
+        },
+        method: "GET",
+        redirect: "error",
+        signal,
+      });
+    } catch {
+      return { reason: "network", status: "unavailable" };
+    }
+    if (response.status === 404) {
+      return { status: "not-found" };
+    }
+    if (response.status === 401 || response.status === 403) {
+      return { reason: "authentication", status: "unavailable" };
+    }
+    if (response.status === 429) {
+      return { reason: "rate-limit", status: "unavailable" };
+    }
+    if (response.status !== 200) {
+      return { reason: "registry-error", status: "unavailable" };
+    }
+    const parsed = await readBoundedJson(
+      response,
+      MAX_PACKUMENT_RESPONSE_BYTES
+    );
+    return parsed.ok
+      ? { document: parsed.value, status: "found" }
+      : { document: null, status: "found" };
+  };
+};
+
+export const abortableSleep = async (
+  milliseconds: number,
+  signal: AbortSignal
+): Promise<void> => {
+  await delayPromise(milliseconds, undefined, { signal });
+};

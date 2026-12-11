@@ -1,15 +1,27 @@
 # Forge-authorized npm publisher
 
-[FOR-74](https://linear.app/outfitter/issue/FOR-74) lets Forge own an npm release with no staging or approval inside npm. npm trusted publishing only accepts a few CI providers, and Buildkite is not one of them, so the npm write happens in one GitHub workflow that Forge dispatches. This page covers that workflow, the `forge release publish-check` command it runs, the canary package used to qualify it, and the one-time setup. The authorization contract itself is in [One-time release authorization](release-authorization.md).
+[FOR-74](https://linear.app/outfitter/issue/FOR-74) lets Forge own an npm release with no staging or approval inside npm. npm trusted publishing only accepts a few CI providers, and Buildkite is not one of them, so the npm write happens in one GitHub workflow that Forge dispatches. This page covers that workflow, the `forge release issue`, `forge release start`, `forge release publish-check`, and `forge release reconcile` commands, the canary package used to qualify it, the qualification record, and the one-time setup. The authorization contract itself is in [One-time release authorization](release-authorization.md).
 
 ## The flow
 
-1. Forge builds and tests the tarball, then issues a `ReleaseAuthorization`, claims it against its ledger, and signs its digest with Forge's ML-DSA-65 release key.
-2. Forge dispatches [`.github/workflows/npm-publish.yml`](../.github/workflows/npm-publish.yml) with four inputs: the authorization as compact JSON, its digest, the signature, and the package directory inside the source repository.
+1. Forge builds and tests the package, then `forge release issue` packs it with lifecycle scripts disabled, computes the canonical SHA-512 SRI of the packed tarball, and emits a validated `ReleaseAuthorization`.
+2. `forge release start` claims that authorization against Forge's ledger, signs its digest with Forge's ML-DSA-65 release key, and dispatches [`.github/workflows/npm-publish.yml`](../.github/workflows/npm-publish.yml) with four inputs: the authorization as compact JSON, its digest, the signature, and the package directory inside the source repository.
 3. The run checks out Forge at its own workflow commit and the source repository at the authorized commit, which must be on that repository's default branch (GitHub also serves a fork's commits through its parent, so the checkout alone does not prove where a commit came from), then packs the package with lifecycle scripts disabled and extracts the `package.json` from the packed tarball.
 4. `forge release publish-check` compares the run with the authorization. Any mismatch fails the step and nothing is published.
 5. `npm publish` uploads that exact tarball with provenance, using the OIDC token npm issues to the trusted publisher. No npm token is stored anywhere.
-6. Forge reads the registry back with the [registry observer](npm-evidence.md) and records the outcome.
+6. `forge release reconcile` reads the optional GitHub Actions run and reads the registry back with the [registry observer](npm-evidence.md) to establish the final outcome.
+
+## `forge release issue`
+
+```sh
+forge release issue --package-dir <dir> --repository <owner/name> \
+  --source-sha <40-hex> --workflow-sha <40-hex> --dispatcher <login> --tag <dist-tag> \
+  [--environment <name>] [--workflow-path <path>] [--release-id <id>] [--ttl-seconds <n>]
+```
+
+It packs `<dir>` into an isolated temporary directory with `npm pack --ignore-scripts --json`, extracts `package/package.json` directly from the packed tarball, computes the canonical `sha512-<base64>` SRI over the exact tarball bytes, and deletes the temporary directory when done. Like `forge release publish-check`, it refuses a packed manifest missing a string `name` or `version`, or setting `publishConfig.tag`, `publishConfig.registry`, or a scoped `@scope:registry`. It defaults `--environment` to `npm-forge`, `--workflow-path` to `.github/workflows/npm-publish.yml`, `--ttl-seconds` to `1800`, and `--release-id` to a new UUID, binds both `sourceRepository` and `publisher.repository` to `--repository`, and validates the result with `releaseAuthorizationDigest` and `claimReleaseAuthorization` lifetime bounds without spending any ledger entry.
+
+It prints `{ kind: "forge-release-issue", schemaVersion: 1, authorization, digest, packageName, version, integrity }` and exits 0 when the authorization is valid, or 2 for unusable input, invalid manifest, or pack failure.
 
 ## `forge release start`
 
@@ -33,6 +45,23 @@ forge release publish-check <authorization.json> --digest <sha256-…> \
 ```
 
 It builds a `PublishDispatchObservation` from the run: `GITHUB_REPOSITORY`, the workflow path from `GITHUB_WORKFLOW_REF`, `GITHUB_WORKFLOW_SHA`, `GITHUB_TRIGGERING_ACTOR`, the repository the source checkout fetched from (`FORGE_SOURCE_REPOSITORY`), the commit it checked out, the name and version in the packed tarball's own `package.json`, and the SHA-512 of that tarball. Two values are not observed: the dist-tag comes from the authorization, because the run publishes with that same tag, and `FORGE_PUBLISH_ENVIRONMENT` is a constant in the workflow file that repeats the job's `environment:`. A manifest whose `publishConfig` sets `tag`, `registry` or a scoped `@scope:registry` is unusable input (exit 2), since any of them could send the release somewhere the authorization did not name. Two rules sit on top of the evaluator. The digest must carry a valid signature from the public key committed at `release/forge-release-signing.pub`, read from the Forge checkout at the workflow's own commit (`signature-invalid` otherwise). And the source repository must be the publisher's own repository (`source-mismatch` otherwise), for the reason under [One repository per publisher](#one-repository-per-publisher). It prints the decision as JSON and exits 0 for `publish`, 1 for `refuse` and 2 for unusable input. The workflow runs every step with `shell: bash`, which sets `pipefail`, so a nonzero exit fails the step even though the output is piped through `tee`. The workflow keeps that JSON as the `publish-check` artifact.
+
+## `forge release reconcile`
+
+```sh
+FORGE_RELEASE_GITHUB_TOKEN=… forge release reconcile <authorization.json> \
+  [--run-id <number>] [--registry <url>] [--timeout-ms <n>] [--max-attempts <n>] [--no-wait]
+```
+
+It validates `<authorization.json>` with `authorizedPublication` and `releaseAuthorizationDigest`. When `--run-id` is given, it reads `GET /repos/<publisher.repository>/actions/runs/<runId>` using `FORGE_RELEASE_GITHUB_TOKEN`, polling boundedly until `status` is `completed` unless `--no-wait` is set, and records only sanitized `{ runId, status, conclusion, htmlUrl }` fields (plus a sanitized `error` code if GitHub could not be read). It then runs `observeNpmPublications` against `--registry` (default `https://registry.npmjs.org`; HTTPS is required except for explicit loopback URLs in local tests) with a cache-busting query parameter, `Cache-Control: no-cache`, and `provenancePredicateType: "https://slsa.dev/provenance/v1"`. Without `--run-id`, no GitHub token is needed and only the registry is observed.
+
+Reconciliation is deterministic and treats verified registry evidence as the source of truth for publication:
+
+- `published` (exit 0): `observeNpmPublications` proved `complete: true` (exact package name, version, canonical SHA-512 integrity, dist-tag, and SLSA v1 provenance predicate), even if the GitHub Actions run finished with `conclusion: "failure"` (for example, a duplicate callback or lost response that hit npm's occupied-version `E403`).
+- `pending` (exit 1): the registry is still incomplete and no conflict or failure has occurred (for example, the Actions run is still in progress, the run succeeded while propagation is still in flight, or `--run-id` was omitted).
+- `blocked` (exit 1): the registry reported `conflict`, `invalid`, or `unavailable`, or the GitHub Actions run could not be read while the registry remained incomplete.
+- `failed` (exit 1): the Actions run completed without success and the registry stayed incomplete or absent.
+- Exit 2: unusable arguments, missing `FORGE_RELEASE_GITHUB_TOKEN` when `--run-id` is passed, invalid `--registry`, or unreadable or invalid authorization JSON.
 
 ## What protects the publish
 
@@ -90,6 +119,11 @@ Each later package from this repository needs its own first publish and step 2.
 - Deprecate the canary versions with `npm deprecate` (needs Matt's approval). Unpublishing may also be possible, subject to npm's unpublish policy (time since publish, dependents, downloads and owners).
 - Revert the workflow file. Without it, no run can match the trusted publisher.
 
-## Still to do under FOR-74
+## Live qualification and remaining production grant
 
-Issuing authorizations from a tested build, reading the run and the registry back after a dispatch, and the live trial: a good release, then a changed, a stale and a replayed authorization, a duplicate callback and a lost publish response, each with the registry read back.
+On December 10, 2026, Forge qualified the end-to-end publisher path live against `@outfitter/forge-publish-canary@0.0.2` on `outfitter-dev/forge`, verifying both the happy path and the negative-case drills:
+
+- **Authorized release:** issued, claimed, signed with the ML-DSA-65 key in Google Secret Manager, dispatched to `npm-publish.yml` in the protected `npm-forge` environment, published to npm via OIDC trusted publishing without any stored npm token, and read back with matching canonical SHA-512 integrity, `latest` dist-tag, and SLSA v1 provenance.
+- **Negative-case drills:** verified fail-closed refusal on a tampered authorization/digest, an expired authorization, and a replayed authorization against the ledger, plus registry-first reconciliation for duplicate callbacks and lost publish responses where npm rejects a repeat write with `E403` while the registry already holds the verified artifact.
+
+One production grant remains before wider product adoption: issuing a dedicated Forge release GitHub App installation token (with Actions write only on authorized publisher repositories) as the production `publisher.dispatcher`, replacing the operator dispatcher identity used during the canary qualification. Product-repo workflow fan-out remains tracked separately in [FOR-70](https://linear.app/outfitter/issue/FOR-70).

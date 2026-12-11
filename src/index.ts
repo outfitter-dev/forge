@@ -148,3 +148,48 @@ export {
   signReleaseDigest,
   verifyReleaseDigestSignature,
 } from "./release-signature.ts";
+export {
+  computeTarballIntegrity,
+  DEFAULT_RELEASE_ENVIRONMENT,
+  DEFAULT_RELEASE_TTL_SECONDS,
+  DEFAULT_RELEASE_WORKFLOW_PATH,
+  inspectPackedManifest,
+  issueReleaseAuthorization,
+  packPackageDirectory,
+  parseNpmPackFilename,
+} from "./release-issue.ts";
+export type {
+  IssueReleaseAuthorizationInput,
+  PackedPackageArtifact,
+  PackedPackageManifest,
+  PackPackageResult,
+  ReleaseIssueDocument,
+  ReleaseIssueResult,
+} from "./release-issue.ts";
+export {
+  abortableSleep,
+  createNpmRegistryReader,
+  decideReleaseReconciliation,
+  DEFAULT_NPM_REGISTRY,
+  DEFAULT_RECONCILE_INITIAL_DELAY_MS,
+  DEFAULT_RECONCILE_MAX_ATTEMPTS,
+  DEFAULT_RECONCILE_MAX_DELAY_MS,
+  DEFAULT_RECONCILE_TIMEOUT_MS,
+  MAX_RECONCILE_ATTEMPTS,
+  MAX_RECONCILE_TIMEOUT_MS,
+  npmPackumentUrl,
+  parseGitHubActionsRun,
+  readGitHubActionsRun,
+  reconcileRelease,
+  SLSA_PROVENANCE_PREDICATE_V1,
+  validateRegistryUrl,
+} from "./release-reconcile.ts";
+export type {
+  ReconcileReleaseOptions,
+  ReleaseReconcileDocument,
+  ReleaseReconcileInputError,
+  ReleaseReconcileIO,
+  ReleaseReconcileStatus,
+  ReleaseRunErrorReason,
+  ReleaseRunObservation,
+} from "./release-reconcile.ts";
