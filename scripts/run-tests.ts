@@ -17,4 +17,18 @@ const child = Bun.spawn(command, {
   stdin: "inherit",
   stdout: "inherit",
 });
-process.exitCode = await child.exited;
+let interrupted: NodeJS.Signals | null = null;
+const forward = (signal: NodeJS.Signals) => {
+  interrupted ??= signal;
+  child.kill(signal);
+};
+process.on("SIGINT", forward);
+process.on("SIGTERM", forward);
+try {
+  const code = await child.exited;
+  process.exitCode =
+    interrupted === null ? code : 128 + (interrupted === "SIGINT" ? 2 : 15);
+} finally {
+  process.off("SIGINT", forward);
+  process.off("SIGTERM", forward);
+}

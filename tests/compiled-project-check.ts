@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -11,23 +13,67 @@ import path from "node:path";
 
 const root = path.resolve(import.meta.dir, "..");
 const ENTRYPOINT = path.join(root, "src/buildkite-project-check.ts");
-const HASH_INPUTS = [
-  "src/buildkite-project-check.ts",
-  "src/run-check.ts",
-  "src/check-source.ts",
-  "src/check-config.ts",
-  "src/check-project-admission.ts",
-  "src/check-route.ts",
-  "src/check-types.ts",
-  "src/evidence-types.ts",
-  "src/write-private-file.ts",
-];
+const transpiler = new Bun.Transpiler({ loader: "ts" });
+
+/** Walks every relative local import reachable from `entry` in sorted order. */
+const collectLocalDependencies = (entry: string): string[] => {
+  const visited = new Set<string>();
+  const queue = [entry];
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (!file || visited.has(file)) {
+      continue;
+    }
+    visited.add(file);
+    const source = readFileSync(file, "utf-8");
+    for (const entryImport of transpiler.scanImports(source)) {
+      if (
+        entryImport.path.startsWith("./") ||
+        entryImport.path.startsWith("../")
+      ) {
+        const resolved = path.resolve(path.dirname(file), entryImport.path);
+        if (!visited.has(resolved) && existsSync(resolved)) {
+          queue.push(resolved);
+        }
+      }
+    }
+  }
+  return [...visited].toSorted();
+};
+
+const isOwnedDirectory = (directory: string): boolean => {
+  if (!existsSync(directory)) {
+    return false;
+  }
+  const stat = lstatSync(directory);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) {
+    return false;
+  }
+  const uid = process.getuid?.();
+  return uid === undefined || stat.uid === uid;
+};
+
+const resolveCacheDir = (): string => {
+  const nodeModules = path.join(root, "node_modules");
+  if (isOwnedDirectory(nodeModules)) {
+    const cacheDir = path.join(nodeModules, ".cache", "forge-project-check");
+    mkdirSync(cacheDir, { mode: 0o700, recursive: true });
+    if (isOwnedDirectory(cacheDir)) {
+      return cacheDir;
+    }
+  }
+  const fallback = mkdtempSync(path.join(tmpdir(), "forge-project-check-"));
+  process.on("exit", () => {
+    rmSync(fallback, { force: true, recursive: true });
+  });
+  return fallback;
+};
 
 let cachedPath: string | null = null;
 
 /**
- * Compiles `src/buildkite-project-check.ts` once per content hash so parallel
- * test workers share a single verified executable without redundant builds.
+ * Compiles `src/buildkite-project-check.ts` once per content hash of its full
+ * local dependency graph into the checkout-owned cache directory.
  */
 export const compiledProjectCheck = (): string => {
   if (cachedPath !== null && existsSync(cachedPath)) {
@@ -35,12 +81,11 @@ export const compiledProjectCheck = (): string => {
   }
   const hash = createHash("sha256");
   hash.update(`${Bun.version}:${process.platform}:${process.arch}\0`);
-  for (const relative of HASH_INPUTS) {
-    hash.update(`${relative}\0`);
-    hash.update(readFileSync(path.join(root, relative)));
+  for (const file of collectLocalDependencies(ENTRYPOINT)) {
+    hash.update(`${path.relative(root, file)}\0`);
+    hash.update(readFileSync(file));
   }
-  const cacheDir = path.join(tmpdir(), "forge-compiled-project-check-cache");
-  mkdirSync(cacheDir, { mode: 0o700, recursive: true });
+  const cacheDir = resolveCacheDir();
   const target = path.join(cacheDir, `project-check-${hash.digest("hex")}`);
   if (!existsSync(target)) {
     const staging = `${target}.${process.pid}.${Date.now()}`;

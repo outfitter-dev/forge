@@ -3,11 +3,13 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { observeSource } from "../src/check-source.ts";
@@ -300,3 +302,41 @@ test.each(["--assume-unchanged", "--skip-worktree"])(
     });
   }
 );
+
+test("unborn repo with files named HEAD^{commit} and HEAD^{tree} refuses command admission", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "forge-check-unborn-"));
+  roots.push(root);
+  gitFixture(root, "init", "-q");
+  writeFileSync(path.join(root, "HEAD^{commit}"), "not a commit\n");
+  writeFileSync(path.join(root, "HEAD^{tree}"), "not a tree\n");
+  configure(root, [
+    process.execPath,
+    "-e",
+    'require("fs").writeFileSync("ran.txt", "yes")',
+  ]);
+  const result = run(root);
+  expect(result.code).toBe(2);
+  expect(result.receipt).toMatchObject({
+    admission: "not-started",
+    diagnostic: "source-unavailable",
+    outcome: "not-run",
+  });
+  expect(existsSync(path.join(root, "ran.txt"))).toBe(false);
+});
+
+test("committed repo containing a file literally named HEAD^{commit} still observes exact revisions", () => {
+  const root = project();
+  writeFileSync(path.join(root, "HEAD^{commit}"), "literal file\n");
+  gitFixture(root, "add", "HEAD^{commit}");
+  gitFixture(
+    root,
+    "-c",
+    "core.hooksPath=/dev/null",
+    "commit",
+    "-qm",
+    "add literal rev-like filename"
+  );
+  const observed = observeSource(root, null);
+  expect(observed.head).toBe(gitFixture(root, "rev-parse", "HEAD"));
+  expect(observed.tree).toBe(gitFixture(root, "rev-parse", "HEAD^{tree}"));
+});
