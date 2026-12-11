@@ -131,6 +131,7 @@ describe("multi-repository routing and coordinator isolation", () => {
     const checkRunUrls: string[] = [];
     const checkRunPayloads: object[] = [];
     const stores = new Map<string, CoordinatorState | undefined>();
+    const alarms = new Map<string, number | null>();
 
     const mockFetch: GateDeps["fetch"] = (input, init) => {
       const url = input;
@@ -235,8 +236,9 @@ describe("multi-repository routing and coordinator isolation", () => {
     const makeCoordinator = (name: string, env: GateEnv) => {
       const store: CoordinatorStore = {
         read: () => structuredClone(stores.get(name)),
-        save: (next) => {
+        save: (next, alarmAt) => {
           stores.set(name, structuredClone(next));
+          alarms.set(name, alarmAt);
           return Promise.resolve();
         },
       };
@@ -349,7 +351,23 @@ describe("multi-repository routing and coordinator isolation", () => {
       })
     ).rejects.toThrow("Forge coordinator repository mismatch");
 
-    // 5. Removing climb from FORGE_REPOSITORIES fails closed on subsequent work.
+    // 5. Removing climb from FORGE_REPOSITORIES fails closed on receive()
+    //    and stops alarms cleanly when pending work remains, resuming on re-enable.
+    const pendingState = stores.get("outfitter-dev/climb:main");
+    if (pendingState !== undefined) {
+      pendingState.work[HEAD] = {
+        generation: pendingState.generation + 1,
+        job: {
+          options: {},
+          repository: "outfitter-dev/climb",
+          sha: HEAD,
+          source: "github:status.pending",
+        },
+        pending: true,
+      };
+      stores.set("outfitter-dev/climb:main", pendingState);
+      alarms.set("outfitter-dev/climb:main", NOW + 5000);
+    }
     const removedEnv = baseEnv({
       FORGE_REPOSITORIES: JSON.stringify({
         "outfitter-dev/forge": "buildkite/forge-check",
@@ -365,5 +383,18 @@ describe("multi-repository routing and coordinator isolation", () => {
         source: "github:status.success",
       })
     ).rejects.toThrow("Repository is not configured for Forge gate");
+    const callsBeforeDisabledDrain = checkRunUrls.length;
+    await removed.drain();
+    expect(alarms.get("outfitter-dev/climb:main")).toBeNull();
+    expect(checkRunUrls.length).toBe(callsBeforeDisabledDrain);
+    await removed.recover();
+    expect(alarms.get("outfitter-dev/climb:main")).toBeNull();
+
+    // 6. Re-enabling climb resumes retained work on recover() + drain().
+    const resumed = makeCoordinator("outfitter-dev/climb:main", env);
+    await resumed.recover();
+    expect(alarms.get("outfitter-dev/climb:main")).not.toBeNull();
+    await resumed.drain();
+    expect(checkRunUrls.length).toBe(callsBeforeDisabledDrain + 1);
   });
 });

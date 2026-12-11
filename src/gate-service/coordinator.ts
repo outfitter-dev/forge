@@ -3,7 +3,10 @@ import type { Decided } from "./gate-reading.ts";
 import { evaluateCommit } from "./gate.ts";
 import type { GateDeps, GateJob } from "./gate.ts";
 import { appJwt, createCheckRun, installationToken } from "./github-app.ts";
-import { resolveRepositoryEnv } from "./repositories.ts";
+import {
+  configuredRepositories,
+  resolveRepositoryEnv,
+} from "./repositories.ts";
 import { verdictFor } from "./verdict.ts";
 
 export const COORDINATOR_RETRY_MS = 5000;
@@ -87,9 +90,22 @@ export class GateCoordinator {
     );
   }
 
+  private isExplicitlyDisabled(state: CoordinatorState): boolean {
+    const configured = configuredRepositories(this.deps.env);
+    if (configured === null) {
+      return false;
+    }
+    const repository = state.repository ?? this.deps.env.FORGE_REPOSITORY;
+    return !configured.has(repository);
+  }
+
   /** Called during object construction only when no alarm already exists. */
   recover(): Promise<void> {
-    return this.save(this.read());
+    const state = this.read();
+    if (this.isExplicitlyDisabled(state)) {
+      return this.store.save(state, null);
+    }
+    return this.save(state);
   }
 
   private scopedDeps(): GateDeps {
@@ -109,9 +125,16 @@ export class GateCoordinator {
     if (resolveRepositoryEnv(this.deps.env, targetRepository) === null) {
       throw new Error("Repository is not configured for Forge gate");
     }
+    const existingRepository =
+      state.repository ??
+      (state.generation > 0 ||
+      Object.keys(state.work).length > 0 ||
+      Object.keys(state.candidates).length > 0
+        ? this.deps.env.FORGE_REPOSITORY
+        : undefined);
     if (
-      state.repository !== undefined &&
-      state.repository !== targetRepository
+      existingRepository !== undefined &&
+      existingRepository !== targetRepository
     ) {
       throw new Error("Forge coordinator repository mismatch");
     }
@@ -352,6 +375,15 @@ export class GateCoordinator {
   }
 
   private async run(): Promise<void> {
+    const initial = this.read();
+    if (this.isExplicitlyDisabled(initial)) {
+      this.deps.log({
+        event: "gate.coordinator-disabled",
+        repository: initial.repository ?? this.deps.env.FORGE_REPOSITORY,
+      });
+      await this.store.save(initial, null);
+      return;
+    }
     try {
       await this.invalidateKnown();
       const snapshot = this.read();
