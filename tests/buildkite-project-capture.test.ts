@@ -15,6 +15,7 @@ import { readBuildkiteProjectCapture } from "../src/buildkite-capture-store.ts";
 import { captureBuildkiteProjectCheck } from "../src/buildkite-project-capture.ts";
 import { digest } from "../src/check-config.ts";
 import { configure, fixture, gitFixture } from "./check-fixtures.ts";
+import { compiledProjectCheck } from "./compiled-project-check.ts";
 
 const roots: string[] = [];
 const directory = () => {
@@ -24,18 +25,7 @@ const directory = () => {
 };
 let runner = "";
 beforeAll(() => {
-  runner = path.join(directory(), "project-check");
-  const build = Bun.spawnSync([
-    process.execPath,
-    "build",
-    "--compile",
-    "--no-compile-autoload-dotenv",
-    "--no-compile-autoload-bunfig",
-    path.resolve(import.meta.dir, "../src/buildkite-project-check.ts"),
-    "--outfile",
-    runner,
-  ]);
-  expect(build.exitCode).toBe(0);
+  runner = compiledProjectCheck();
 });
 afterAll(() => {
   for (const root of roots) {

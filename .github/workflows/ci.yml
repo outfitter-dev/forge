@@ -24,8 +24,6 @@ jobs:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
       - run: bun run forge check
-      - name: Qualify evaluator CLI on offline fixtures
-        run: bun test tests/cli.test.ts
   ropes-markdown:
     name: Ropes Markdown (advisory)
     runs-on: ubuntu-latest

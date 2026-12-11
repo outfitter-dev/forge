@@ -106,11 +106,12 @@ export interface Overrides {
 }
 
 export const roots: string[] = [];
-export const fixture = (parent = tmpdir()): Fixture => {
+/** Builds an isolated fixture without touching the shared cleanup array. */
+export const createFixture = (parent = tmpdir()): Fixture => {
   const root = mkdtempSync(path.join(parent, "forge trusted install "));
-  roots.push(root);
   const install = path.join(root, "install");
   cpSync(template.install, install, {
+    mode: constants.COPYFILE_FICLONE,
     recursive: true,
     verbatimSymlinks: true,
   });
@@ -129,6 +130,24 @@ exit "\${TEST_BUN_EXIT:-0}"
   return { bin, install, root };
 };
 
+export const fixture = (parent = tmpdir()): Fixture => {
+  const fx = createFixture(parent);
+  roots.push(fx.root);
+  return fx;
+};
+
+export const withFixture = async <T>(
+  action: (fx: Fixture) => Promise<T>,
+  parent = tmpdir()
+): Promise<T> => {
+  const fx = createFixture(parent);
+  try {
+    return await action(fx);
+  } finally {
+    rmSync(fx.root, { force: true, recursive: true });
+  }
+};
+
 export const run = (args: string[], env: Record<string, string>) => {
   // The limit keeps a script that blocks, on a FIFO for instance, from hanging the suite.
   const child = Bun.spawnSync(["/bin/bash", script, ...args], {
@@ -143,8 +162,43 @@ export const run = (args: string[], env: Record<string, string>) => {
   };
 };
 
+export const runAsync = async (args: string[], env: Record<string, string>) => {
+  const child = Bun.spawn(["/bin/bash", script, ...args], {
+    cwd: tmpdir(),
+    env,
+    stderr: "pipe",
+    stdout: "pipe",
+  });
+  const timer = setTimeout(() => {
+    child.kill("SIGKILL");
+  }, 30_000);
+  try {
+    const [stdout, stderr, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return { exitCode, stderr, stdout };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
 export const verify = (fx: Fixture, overrides: Overrides = {}) =>
   run(
+    [
+      "--install",
+      overrides.install ?? fx.install,
+      "--repository",
+      repository,
+      "--commit",
+      overrides.commit ?? template.commit,
+    ],
+    { PATH: `${fx.bin}:/usr/bin:/bin`, ...overrides.env }
+  );
+
+export const verifyAsync = (fx: Fixture, overrides: Overrides = {}) =>
+  runAsync(
     [
       "--install",
       overrides.install ?? fx.install,

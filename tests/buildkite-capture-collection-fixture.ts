@@ -10,6 +10,7 @@ import { collectBuildkiteGateReceipt } from "../src/collect-buildkite-gate-recei
 import { collectBuildkiteReceipt } from "../src/collect-buildkite-receipt.ts";
 import { parseGatePolicy } from "../src/gate-policy.ts";
 import { fixture, gitFixture } from "./check-fixtures.ts";
+import { compiledProjectCheck } from "./compiled-project-check.ts";
 import { PULL_REQUEST } from "./gate-fixtures.ts";
 import { root } from "./gate-test-harness.ts";
 
@@ -20,20 +21,7 @@ const temporary: string[] = [];
 let executable = "";
 
 beforeAll(() => {
-  const buildRoot = mkdtempSync(path.join(tmpdir(), "forge-receipt-proof-"));
-  temporary.push(buildRoot);
-  executable = path.join(buildRoot, "project-check");
-  const build = Bun.spawnSync([
-    process.execPath,
-    "build",
-    "--compile",
-    "--no-compile-autoload-dotenv",
-    "--no-compile-autoload-bunfig",
-    path.join(root, "src/buildkite-project-check.ts"),
-    "--outfile",
-    executable,
-  ]);
-  expect(build.exitCode).toBe(0);
+  executable = compiledProjectCheck();
 });
 afterAll(() => {
   for (const directory of temporary) {
