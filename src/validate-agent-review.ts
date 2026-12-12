@@ -1,3 +1,7 @@
+import type {
+  AgentReviewPolicy,
+  ReviewFindingLedger,
+} from "./evidence-types.ts";
 import {
   array,
   choice,
@@ -253,7 +257,10 @@ const findingCoverage = (value: unknown, path: string) => {
   }
 };
 
-export const reviewFindings = (value: unknown, path: string) => {
+export const reviewFindings: (
+  value: unknown,
+  path: string
+) => asserts value is ReviewFindingLedger = (value, path) => {
   const ledger = object(value, path, ["recorded", "findings", "coverage"]);
   if (ledger.coverage !== undefined) {
     findingCoverage(ledger.coverage, `${path}.coverage`);
@@ -310,7 +317,10 @@ export const reviewLadder = (value: unknown, path: string) => {
   choice(ladder.exhausted, `${path}.exhausted`, [true, false]);
 };
 
-export const agentReviewPolicy = (value: unknown, path: string) => {
+export const agentReviewPolicy: (
+  value: unknown,
+  path: string
+) => asserts value is AgentReviewPolicy = (value, path) => {
   const result = object(value, path, [
     "reviewers",
     "instructions",

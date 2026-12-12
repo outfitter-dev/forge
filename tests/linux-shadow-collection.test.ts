@@ -178,7 +178,10 @@ test("a green provider job without its protected capture remains nonpassing", as
   const input = collection();
   input.artifacts = input.artifacts.filter(
     ({ metadata }) =>
-      (metadata as { path: string }).path !== "test/capture.json"
+      typeof metadata !== "object" ||
+      metadata === null ||
+      !("path" in metadata) ||
+      metadata.path !== "test/capture.json"
   );
   const result = await collectShadowChecks(input, RUNNER);
   expect(result.verdict.conclusion).toBe("failure");
@@ -186,15 +189,26 @@ test("a green provider job without its protected capture remains nonpassing", as
 
 test("rejects stale source, changed command and retried API observations", () => {
   const stale = collection();
-  (stale.buildAfter as { commit: string }).commit = "d".repeat(40);
+  if (typeof stale.buildAfter !== "object" || stale.buildAfter === null) {
+    throw new Error("Missing fixture build");
+  }
+  Reflect.set(stale.buildAfter, "commit", "d".repeat(40));
   expect(collectShadowChecks(stale, RUNNER)).rejects.toThrow("build changed");
   const changed = collection();
-  (changed.jobsAfter[0] as { command: string }).command = "exit 0";
+  const [changedJob] = changed.jobsAfter;
+  if (typeof changedJob !== "object" || changedJob === null) {
+    throw new Error("Missing fixture job");
+  }
+  Reflect.set(changedJob, "command", "exit 0");
   expect(collectShadowChecks(changed, RUNNER)).rejects.toThrow(
     "admitted command"
   );
   const retry = collection();
-  (retry.jobsAfter[0] as { retried: boolean }).retried = true;
+  const [retriedJob] = retry.jobsAfter;
+  if (typeof retriedJob !== "object" || retriedJob === null) {
+    throw new Error("Missing fixture job");
+  }
+  Reflect.set(retriedJob, "retried", true);
   expect(collectShadowChecks(retry, RUNNER)).rejects.toThrow(
     "admitted command"
   );
@@ -209,9 +223,10 @@ test("refuses duplicate artifacts and an edited pipeline", () => {
   duplicate.artifacts.push(artifact);
   expect(collectShadowChecks(duplicate, RUNNER)).rejects.toThrow("ambiguous");
   const edited = collection();
-  (edited.pipeline as { configuration: string }).configuration = JSON.stringify(
-    { steps: [] }
-  );
+  if (typeof edited.pipeline !== "object" || edited.pipeline === null) {
+    throw new Error("Missing fixture pipeline");
+  }
+  Reflect.set(edited.pipeline, "configuration", JSON.stringify({ steps: [] }));
   expect(collectShadowChecks(edited, RUNNER)).rejects.toThrow(
     "approved settings"
   );

@@ -1,6 +1,7 @@
 import { fullCommit } from "./buildkite-job.ts";
 import { digest } from "./check-config.ts";
 import type { CheckPlanProfile, CheckPlanSubject } from "./check-plan-types.ts";
+import type { CheckRequirements } from "./check-types.ts";
 import { TOOLCHAIN_NAMES } from "./check-types.ts";
 import { isRecord } from "./github-response.ts";
 
@@ -12,7 +13,7 @@ const name = (value: unknown): value is string =>
 const hash = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f0-9]{64}$/u.test(value);
 
-const validRequirements = (value: unknown): boolean =>
+const validRequirements = (value: unknown): value is CheckRequirements =>
   isRecord(value) &&
   exact(value, ["os", "arch", "toolchains"]) &&
   (value.os === "linux" || value.os === "darwin") &&
@@ -23,6 +24,29 @@ const validRequirements = (value: unknown): boolean =>
     TOOLCHAIN_NAMES.some((allowed) => entry === allowed)
   ) &&
   new Set(value.toolchains).size === value.toolchains.length;
+
+const validRoute = (
+  route: unknown
+): route is CheckPlanProfile["routes"][number] =>
+  isRecord(route) &&
+  exact(route, [
+    "id",
+    "capabilities",
+    "toolchainPins",
+    "provenanceIdentity",
+    "isolationDigest",
+    "provenanceDigest",
+  ]) &&
+  name(route.id) &&
+  validRequirements(route.capabilities) &&
+  isRecord(route.toolchainPins) &&
+  exact(route.toolchainPins, ["bun"]) &&
+  typeof route.toolchainPins.bun === "string" &&
+  /^\d+\.\d+\.\d+$/u.test(route.toolchainPins.bun) &&
+  typeof route.provenanceIdentity === "string" &&
+  /^[\w./:-]{1,200}$/u.test(route.provenanceIdentity) &&
+  hash(route.isolationDigest) &&
+  hash(route.provenanceDigest);
 
 const uniqueRouteIds = (routes: unknown[]): boolean => {
   const ids = routes.map((route) => (isRecord(route) ? route.id : null));
@@ -67,33 +91,19 @@ export const parseCheckPlanProfile = (value: unknown): CheckPlanProfile => {
     !validRequirements(value.legacyRequirements) ||
     !Array.isArray(value.routes) ||
     value.routes.length > 100 ||
-    !value.routes.every(
-      (route) =>
-        isRecord(route) &&
-        exact(route, [
-          "id",
-          "capabilities",
-          "toolchainPins",
-          "provenanceIdentity",
-          "isolationDigest",
-          "provenanceDigest",
-        ]) &&
-        name(route.id) &&
-        validRequirements(route.capabilities) &&
-        isRecord(route.toolchainPins) &&
-        exact(route.toolchainPins, ["bun"]) &&
-        typeof route.toolchainPins.bun === "string" &&
-        /^\d+\.\d+\.\d+$/u.test(route.toolchainPins.bun) &&
-        typeof route.provenanceIdentity === "string" &&
-        /^[\w./:-]{1,200}$/u.test(route.provenanceIdentity) &&
-        hash(route.isolationDigest) &&
-        hash(route.provenanceDigest)
-    ) ||
+    !value.routes.every(validRoute) ||
     !uniqueRouteIds(value.routes)
   ) {
     throw new Error("Invalid trusted check profile");
   }
-  return structuredClone(value) as unknown as CheckPlanProfile;
+  return structuredClone({
+    legacyRequirements: value.legacyRequirements,
+    repository: value.repository,
+    requiredChecks: value.requiredChecks,
+    revision: value.revision,
+    routes: value.routes,
+    schemaVersion: 1,
+  });
 };
 
 /** Stable ordering makes object key insertion irrelevant to plan identities. */

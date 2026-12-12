@@ -7,8 +7,13 @@ import {
   releaseFixture,
 } from "./release-policy-fixtures.ts";
 
-const reorder = <T extends object>(value: T): T =>
-  Object.fromEntries(Object.entries(value).toReversed()) as T;
+const reorder = <T extends object>(value: T): T => {
+  for (const [key, entry] of Object.entries(value).toReversed()) {
+    Reflect.deleteProperty(value, key);
+    Reflect.set(value, key, entry);
+  }
+  return value;
+};
 
 const evaluate = ({
   subject,
@@ -97,14 +102,22 @@ const altered: ReleaseSubject = {
   version: "9.0.0",
   workflowSha: "f".repeat(40),
 };
-test.each(Object.keys(altered) as (keyof ReleaseSubject)[])(
-  "stale %s binding blocks",
-  (key) => {
-    const fixture = releaseFixture();
-    fixture.evidence.subject[key] = altered[key];
-    expect(evaluate(fixture).blockers).toContain("stale-evidence");
-  }
-);
+const releaseSubjectKeys = [
+  "artifactIntegrity",
+  "ref",
+  "repository",
+  "runtime",
+  "sourceSha",
+  "tag",
+  "validatorSha",
+  "version",
+  "workflowSha",
+] as const satisfies readonly (keyof ReleaseSubject)[];
+test.each(releaseSubjectKeys)("stale %s binding blocks", (key) => {
+  const fixture = releaseFixture();
+  fixture.evidence.subject[key] = altered[key];
+  expect(evaluate(fixture).blockers).toContain("stale-evidence");
+});
 
 test("changed consumer policy invalidates old results", () => {
   const fixture = releaseFixture();
@@ -224,7 +237,9 @@ test("malformed digests, revisions and missing CI execution IDs fail closed", ()
 
 test("unconfigured subjects and prototype-backed evidence cannot qualify", () => {
   const fixture = releaseFixture();
-  fixture.evidence.subject = Object.create(fixture.subject) as ReleaseSubject;
+  const subject = structuredClone(fixture.subject);
+  Object.setPrototypeOf(subject, fixture.subject);
+  fixture.evidence.subject = subject;
   expect(evaluate(fixture).blockers).toContain("invalid-evidence");
 });
 

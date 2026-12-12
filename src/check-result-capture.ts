@@ -34,7 +34,7 @@ const validExecution = (value: unknown): boolean =>
   timestamp(value.finishedAt) &&
   Date.parse(value.finishedAt) >= Date.parse(value.startedAt);
 
-const validCapture = (value: unknown): value is CheckCapture =>
+export const validCheckCapture = (value: unknown): value is CheckCapture =>
   isRecord(value) &&
   exact(value, [
     "schemaVersion",
@@ -84,7 +84,7 @@ export const captureReason = (
   check: PlannedCheck,
   attempt: CheckAttempt
 ): string | null => {
-  if (!validCapture(value)) {
+  if (!validCheckCapture(value)) {
     return "capture-invalid";
   }
   const route = check.routes.find((entry) => entry.id === attempt.routeId);

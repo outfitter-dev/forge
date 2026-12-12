@@ -7,17 +7,34 @@ import type {
   ReviewCollectionConfiguration,
   ReviewCollectionState,
 } from "../src/review-collection-types.ts";
+import { agentReviewPolicy } from "../src/validate-agent-review.ts";
 import { localAttempt, LOCAL, policyV2 } from "./agent-review-fixtures.ts";
 import { config, request } from "./codex-collection-fixtures.ts";
+
+const isAgentReviewPolicy = (value: unknown): value is AgentReviewPolicy => {
+  try {
+    agentReviewPolicy(value, "fixture.agentReview");
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const validatedAgentReviewPolicy = (value: unknown): AgentReviewPolicy => {
+  if (!isAgentReviewPolicy(value)) {
+    throw new TypeError("Expected an agent review policy");
+  }
+  return value;
+};
 
 export const fakeAdapter = (
   state: ReviewCollectionState = "passed",
   outage = false
 ): ReviewAdapterDefinition => ({
   configure: (entry, evidence, runId) => {
-    const reviewer = (evidence.agentReview as AgentReviewPolicy).reviewers.find(
-      (item) => item.reviewer === entry.reviewer
-    );
+    const reviewer = validatedAgentReviewPolicy(
+      evidence.agentReview
+    ).reviewers.find((item) => item.reviewer === entry.reviewer);
     if (reviewer === undefined) {
       throw new Error("missing fixture reviewer");
     }

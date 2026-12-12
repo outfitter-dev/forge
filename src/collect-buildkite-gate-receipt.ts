@@ -2,9 +2,16 @@ import { realpath, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { readBuildkiteProjectCapture } from "./buildkite-capture-store.ts";
-import { buildkiteUuid } from "./buildkite-job.ts";
-import { collectBuildkiteReceipt } from "./collect-buildkite-receipt.ts";
+import {
+  validBuildkiteProjectAdmission,
+  validBuildkiteProjectExpectation,
+} from "./buildkite-project-receipt.ts";
+import {
+  collectBuildkiteReceipt,
+  validateCollectionCoordinates,
+} from "./collect-buildkite-receipt.ts";
 import type { CollectionInput } from "./collect-buildkite-receipt.ts";
+import { isRecord } from "./github-response.ts";
 
 export type GateReceiptCollectionInput = Omit<CollectionInput, "capture"> & {
   /** Authenticated capture records delivered under trusted host custody. */
@@ -13,21 +20,38 @@ export type GateReceiptCollectionInput = Omit<CollectionInput, "capture"> & {
   outputRoot: string;
 };
 
+const validInput = (input: unknown): input is GateReceiptCollectionInput =>
+  isRecord(input) &&
+  typeof input.captureRoot === "string" &&
+  path.isAbsolute(input.captureRoot) &&
+  typeof input.outputRoot === "string" &&
+  path.isAbsolute(input.outputRoot) &&
+  validBuildkiteProjectAdmission(input.admission) &&
+  typeof input.organizationSlug === "string" &&
+  typeof input.pipelineSlug === "string" &&
+  typeof input.buildNumber === "number" &&
+  typeof input.artifactPath === "string" &&
+  Array.isArray(input.artifactOrigins) &&
+  input.artifactOrigins.every((origin) => typeof origin === "string") &&
+  (input.expectation === null ||
+    validBuildkiteProjectExpectation(input.expectation)) &&
+  typeof input.readToken === "string" &&
+  (input.request === undefined || typeof input.request === "function");
+
 /**
  * Connects the protected capture store to authenticated collection and the
  * existing gate file input. Host custody authenticates both selected roots.
  */
-export const collectBuildkiteGateReceipt = async (
-  input: GateReceiptCollectionInput
-) => {
+export const collectBuildkiteGateReceipt = async (input: unknown) => {
+  if (!validInput(input)) {
+    return { reason: "input-invalid", status: "withheld" } as const;
+  }
   try {
-    if (
-      !path.isAbsolute(input.captureRoot) ||
-      !path.isAbsolute(input.outputRoot) ||
-      !buildkiteUuid(input.admission.jobId)
-    ) {
-      return { reason: "input-invalid", status: "withheld" } as const;
-    }
+    validateCollectionCoordinates(input);
+  } catch {
+    return { reason: "input-invalid", status: "withheld" } as const;
+  }
+  try {
     const output = await realpath(input.outputRoot);
     const info = await stat(output);
     if (

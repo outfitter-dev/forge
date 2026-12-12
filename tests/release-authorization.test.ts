@@ -65,8 +65,10 @@ describe("release authorization digest", () => {
   test("is stable across key order and changes with any bound field", () => {
     const reordered = Object.fromEntries(
       Object.entries(authorization()).toReversed()
-    ) as unknown as ReleaseAuthorization;
-    expect(digest(reordered)).toBe(digest());
+    );
+    expect(
+      Reflect.apply(releaseAuthorizationDigest, undefined, [reordered])
+    ).toBe(digest());
     for (const change of [
       { version: "0.0.2" },
       { tag: "next" },
@@ -139,7 +141,7 @@ describe("release authorization digest", () => {
     ],
   ])("rejects %s", (_name, value) => {
     expect(
-      releaseAuthorizationDigest(value as ReleaseAuthorization)
+      Reflect.apply(releaseAuthorizationDigest, undefined, [value])
     ).toBeNull();
   });
 });
@@ -234,7 +236,11 @@ describe("claiming an authorization", () => {
     ],
   ])("fails closed on a %s ledger", (_name, ledger) => {
     expect(
-      claimReleaseAuthorization(authorization(), ledger as never, NOW)
+      Reflect.apply(claimReleaseAuthorization, undefined, [
+        authorization(),
+        ledger,
+        NOW,
+      ])
     ).toMatchObject({ decision: "refuse", reason: "invalid-ledger" });
   });
 
@@ -311,32 +317,30 @@ describe("publisher run check", () => {
 
   test("fails closed on malformed observations", () => {
     expect(
-      evaluatePublishDispatch(authorization(), {
-        ...observation(),
-        token: "secret",
-      } as PublishDispatchObservation)
+      Reflect.apply(evaluatePublishDispatch, undefined, [
+        authorization(),
+        {
+          ...observation(),
+          token: "secret",
+        },
+      ])
     ).toMatchObject({ decision: "refuse", reasons: ["invalid-observation"] });
   });
 });
 
 describe("untrusted object shapes", () => {
   test("a non-enumerable field cannot hide from the digest", () => {
-    const hidden = { ...authorization(), extra: true } as Record<
-      string,
-      unknown
-    >;
+    const hidden = { ...authorization(), extra: true };
     Object.defineProperty(hidden, "integrity", {
       enumerable: false,
       value: integrity,
     });
-    expect(
-      releaseAuthorizationDigest(hidden as unknown as ReleaseAuthorization)
-    ).toBeNull();
+    expect(releaseAuthorizationDigest(hidden)).toBeNull();
   });
 
   test("a getter is read once, so the claim uses the value it validated", () => {
     let reads = 0;
-    const shifting = { ...authorization() } as Record<string, unknown>;
+    const shifting = { ...authorization() };
     Object.defineProperty(shifting, "releaseId", {
       enumerable: true,
       get: () => {
@@ -348,13 +352,10 @@ describe("untrusted object shapes", () => {
       digest: `sha256-${"1".repeat(64)}`,
       releaseId: "canary-0.0.1",
     };
-    expect(
-      claimReleaseAuthorization(
-        shifting as unknown as ReleaseAuthorization,
-        [spent],
-        NOW
-      )
-    ).toMatchObject({ decision: "refuse", reason: "release-id-reused" });
+    expect(claimReleaseAuthorization(shifting, [spent], NOW)).toMatchObject({
+      decision: "refuse",
+      reason: "release-id-reused",
+    });
   });
 
   test("accepts a null-prototype authorization", () => {

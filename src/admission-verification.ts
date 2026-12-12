@@ -18,9 +18,10 @@ const requireStatuses = (raw: unknown): void => {
       (s) =>
         isRecord(s) &&
         typeof s.context === "string" &&
-        ["pending", "success", "failure", "error"].includes(
-          s.state as string
-        ) &&
+        (s.state === "pending" ||
+          s.state === "success" ||
+          s.state === "failure" ||
+          s.state === "error") &&
         instant(s.created_at) &&
         isRecord(s.creator) &&
         Number.isSafeInteger(s.creator.id) &&
@@ -40,7 +41,7 @@ const requirePeers = (raw: unknown, head: string, repository: string): void => {
       !isRecord(p) ||
       !Number.isSafeInteger(p.number) ||
       Number(p.number) < 1 ||
-      !["open", "closed"].includes(p.state as string)
+      (p.state !== "open" && p.state !== "closed")
     ) {
       throw new Error("admission-peers-malformed");
     }

@@ -4,7 +4,6 @@ import { VERIFICATION_TIERS } from "./evidence-types.ts";
 import type {
   AdversarialCheckMetadata,
   ProducerPolicy,
-  VerificationTier,
 } from "./evidence-types.ts";
 import {
   array,
@@ -123,18 +122,20 @@ const parseTieredCheckMappings = (
       invalid(`${location}.id`, "duplicate tiered check mapping id");
     }
     seenIds.add(id);
-    choice(entry.tier, `${location}.tier`, VERIFICATION_TIERS);
-    const tier = entry.tier as VerificationTier;
+    const { adversarial, tier } = entry;
+    choice(tier, `${location}.tier`, VERIFICATION_TIERS);
+    let parsedAdversarial: AdversarialCheckMetadata | undefined;
     if (Object.hasOwn(entry, "adversarial")) {
-      validateAdversarialMetadata(entry.adversarial, `${location}.adversarial`);
+      validateAdversarialMetadata(adversarial, `${location}.adversarial`);
+      parsedAdversarial = adversarial;
     }
     return {
       checkId,
       id,
       tier,
-      ...(Object.hasOwn(entry, "adversarial")
-        ? { adversarial: entry.adversarial as AdversarialCheckMetadata }
-        : {}),
+      ...(parsedAdversarial === undefined
+        ? {}
+        : { adversarial: parsedAdversarial }),
     };
   });
 };

@@ -15,6 +15,14 @@ const SHA = /^[a-f0-9]{40}$/u;
 const instant = (value: unknown): value is string =>
   typeof value === "string" && Number.isFinite(Date.parse(value));
 
+const isReviewDecision = (
+  value: unknown
+): value is null | "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" =>
+  value === null ||
+  value === "APPROVED" ||
+  value === "CHANGES_REQUESTED" ||
+  value === "REVIEW_REQUIRED";
+
 const requireSource = (
   observation: AdmissionObservation,
   head: string,
@@ -82,11 +90,8 @@ const threadFacts = (
   ) {
     throw new Error("threads-revision-mismatch");
   }
-  if (
-    ![null, "APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"].includes(
-      pull.reviewDecision as string | null
-    )
-  ) {
+  const { reviewDecision } = pull;
+  if (!isReviewDecision(reviewDecision)) {
     throw new Error("threads-review-state-unavailable");
   }
   const parsed = parseReviewThreadPage(root);
@@ -94,7 +99,7 @@ const threadFacts = (
     throw new Error("threads-incomplete");
   }
   return {
-    reviewDecision: pull.reviewDecision,
+    reviewDecision,
     threads: parsed.threads
       .map((t) => ({ id: t.id, resolved: t.isResolved }))
       .toSorted((a, b) => a.id.localeCompare(b.id)),
@@ -157,10 +162,8 @@ export const observeAdmission = (
     reasons.push("review-thread-unresolved");
   }
   if (
-    threads &&
-    ["CHANGES_REQUESTED", "REVIEW_REQUIRED"].includes(
-      threads.reviewDecision as string
-    )
+    threads?.reviewDecision === "CHANGES_REQUESTED" ||
+    threads?.reviewDecision === "REVIEW_REQUIRED"
   ) {
     reasons.push("native-review-blocked");
   }

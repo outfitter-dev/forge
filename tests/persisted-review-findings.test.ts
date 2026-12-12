@@ -194,7 +194,10 @@ test.each(
       parseReviewLedgerEntry({ ...legacy(), reviewFindings: value });
     } catch (error) {
       expect(error).toBeInstanceOf(ReviewLedgerError);
-      expect((error as ReviewLedgerError).code).toBe("entry-invalid");
+      if (!(error instanceof ReviewLedgerError)) {
+        throw error;
+      }
+      expect(error.code).toBe("entry-invalid");
       expect(String(error)).not.toContain(MARKER);
       return;
     }

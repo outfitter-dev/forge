@@ -99,11 +99,19 @@ const legacyCodexSources = (request: CompatiblePullRequestCollectionRequest) =>
     if (entry.adapter !== "codex-github") {
       return [];
     }
+    const { configuration } = entry;
+    if (
+      typeof configuration !== "object" ||
+      configuration === null ||
+      !("botAccountId" in configuration) ||
+      typeof configuration.botAccountId !== "number"
+    ) {
+      return [];
+    }
     const source = request.findingSources?.sources.find(
       (candidate) =>
         candidate.reviewer === entry.reviewer.reviewer &&
-        candidate.accountId ===
-          (entry.configuration as { botAccountId: number }).botAccountId
+        candidate.accountId === configuration.botAccountId
     );
     return source === undefined
       ? []

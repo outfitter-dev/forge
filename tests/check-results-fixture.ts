@@ -7,6 +7,7 @@ import type {
   CheckResultObservation,
 } from "../src/check-result-types.ts";
 import type { CheckReceipt, CheckSource } from "../src/check-types.ts";
+import { parsedReceipt } from "./check-fixtures.ts";
 
 export const uuid = (number: number) =>
   `00000000-0000-0000-0000-${String(number).padStart(12, "0")}`;
@@ -183,9 +184,9 @@ export const changeReceipt = (
   if (!observation.receiptBytes || !observation.capture) {
     throw new Error("Missing fixture receipt");
   }
-  const receipt = JSON.parse(
+  const receipt = parsedReceipt(
     new TextDecoder().decode(observation.receiptBytes)
-  ) as CheckReceipt;
+  );
   change(receipt);
   observation.receiptBytes = new TextEncoder().encode(JSON.stringify(receipt));
   observation.capture.receiptSha256 = digest(observation.receiptBytes);

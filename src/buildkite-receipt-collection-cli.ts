@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { collectBuildkiteGateReceipt } from "./collect-buildkite-gate-receipt.ts";
-import type { GateReceiptCollectionInput } from "./collect-buildkite-gate-receipt.ts";
 import { isRecord } from "./github-response.ts";
 
 const run = async () => {
@@ -44,7 +43,7 @@ const run = async () => {
       return 2;
     }
     const result = await collectBuildkiteGateReceipt({
-      ...(value as unknown as GateReceiptCollectionInput),
+      ...value,
       readToken,
       request: fetch,
     });

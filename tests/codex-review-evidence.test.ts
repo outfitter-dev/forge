@@ -270,11 +270,11 @@ test("invalid effective timestamps, duplicate threads, bad provenance and corrup
   expect(() =>
     evidence({ issuer: { ...input().issuer, producer: "wrong-issuer" } })
   ).toThrow();
-  expect(() =>
-    evidence({
-      findings: { findings: [], recorded: null as unknown as boolean },
-    })
-  ).toThrow();
+  expect(() => {
+    Reflect.apply(evidence, undefined, [
+      { findings: { findings: [], recorded: null } },
+    ]);
+  }).toThrow();
   expect(() => evidence({ botAccountId: 0 })).toThrow();
   expect(() =>
     evidence({

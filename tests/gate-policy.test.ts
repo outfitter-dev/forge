@@ -305,7 +305,11 @@ test("the documented policy is a valid policy whose evidence the evaluator accep
 
 test("the documented outputs are forge-gate documents, and the usage line is the command's", () => {
   const outputs = documented().filter(
-    (entry) => (entry as { kind?: string }).kind === "forge-gate"
+    (entry) =>
+      typeof entry === "object" &&
+      entry !== null &&
+      "kind" in entry &&
+      entry.kind === "forge-gate"
   );
   expect(outputs).toMatchObject([
     { status: "evaluated" },

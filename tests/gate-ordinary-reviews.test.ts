@@ -10,6 +10,7 @@ import type { GateDeps, GateEnv } from "../src/gate-service/gate.ts";
 import { readPullRequestReviewState } from "../src/gate-service/github-app.ts";
 import { gateAppManifest } from "../src/gate-service/manifest.ts";
 import { textBody } from "./fetch-fixtures.ts";
+import { jsonRecord, reviewQuery } from "./json-fixtures.ts";
 
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -40,15 +41,12 @@ const reviewGraphqlResponse = (
   init: RequestInit | undefined,
   reviewPages: ReviewPageResolver | undefined
 ): Response => {
-  const payload = JSON.parse(textBody(init?.body ?? "{}")) as {
-    query?: string;
-    variables?: { number?: number; after?: string | null };
-  };
-  if (payload.query?.includes("ForgePullRequestReviews") !== true) {
+  const payload = reviewQuery(textBody(init?.body ?? "{}"));
+  if (payload === null) {
     return Response.json({ data: { repository: { mergeQueue: null } } });
   }
-  const number = payload.variables?.number ?? 12;
-  const after = payload.variables?.after ?? null;
+  const { number } = payload;
+  const { after } = payload;
   const page = reviewPages?.(number, after) ?? { threads: [] };
   if (page instanceof Response) {
     return page;
@@ -210,7 +208,7 @@ const createFixture = async (options: {
       );
     }
     if (input === `${repo}/check-runs` && init?.method === "POST") {
-      posted.push(JSON.parse(textBody(init.body)) as Record<string, unknown>);
+      posted.push(jsonRecord(textBody(init.body)));
       return Response.json({ id: posted.length }, { status: 201 });
     }
     return new Response("unexpected", { status: 500 });
@@ -262,9 +260,15 @@ describe("ordinary pull request review enforcement", () => {
         title: "Blocked: the pull request has unresolved review findings",
       },
     });
-    expect(
-      String((posted[0]?.output as { summary?: string })?.summary)
-    ).toContain(
+    const output = posted[0]?.output;
+    if (
+      typeof output !== "object" ||
+      output === null ||
+      !("summary" in output)
+    ) {
+      throw new TypeError("Expected a posted summary");
+    }
+    expect(String(output.summary)).toContain(
       "Resolve every review thread and address requested changes to pass."
     );
   });

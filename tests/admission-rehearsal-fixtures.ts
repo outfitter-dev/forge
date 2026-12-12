@@ -9,6 +9,7 @@ import {
   pullRequestResponse,
   threadPageResponse,
 } from "./github-fixtures.ts";
+import { fixtureRecord } from "./json-fixtures.ts";
 
 export const rehearsalPolicy: AdmissionRehearsalPolicy = {
   buildkite: { context: "buildkite/check", creatorId: 71 },
@@ -17,6 +18,35 @@ export const rehearsalPolicy: AdmissionRehearsalPolicy = {
   repository: "example/project",
   trunk: "main",
 };
+
+export const fixtureList = (
+  value: unknown,
+  label = "fixture list"
+): unknown[] => {
+  if (!Array.isArray(value)) {
+    throw new TypeError(`Missing ${label}`);
+  }
+  return value;
+};
+
+export const fixturePush = (value: unknown, entry: unknown): void => {
+  if (!Array.isArray(value)) {
+    throw new TypeError("Missing fixture list");
+  }
+  value.push(entry);
+};
+
+export const fixtureUnshift = (value: unknown, entry: unknown): void => {
+  if (!Array.isArray(value)) {
+    throw new TypeError("Missing fixture list");
+  }
+  value.unshift(entry);
+};
+
+const recordProperty = (
+  value: unknown,
+  property: string
+): Record<string, unknown> => fixtureRecord(fixtureRecord(value)[property]);
 
 export const admissionObservation = (
   number = 12,
@@ -40,15 +70,14 @@ export const admissionObservation = (
     requested_reviewers: [],
     requested_teams: [],
   });
-  const threads = threadPageResponse([]) as {
-    data: {
-      repository: Record<string, unknown> & {
-        pullRequest: Record<string, unknown>;
-      };
-    };
-  };
-  Object.assign(threads.data.repository, { nameWithOwner: "example/project" });
-  Object.assign(threads.data.repository.pullRequest, {
+  const threads = fixtureRecord(threadPageResponse([]));
+  const repository = recordProperty(
+    recordProperty(threads, "data"),
+    "repository"
+  );
+  const threadPullRequest = recordProperty(repository, "pullRequest");
+  Object.assign(repository, { nameWithOwner: "example/project" });
+  Object.assign(threadPullRequest, {
     baseRefOid: base,
     headRefOid: head,
     number,
@@ -110,37 +139,31 @@ export const rehearsal = (
   paused: false,
   progress: "none",
   schemaVersion: 1,
-  subjects: observations.map((o) => ({
-    after: structuredClone(o),
-    before: structuredClone(o),
-    pullRequest: (o.pullRequest as { number: number }).number,
-  })),
+  subjects: observations.map((o) => {
+    const { number } = fixtureRecord(o.pullRequest);
+    if (typeof number !== "number") {
+      throw new TypeError("Missing fixture pull request number");
+    }
+    return {
+      after: structuredClone(o),
+      before: structuredClone(o),
+      pullRequest: number,
+    };
+  }),
 });
 
 export const rawPull = (o: AdmissionObservation) =>
-  o.pullRequest as Record<string, unknown>;
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const firstRecord = (value: unknown, name: string): Record<string, unknown> => {
-  const first: unknown = Array.isArray(value) ? value[0] : undefined;
-  if (!isRecord(first)) {
-    throw new Error(`fixture ${name} capture absent`);
-  }
-  return first;
-};
-
+  fixtureRecord(o.pullRequest);
 export const rawCheck = (o: AdmissionObservation) =>
-  firstRecord(o.checkRuns, "check run");
+  fixtureRecord(fixtureList(o.checkRuns)[0]);
 export const rawStatus = (o: AdmissionObservation) =>
-  firstRecord(o.statuses, "status");
+  fixtureRecord(fixtureList(o.statuses)[0]);
 export const threadPull = (o: AdmissionObservation) => {
   if (o.threads === null) {
     throw new Error("fixture thread capture absent");
   }
-  return (
-    o.threads.body as {
-      data: { repository: { pullRequest: Record<string, unknown> } };
-    }
-  ).data.repository.pullRequest;
+  return recordProperty(
+    recordProperty(recordProperty(o.threads.body, "data"), "repository"),
+    "pullRequest"
+  );
 };

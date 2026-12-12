@@ -131,10 +131,19 @@ export const composeFixture = (
     version: evaluateReleaseVersion(version.input, version.policy),
   };
   // Compare independent expectations; do not relabel unrelated green results with the desired subject.
+  const subjectKeys = [
+    "artifactIntegrity",
+    "ref",
+    "repository",
+    "runtime",
+    "sourceSha",
+    "tag",
+    "validatorSha",
+    "version",
+    "workflowSha",
+  ] as const satisfies readonly (keyof typeof subject)[];
   const associated = [
-    (Object.keys(subject) as (keyof typeof subject)[]).every(
-      (key) => subject[key] === collectedFor[key]
-    ),
+    subjectKeys.every((key) => subject[key] === collectedFor[key]),
     diff.subject.repository === subject.repository,
     diff.subject.headSha === subject.sourceSha,
     diff.subject.baseSha === baseline.sourceSha,

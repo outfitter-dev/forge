@@ -4,7 +4,6 @@ import {
   evaluatePackageArtifact,
   packageArtifactContractDigest,
 } from "../src/index.ts";
-import type { PackageConsumerEvidence } from "../src/index.ts";
 import { artifactFixture } from "./package-artifact-fixtures.ts";
 
 const evaluate = ({
@@ -14,6 +13,14 @@ const evaluate = ({
   consumer,
 }: ReturnType<typeof artifactFixture>) =>
   evaluatePackageArtifact(contract, subject, pack, consumer);
+
+const withManifest = (
+  manifest: unknown,
+  change: Record<string, unknown>
+): Record<string, unknown> => ({
+  ...(typeof manifest === "object" && manifest !== null ? manifest : {}),
+  ...change,
+});
 
 describe("packed package qualification", () => {
   test("requires exact pack and all declared clean-consumer checks", () => {
@@ -79,7 +86,13 @@ describe("packed package qualification", () => {
     fixture.pack.files = Array.from({ length: 1 });
     expect(evaluate(fixture).state).toBe("invalid");
     fixture.pack.files = fixture.contract.requiredFiles;
-    fixture.pack.manifest = Object.create(fixture.pack.manifest as object);
+    if (
+      typeof fixture.pack.manifest !== "object" ||
+      fixture.pack.manifest === null
+    ) {
+      throw new Error("Expected fixture manifest");
+    }
+    fixture.pack.manifest = Object.create(fixture.pack.manifest);
     expect(evaluate(fixture).state).toBe("invalid");
   });
 
@@ -88,8 +101,7 @@ describe("packed package qualification", () => {
     (change) => {
       const fixture = artifactFixture();
       fixture.pack.manifest = {
-        ...(fixture.pack.manifest as object),
-        ...change,
+        ...withManifest(fixture.pack.manifest, change),
       };
       expect(evaluate(fixture).reasons).toContain("package-identity-mismatch");
     }
@@ -106,14 +118,14 @@ describe("packed package qualification", () => {
     { bin: "index.js" },
   ])("unsupported/escaping manifest cannot pass %#", (change) => {
     const fixture = artifactFixture();
-    fixture.pack.manifest = { ...(fixture.pack.manifest as object), ...change };
+    fixture.pack.manifest = withManifest(fixture.pack.manifest, change);
     expect(evaluate(fixture).state).toBe("unsupported");
   });
 
   test("entrypoint fields and conditional priority must match contract", () => {
     const fixture = artifactFixture();
     fixture.pack.manifest = {
-      ...(fixture.pack.manifest as object),
+      ...withManifest(fixture.pack.manifest, {}),
       exports: { ".": { import: "./index.js", types: "./index.d.ts" } },
       main: "index.js",
     };
@@ -180,8 +192,7 @@ describe("packed package qualification", () => {
 
   test("workspace/link consumer and incomplete cleanup cannot pass", () => {
     const fixture = artifactFixture();
-    fixture.consumer.isolation =
-      "workspace-linked" as PackageConsumerEvidence["isolation"];
+    Reflect.set(fixture.consumer, "isolation", "workspace-linked");
     expect(evaluate(fixture).reasons).toEqual(["unclean-consumer"]);
     fixture.consumer.isolation = "disposable-artifact-only";
     fixture.consumer.cleanup = "failed";
@@ -216,7 +227,7 @@ describe("packed package qualification", () => {
     { exports: { 0: "./index.js" } },
   ])("invalid exports map structure is unsupported %#", (change) => {
     const fixture = artifactFixture();
-    fixture.pack.manifest = { ...(fixture.pack.manifest as object), ...change };
+    fixture.pack.manifest = withManifest(fixture.pack.manifest, change);
     expect(evaluate(fixture).state).toBe("unsupported");
   });
 
@@ -226,20 +237,20 @@ describe("packed package qualification", () => {
       const fixture = artifactFixture();
       const target = `feature.js${suffix}`;
       const exports = {
-        ...(fixture.contract.entrypoints.exports as object),
+        ...withManifest(fixture.contract.entrypoints.exports, {}),
         "./feature": `./${target}`,
       };
       fixture.contract.entrypoints.exports = exports;
       fixture.contract.allowedFiles.push(target);
       fixture.pack.files.push(target);
-      fixture.pack.manifest = { ...(fixture.pack.manifest as object), exports };
+      fixture.pack.manifest = withManifest(fixture.pack.manifest, { exports });
       fixture.consumer.contractDigest =
         packageArtifactContractDigest(fixture.contract) ?? "invalid-contract";
       expect(evaluate(fixture).state).toBe("invalid");
 
       const valid = artifactFixture();
       valid.pack.manifest = {
-        ...(valid.pack.manifest as object),
+        ...withManifest(valid.pack.manifest, {}),
         exports: { ".": `./index.js${suffix}` },
       };
       expect(evaluate(valid).state).toBe("unsupported");
@@ -252,20 +263,20 @@ describe("packed package qualification", () => {
       const fixture = artifactFixture();
       const target = `${segment}/feature.js`;
       const exports = {
-        ...(fixture.contract.entrypoints.exports as object),
+        ...withManifest(fixture.contract.entrypoints.exports, {}),
         "./feature": `./${target}`,
       };
       fixture.contract.entrypoints.exports = exports;
       fixture.contract.allowedFiles.push(target);
       fixture.pack.files.push(target);
-      fixture.pack.manifest = { ...(fixture.pack.manifest as object), exports };
+      fixture.pack.manifest = withManifest(fixture.pack.manifest, { exports });
       fixture.consumer.contractDigest =
         packageArtifactContractDigest(fixture.contract) ?? "invalid-contract";
       expect(evaluate(fixture).state).toBe("invalid");
 
       const valid = artifactFixture();
       valid.pack.manifest = {
-        ...(valid.pack.manifest as object),
+        ...withManifest(valid.pack.manifest, {}),
         exports: { ".": `./${target}` },
       };
       expect(evaluate(valid).state).toBe("unsupported");
@@ -274,7 +285,7 @@ describe("packed package qualification", () => {
 
   test("malformed entrypoints cannot throw or pass", () => {
     const fixture = artifactFixture();
-    fixture.pack.manifest = { ...(fixture.pack.manifest as object), main: 1n };
+    fixture.pack.manifest = withManifest(fixture.pack.manifest, { main: 1n });
     expect(evaluate(fixture)).toMatchObject({
       reasons: ["malformed-entrypoint"],
       state: "invalid",

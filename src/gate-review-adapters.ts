@@ -1,4 +1,3 @@
-import type { AgentReviewPolicy } from "./evidence-types.ts";
 import {
   array,
   invalid,
@@ -20,9 +19,11 @@ export const parseGateReviewAdapters = (
   registry: ReviewAdapterRegistry = reviewAdapterRegistry
 ): GateReviewAdapterPolicy[] => {
   const entries = array(value, "gatePolicy.reviewAdapters");
-  if (entries.length > 0) {
-    agentReviewPolicy(evidence.agentReview, "gatePolicy.evidence.agentReview");
+  if (entries.length === 0) {
+    return [];
   }
+  const { agentReview } = evidence;
+  agentReviewPolicy(agentReview, "gatePolicy.evidence.agentReview");
   const adapters = new Set<string>();
   const reviewers = new Set<string>();
   return entries.map((entry, index) => {
@@ -44,7 +45,7 @@ export const parseGateReviewAdapters = (
     }
     const reviewer = text(source.reviewer, `${path}.reviewer`);
     if (
-      !(evidence.agentReview as AgentReviewPolicy).reviewers.some(
+      !agentReview.reviewers.some(
         (candidate) => candidate.reviewer === reviewer
       )
     ) {

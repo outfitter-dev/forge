@@ -109,7 +109,10 @@ const stateJson = (body: string) => {
     if (body[colon] !== ":") {
       continue;
     }
-    const key = JSON.parse(body.slice(start, index + 1)) as string;
+    const key: unknown = JSON.parse(body.slice(start, index + 1));
+    if (typeof key !== "string") {
+      continue;
+    }
     keys.push(key);
     if (
       (key === "has_any_findings" || key === "has_unresolved_findings") &&

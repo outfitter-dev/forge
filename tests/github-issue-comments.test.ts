@@ -18,7 +18,10 @@ const rejects = (value: unknown, path: string) => {
     parseIssueCommentPage(value);
   } catch (error) {
     expect(error).toBeInstanceOf(GitHubResponseError);
-    expect((error as GitHubResponseError).path).toBe(path);
+    if (!(error instanceof GitHubResponseError)) {
+      throw error;
+    }
+    expect(error.path).toBe(path);
     return;
   }
   throw new Error("expected unreadable comment page");
@@ -119,7 +122,18 @@ test.each([
   { path: "comments.data.repository", value: { data: { repository: null } } },
   {
     path: `${PATH}.nodes`,
-    value: commentPageResponse(null as unknown as unknown[]),
+    value: {
+      data: {
+        repository: {
+          pullRequest: {
+            comments: {
+              nodes: null,
+              pageInfo: { endCursor: null, hasNextPage: false },
+            },
+          },
+        },
+      },
+    },
   },
   { path: `${PATH}.nodes[0]`, value: commentPageResponse([null]) },
   { path: `${PATH}.pageInfo.hasNextPage`, value: commentPageResponse([], {}) },

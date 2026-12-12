@@ -6,6 +6,7 @@ import type {
 import type { GateDeps, GateJob } from "../src/gate-service/gate.ts";
 import worker from "../src/gate-service/worker-handler.ts";
 import { textBody } from "./fetch-fixtures.ts";
+import { jsonRecord, reviewQuery } from "./json-fixtures.ts";
 
 export const CANDIDATE = "c".repeat(40);
 export const HEAD = "a".repeat(40);
@@ -167,7 +168,7 @@ export const coordinatorFixture = async () => {
     if (!control.writesAvailable) {
       return new Response("unavailable", { status: 503 });
     }
-    const body = JSON.parse(textBody(init?.body)) as Record<string, unknown>;
+    const body = jsonRecord(textBody(init?.body));
     await control.beforeWrite?.(body);
     if (body.head_sha === CANDIDATE && body.conclusion === "success") {
       mappingBeforeGreen.push(
@@ -225,12 +226,9 @@ export const coordinatorFixture = async () => {
     ]);
   const prHeads = new Map<number, string>([[12, HEAD]]);
   const graphqlResponse = (init?: RequestInit): Response => {
-    const payload = JSON.parse(textBody(init?.body ?? "{}")) as {
-      query?: string;
-      variables?: { number?: number };
-    };
-    if (payload.query?.includes("ForgePullRequestReviews") === true) {
-      const number = payload.variables?.number ?? 12;
+    const payload = reviewQuery(textBody(init?.body ?? "{}"));
+    if (payload !== null) {
+      const { number } = payload;
       return Response.json({
         data: {
           repository: {

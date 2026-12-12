@@ -164,3 +164,25 @@ test.each([-1, 0, 1.5])(
     expect(new TextDecoder().decode(child.stdout)).toBe("");
   }
 );
+
+test.each([
+  { admission: { ...operatorInput.admission, pullRequest: "12" } },
+  { expectation: {} },
+  { buildNumber: 0 },
+  { artifactOrigins: ["not a URL"] },
+  { pipelineSlug: "/" },
+])(
+  "malformed collection inputs fail before capture lookup %j",
+  async (change) => {
+    expect(
+      await collectBuildkiteGateReceipt({
+        ...operatorInput,
+        ...change,
+        readToken: token,
+      })
+    ).toEqual({
+      reason: "input-invalid",
+      status: "withheld",
+    });
+  }
+);

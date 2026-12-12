@@ -53,18 +53,21 @@ afterEach(async () => {
 
 const recorder = () => {
   const bodies: unknown[] = [];
-  const fetch = ((_url: string | URL | Request, init?: RequestInit) => {
-    bodies.push(JSON.parse(textBody(init?.body)));
-    return Promise.resolve(
-      Response.json(
-        {
-          html_url: "https://github.com/example/forge/actions/runs/9",
-          workflow_run_id: 9,
-        },
-        { status: 200 }
-      )
-    );
-  }) as typeof globalThis.fetch;
+  const fetch = Object.assign(
+    (_url: string | URL | Request, init?: RequestInit) => {
+      bodies.push(JSON.parse(textBody(init?.body)));
+      return Promise.resolve(
+        Response.json(
+          {
+            html_url: "https://github.com/example/forge/actions/runs/9",
+            workflow_run_id: 9,
+          },
+          { status: 200 }
+        )
+      );
+    },
+    { preconnect: globalThis.fetch.preconnect }
+  );
   return { bodies, fetch };
 };
 
@@ -97,14 +100,24 @@ describe("forge release start", () => {
       kind: "forge-release-start",
     });
     expect(bodies).toHaveLength(1);
-    const { inputs } = bodies[0] as { inputs: Record<string, string> };
-    expect(
-      verifyReleaseDigestSignature(
-        inputs.digest ?? "",
-        inputs.signature ?? "",
-        publicPem
-      )
-    ).toBe(true);
+    const [body] = bodies;
+    if (
+      typeof body !== "object" ||
+      body === null ||
+      !("inputs" in body) ||
+      typeof body.inputs !== "object" ||
+      body.inputs === null ||
+      !("digest" in body.inputs) ||
+      typeof body.inputs.digest !== "string" ||
+      !("signature" in body.inputs) ||
+      typeof body.inputs.signature !== "string"
+    ) {
+      throw new TypeError("Expected dispatch inputs");
+    }
+    const { digest, signature } = body.inputs;
+    expect(verifyReleaseDigestSignature(digest, signature, publicPem)).toBe(
+      true
+    );
     expect(await readReleaseLedger(file("state"))).toHaveLength(1);
   });
 

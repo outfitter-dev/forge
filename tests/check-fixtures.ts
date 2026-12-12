@@ -2,6 +2,7 @@ import { constants, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { parseReceipt } from "../src/check-result-receipt.ts";
 import type { CheckReceipt, CheckSource } from "../src/check-types.ts";
 import { BASE, HEAD, REPOSITORY } from "./evidence-fixtures.ts";
 
@@ -17,6 +18,14 @@ export const source = (overrides: Partial<CheckSource> = {}): CheckSource => ({
   worktreeDigest: "9".repeat(64),
   ...overrides,
 });
+
+export const parsedReceipt = (text: string): CheckReceipt => {
+  const value = parseReceipt(new TextEncoder().encode(text));
+  if (value === null) {
+    throw new TypeError("Expected a check receipt");
+  }
+  return value;
+};
 
 /** A persisted, stable, passing run of the aggregate check on the fixture PR. */
 export const receipt = (
@@ -131,7 +140,7 @@ export const fixture = (code = "process.exit(0)"): string => {
   return root;
 };
 
-export const run = (root: string, args: string[] = []) => {
+export const runCli = (root: string, args: string[] = []) => {
   const child = Bun.spawnSync([process.execPath, cli, "check", ...args], {
     cwd: root,
     env: {
@@ -141,8 +150,12 @@ export const run = (root: string, args: string[] = []) => {
   });
   return {
     code: child.exitCode,
-    receipt: JSON.parse(child.stdout.toString()) as CheckReceipt,
     stderr: child.stderr.toString(),
     stdout: child.stdout.toString(),
   };
+};
+
+export const run = (root: string, args: string[] = []) => {
+  const result = runCli(root, args);
+  return { ...result, receipt: parsedReceipt(result.stdout) };
 };

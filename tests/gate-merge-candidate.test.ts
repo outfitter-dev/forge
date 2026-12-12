@@ -4,6 +4,7 @@ import { evaluateCommit, handleRequest } from "../src/gate-service/gate.ts";
 import type { GateDeps } from "../src/gate-service/gate.ts";
 import { mergeCandidates } from "../src/gate-service/merge-candidate.ts";
 import { textBody } from "./fetch-fixtures.ts";
+import { jsonRecord, reviewQuery } from "./json-fixtures.ts";
 
 const CANDIDATE = "c".repeat(40);
 const HEAD = "a".repeat(40);
@@ -155,18 +156,15 @@ const harness = async (reads: unknown[] = [queue()], prState = "success") => {
         );
       }
       if (input.endsWith("/graphql")) {
-        const payload = JSON.parse(textBody(init?.body ?? "{}")) as {
-          query?: string;
-          variables?: { number?: number };
-        };
-        if (payload.query?.includes("ForgePullRequestReviews") === true) {
+        const payload = reviewQuery(textBody(init?.body ?? "{}"));
+        if (payload !== null) {
           return Promise.resolve(
             Response.json({
               data: {
                 repository: {
                   pullRequest: {
                     headRefOid: HEAD,
-                    number: payload.variables?.number ?? 12,
+                    number: payload.number,
                     reviewDecision: null,
                     reviewThreads: {
                       nodes: [],
@@ -217,9 +215,7 @@ const harness = async (reads: unknown[] = [queue()], prState = "success") => {
         );
       }
       if (input.endsWith("/check-runs")) {
-        posted.push(
-          JSON.parse(textBody(init?.body)) as Record<string, unknown>
-        );
+        posted.push(jsonRecord(textBody(init?.body)));
         return Promise.resolve(Response.json({ id: posted.length }));
       }
       return Promise.resolve(new Response("unexpected", { status: 500 }));

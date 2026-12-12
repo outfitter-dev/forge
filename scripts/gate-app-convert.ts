@@ -15,6 +15,7 @@ import {
   gateAppManifest,
   manifestFormPage,
 } from "../src/gate-service/manifest.ts";
+import { parseGateApp } from "./gate-app-response.ts";
 
 const WORKER = "forge";
 const ORGANIZATION = "outfitter-dev";
@@ -100,15 +101,13 @@ if (!response.ok) {
   );
   process.exit(1);
 }
-const app = (await response.json()) as {
-  client_id: string;
-  html_url: string;
-  id: number;
-  pem: string;
-  slug: string;
-  webhook_secret: string | null;
-};
+const app = parseGateApp(await response.json());
+if (app === null) {
+  console.error("GitHub returned a malformed App conversion response.");
+  process.exit(1);
+}
 
+const { html_url: appUrl } = app;
 // GitHub issues PKCS#1; the Workers secret_key binding imports PKCS#8.
 const pkcs8 = createPrivateKey(app.pem)
   .export({ format: "der", type: "pkcs8" })
@@ -133,7 +132,7 @@ const cf = async (name: string, args: string[], value: string) => {
   );
   if ((await child.exited) !== 0) {
     console.error(
-      `cf could not set ${name}. The App exists (${app.html_url}); delete it and start again.`
+      `cf could not set ${name}. The App exists (${appUrl}); delete it and start again.`
     );
     process.exit(1);
   }
@@ -168,5 +167,5 @@ await cf(
   app.client_id
 );
 
-console.log(`Created ${app.slug} (App ID ${app.id}): ${app.html_url}`);
+console.log(`Created ${app.slug} (App ID ${app.id}): ${appUrl}`);
 console.log("Next: install it on outfitter-dev/forge only.");

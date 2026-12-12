@@ -3,7 +3,7 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { parseProjectConfig } from "../src/check-config.ts";
-import { fixture, gitFixture, run } from "./check-fixtures.ts";
+import { fixture, gitFixture, run, runCli } from "./check-fixtures.ts";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -83,9 +83,11 @@ test.each([
   { args: ["--check", "test", "--check", "typecheck"] },
   { args: ["--check", ""] },
 ])("malformed selector syntax emits input error: %j", ({ args }) => {
-  const result = run(project(), [...args]);
+  const result = runCli(project(), [...args]);
   expect(result.code).toBe(2);
-  expect(result.receipt).toMatchObject({ kind: "forge-check-input-error" });
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    kind: "forge-check-input-error",
+  });
   expect(result.stderr).not.toContain("selected-");
 });
 

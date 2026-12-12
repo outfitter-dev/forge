@@ -14,6 +14,7 @@ import {
 import { judgeStatuses, parseStatuses } from "../src/gate-service/status.ts";
 import type { StatusPolicy } from "../src/gate-service/status.ts";
 import { textBody } from "./fetch-fixtures.ts";
+import { jsonRecord, reviewQuery } from "./json-fixtures.ts";
 
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -114,17 +115,14 @@ interface Harness {
 }
 
 const graphqlResponse = (init?: RequestInit): Response => {
-  const payload = JSON.parse(textBody(init?.body ?? "{}")) as {
-    query?: string;
-    variables?: { number?: number };
-  };
-  if (payload.query?.includes("ForgePullRequestReviews") === true) {
+  const payload = reviewQuery(textBody(init?.body ?? "{}"));
+  if (payload !== null) {
     return Response.json({
       data: {
         repository: {
           pullRequest: {
             headRefOid: HEAD,
-            number: payload.variables?.number ?? 12,
+            number: payload.number,
             reviewDecision: null,
             reviewThreads: {
               nodes: [],
@@ -153,7 +151,7 @@ const harness = async (
     env?: Partial<GateEnv>;
     pulls?: unknown[];
     /** Successive reads of the pull requests; the last one repeats. */
-    pullReads?: unknown[][];
+    pullReads?: unknown[];
     statuses?: unknown[];
     /** Successive reads of the statuses; the last one repeats. */
     statusReads?: unknown[][];
@@ -232,7 +230,7 @@ const harness = async (
       return Response.json(options.pulls ?? [pull()]);
     }
     if (input === `${repo}/check-runs` && method === "POST") {
-      posted.push(JSON.parse(textBody(init?.body)) as Record<string, unknown>);
+      posted.push(jsonRecord(textBody(init?.body)));
       return Response.json({ id: 5 }, { status: 201 });
     }
     return new Response("unexpected", { status: 500 });
@@ -366,7 +364,7 @@ describe("evaluation", () => {
 
   test("a failed read after posting keeps the posted check and says so", async () => {
     const { deps, posted } = await harness({
-      pullReads: [[pull()], "boom" as unknown as unknown[]],
+      pullReads: [[pull()], "boom"],
     });
     const result = await evaluateCommit(deps, HEAD);
     expect(posted).toHaveLength(1);

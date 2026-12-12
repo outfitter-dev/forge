@@ -99,12 +99,21 @@ const sha256 = (value: unknown): value is string => isLowerHexDigest(value, 64);
 const identifier = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.trim() === value;
 
-const validAdmission = (admission: BuildkiteProjectAdmission) =>
-  JOB_ID_FIELDS.every((field) => buildkiteUuid(admission[field])) &&
+export const validBuildkiteProjectAdmission = (
+  admission: unknown
+): admission is BuildkiteProjectAdmission =>
+  isRecord(admission) &&
+  JOB_ID_FIELDS.every(
+    (field) =>
+      typeof admission[field] === "string" && buildkiteUuid(admission[field])
+  ) &&
+  typeof admission.repository === "string" &&
   /^[\w.-]+\/[\w.-]+$/u.test(admission.repository) &&
   Number.isSafeInteger(admission.pullRequest) &&
-  admission.pullRequest > 0 &&
+  Number(admission.pullRequest) > 0 &&
+  typeof admission.head === "string" &&
   fullCommit(admission.head) &&
+  typeof admission.base === "string" &&
   fullCommit(admission.base);
 
 const matchingSource = (
@@ -115,16 +124,20 @@ const matchingSource = (
   source.head === admission.head &&
   source.base === admission.base;
 
-const validExpectation = (
-  expectation: BuildkiteProjectExpectation | null
+const validRuntime = (value: unknown) =>
+  isRecord(value) && RUNTIME_FIELDS.every((key) => identifier(value[key]));
+const validChecks = (value: unknown) =>
+  isRecord(value) &&
+  VERIFICATION_GATES.every((gate) => identifier(value[gate]));
+
+export const validBuildkiteProjectExpectation = (
+  expectation: unknown
 ): expectation is BuildkiteProjectExpectation =>
   isRecord(expectation) &&
   sha256(expectation.commandDigest) &&
   sha256(expectation.configDigest) &&
-  isRecord(expectation.runtime) &&
-  RUNTIME_FIELDS.every((key) => identifier(expectation.runtime[key])) &&
-  isRecord(expectation.checks) &&
-  VERIFICATION_GATES.every((gate) => identifier(expectation.checks[gate])) &&
+  validRuntime(expectation.runtime) &&
+  validChecks(expectation.checks) &&
   isRecord(expectation.provenance) &&
   identifier(expectation.provenance.producer) &&
   sha256(expectation.provenance.runtimeFingerprint);
@@ -167,7 +180,7 @@ const readReceipt = (
   ) {
     return { reason: "receipt-subject-mismatch", verified: false };
   }
-  if (!validExpectation(expectation)) {
+  if (!validBuildkiteProjectExpectation(expectation)) {
     return { checks: [], reason: "expectation-unavailable", verified: true };
   }
   if (!matchingExecution(receipt, expectation)) {
@@ -202,7 +215,7 @@ export const verifyBuildkiteProjectReceipt = ({
   bytes: Uint8Array | null;
   expectation: BuildkiteProjectExpectation | null;
 }): ProjectReceiptResult => {
-  if (!validAdmission(admission)) {
+  if (!validBuildkiteProjectAdmission(admission)) {
     return { reason: "admission-invalid", verified: false };
   }
   if (

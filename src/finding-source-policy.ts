@@ -59,6 +59,22 @@ const uniqueStrings = (
   return entries.toSorted();
 };
 
+const uniqueChoices = <T extends string>(
+  value: unknown,
+  path: string,
+  allowed: readonly T[]
+): T[] => {
+  const entries = array(value, path).map((entry, index) => {
+    const item = text(entry, `${path}[${index}]`);
+    choice(item, `${path}[${index}]`, allowed);
+    return item;
+  });
+  if (new Set(entries).size !== entries.length) {
+    invalid(path, "expected unique entries");
+  }
+  return entries.toSorted();
+};
+
 /** Validates before source reads, including when a direct collector caller passes a normalized policy. */
 export const parseFindingSourcesPolicy = (
   value: unknown,
@@ -89,7 +105,7 @@ export const parseFindingSourcesPolicy = (
       ]);
       const reviewer = text(source.reviewer, `${at}.reviewer`);
       count(source.accountId, `${at}.accountId`);
-      const accountId = source.accountId as number;
+      const { accountId } = source;
       if (accountId === 0 || accounts.has(accountId)) {
         invalid(`${at}.accountId`, "expected a unique positive account ID");
       }
@@ -97,7 +113,7 @@ export const parseFindingSourcesPolicy = (
         invalid(`${at}.reviewer`, "expected a unique reporting identity");
       }
       choice(source.actorType, `${at}.actorType`, ["Bot"]);
-      const formats = uniqueStrings(
+      const formats = uniqueChoices(
         source.formats,
         `${at}.formats`,
         FINDING_FORMATS
@@ -105,7 +121,7 @@ export const parseFindingSourcesPolicy = (
       if (!formats.includes("github-thread-v1")) {
         invalid(`${at}.formats`, "native thread collection is required");
       }
-      const surfaces = uniqueStrings(
+      const surfaces = uniqueChoices(
         source.surfaces,
         `${at}.surfaces`,
         FINDING_SURFACES
@@ -116,10 +132,11 @@ export const parseFindingSourcesPolicy = (
           "all supported reporting surfaces are required"
         );
       }
-      choice(source.externalCoverage, `${at}.externalCoverage`, [
+      const { externalCoverage } = source;
+      choice(externalCoverage, `${at}.externalCoverage`, [
         "qualified",
         "unknown",
-      ]);
+      ] as const);
       const qualificationRef =
         source.qualificationRef === null
           ? null
@@ -138,12 +155,11 @@ export const parseFindingSourcesPolicy = (
       return {
         accountId,
         actorType: "Bot" as const,
-        externalCoverage:
-          source.externalCoverage as FindingSource["externalCoverage"],
-        formats: formats as FindingSource["formats"],
+        externalCoverage,
+        formats,
         qualificationRef,
         reviewer,
-        surfaces: surfaces as FindingSource["surfaces"],
+        surfaces,
       };
     })
     .toSorted((left, right) => left.accountId - right.accountId);
@@ -151,7 +167,7 @@ export const parseFindingSourcesPolicy = (
     invalid(`${path}.sources`, "expected at least one reporting source");
   }
   const config = {
-    policyRevision: root.policyRevision as string,
+    policyRevision: text(root.policyRevision, `${path}.policyRevision`),
     resolution: "github-native" as const,
     sources,
     unqualifiedSources: uniqueStrings(

@@ -15,6 +15,14 @@ const completeNodes = (value: unknown): Record<string, unknown>[] => {
   return value.nodes;
 };
 
+const isReviewDecision = (
+  value: unknown
+): value is null | "APPROVED" | "CHANGES_REQUESTED" | "REVIEW_REQUIRED" =>
+  value === null ||
+  value === "APPROVED" ||
+  value === "CHANGES_REQUESTED" ||
+  value === "REVIEW_REQUIRED";
+
 const queueEntries = (queue: unknown) => {
   if (queue === null) {
     return [];
@@ -55,11 +63,8 @@ const subjectReady = (pull: Record<string, unknown>, tip: string) => {
   const threads = completeNodes(pull.reviewThreads).map((thread) =>
     flag(thread.isResolved, "thread.isResolved")
   );
-  if (
-    ![null, "APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"].includes(
-      pull.reviewDecision as string | null
-    )
-  ) {
+  const { reviewDecision } = pull;
+  if (!isReviewDecision(reviewDecision)) {
     throw new Error("admission-queue-unreadable");
   }
   return (
@@ -68,9 +73,8 @@ const subjectReady = (pull: Record<string, unknown>, tip: string) => {
     pull.baseRefOid === tip &&
     !labels.includes("forge:hold") &&
     threads.every(Boolean) &&
-    !["CHANGES_REQUESTED", "REVIEW_REQUIRED"].includes(
-      pull.reviewDecision as string
-    )
+    reviewDecision !== "CHANGES_REQUESTED" &&
+    reviewDecision !== "REVIEW_REQUIRED"
   );
 };
 
@@ -125,7 +129,9 @@ export const parseAdmissionQueue = (body: unknown, number: number) => {
   }
   const merged = flag(pull.merged, "pull.merged");
   if (
-    !["OPEN", "CLOSED", "MERGED"].includes(pull.state as string) ||
+    (pull.state !== "OPEN" &&
+      pull.state !== "CLOSED" &&
+      pull.state !== "MERGED") ||
     merged !== (pull.state === "MERGED")
   ) {
     throw new Error("admission-queue-unreadable");

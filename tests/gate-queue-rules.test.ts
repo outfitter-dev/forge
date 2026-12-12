@@ -9,6 +9,7 @@ import {
   coordinatorFixture,
   REPOSITORY,
 } from "./gate-coordinator-fixture.ts";
+import { optionalRecord } from "./json-fixtures.ts";
 
 const rule = (build: unknown = 1, merge: unknown = 1) => ({
   parameters: { max_entries_to_build: build, max_entries_to_merge: merge },
@@ -270,15 +271,16 @@ test.each([undefined, {}, { oid: "invalid" }])(
       if (!input.endsWith("/graphql")) {
         return response;
       }
-      const body = (await response.json()) as {
-        data: {
-          repository: {
-            mergeQueue: { entries: { nodes: { headCommit: unknown }[] } };
-          };
-        };
-      };
-      const [entry] = body.data.repository.mergeQueue.entries.nodes;
-      if (entry === undefined) {
+      const body = optionalRecord(await response.json());
+      const data = optionalRecord(body.data);
+      const repository = optionalRecord(data.repository);
+      const mergeQueue = optionalRecord(repository.mergeQueue);
+      const entries = optionalRecord(mergeQueue.entries);
+      if (!Array.isArray(entries.nodes)) {
+        throw new TypeError("Fixture entries missing");
+      }
+      const entry = optionalRecord(entries.nodes[0]);
+      if (Object.keys(entry).length === 0) {
         throw new Error("Fixture entry missing");
       }
       entry.headCommit = headCommit;

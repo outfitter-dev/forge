@@ -86,8 +86,8 @@ const attempt = async <T>(read: () => Promise<T>): Promise<T> => {
   }
 };
 
-const positiveInteger = (value: number): boolean =>
-  Number.isSafeInteger(value) && value > 0;
+const positiveInteger = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 
 /** Printable ASCII with no space at either end, so one spelling means one label. */
 const HOLD_LABEL = /^[!-~](?:[ -~]*[!-~])?$/u;
@@ -122,7 +122,7 @@ const validRequest = (
         "maxCommentPages",
         "findingsComplete",
       ]);
-      if (!positiveInteger(config.maxCommentPages as number)) {
+      if (!positiveInteger(config.maxCommentPages)) {
         return false;
       }
       if (Object.hasOwn(config, "findingsComplete")) {

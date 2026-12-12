@@ -5,6 +5,7 @@ import { FORGE_ADMISSION_POLICY } from "../src/forge-admission-policy.ts";
 import { admissionObservation } from "./admission-rehearsal-fixtures.ts";
 import { textBody } from "./fetch-fixtures.ts";
 import { BASE, HEAD } from "./github-fixtures.ts";
+import { fixtureRecord, jsonRecord, optionalRecord } from "./json-fixtures.ts";
 
 const response = (body: unknown) =>
   Promise.resolve(
@@ -15,12 +16,11 @@ const response = (body: unknown) =>
 
 export const admissionGitHubFixture = () => {
   const observation = admissionObservation();
-  const pull = structuredClone(observation.pullRequest) as {
-    base: { repo: { full_name: string } };
-    head: { repo: { full_name: string } };
-  };
-  pull.base.repo.full_name = FORGE_ADMISSION_POLICY.repository;
-  pull.head.repo.full_name = FORGE_ADMISSION_POLICY.repository;
+  const pull = fixtureRecord(structuredClone(observation.pullRequest));
+  const pullBase = fixtureRecord(pull.base);
+  const pullHead = fixtureRecord(pull.head);
+  fixtureRecord(pullBase.repo).full_name = FORGE_ADMISSION_POLICY.repository;
+  fixtureRecord(pullHead.repo).full_name = FORGE_ADMISSION_POLICY.repository;
   const queues: { id: string; pullRequest: { number: number } }[] = [];
   let limits = [1, 1];
   let app = FORGE_ADMISSION_POLICY.forgeAppId;
@@ -40,15 +40,11 @@ export const admissionGitHubFixture = () => {
   let strict = true;
   let threadRule = true;
   const requests: { url: string; init: RequestInit }[] = [];
-  const threadBody = structuredClone(observation.threads?.body) as {
-    data: {
-      repository: {
-        nameWithOwner: string;
-        pullRequest: Record<string, unknown>;
-      };
-    };
-  };
-  threadBody.data.repository.nameWithOwner = FORGE_ADMISSION_POLICY.repository;
+  const threadBody = fixtureRecord(structuredClone(observation.threads?.body));
+  const threadData = fixtureRecord(threadBody.data);
+  const threadRepository = fixtureRecord(threadData.repository);
+  const threadPull = fixtureRecord(threadRepository.pullRequest);
+  threadRepository.nameWithOwner = FORGE_ADMISSION_POLICY.repository;
   const pullState = () => {
     if (merged) {
       return "MERGED";
@@ -110,11 +106,11 @@ export const admissionGitHubFixture = () => {
     );
     expect(init.redirect).toBe("error");
     if (url.endsWith("/graphql")) {
-      const body = JSON.parse(textBody(init.body)) as {
-        query: string;
-        variables: { input?: { clientMutationId: string } };
-      };
-      if (body.query.startsWith("mutation")) {
+      const body = jsonRecord(textBody(init.body));
+      const query = typeof body.query === "string" ? body.query : "";
+      const variables = optionalRecord(body.variables);
+      const mutationInput = optionalRecord(variables.input);
+      if (query.startsWith("mutation")) {
         mutations += 1;
         if (mutationResponseLost) {
           throw new Error("fixture-secret-transport-body");
@@ -122,13 +118,13 @@ export const admissionGitHubFixture = () => {
         return response({
           data: {
             enqueuePullRequest: {
-              clientMutationId: body.variables.input?.clientMutationId,
+              clientMutationId: mutationInput.clientMutationId,
               mergeQueueEntry: { id: "queued-12" },
             },
           },
         });
       }
-      if (body.query.includes("ForgeAdmissionThreads")) {
+      if (query.includes("ForgeAdmissionThreads")) {
         return response(threadBody);
       }
       return response(queueBody());
@@ -276,10 +272,8 @@ export const admissionGitHubFixture = () => {
       threadRule = value;
     },
     setThreadsIncomplete: () => {
-      const raw = threadBody.data.repository.pullRequest.reviewThreads as {
-        pageInfo: { hasNextPage: boolean };
-      };
-      raw.pageInfo.hasNextPage = true;
+      const reviewThreads = fixtureRecord(threadPull.reviewThreads);
+      fixtureRecord(reviewThreads.pageInfo).hasNextPage = true;
     },
   };
 };

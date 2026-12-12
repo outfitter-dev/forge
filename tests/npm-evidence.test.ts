@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import { classifyNpmPublishResult, evaluateNpmEvidence } from "../src/index.ts";
-import type { NpmRegistryRead } from "../src/index.ts";
 import {
   fixtureDist,
   found,
@@ -184,12 +183,14 @@ describe("npm immutable evidence", () => {
   });
 
   test("malformed transport result and invalid expectation fail closed", () => {
+    const malformed = found();
+    for (const key of Object.keys(malformed)) {
+      if (key !== "status") {
+        Reflect.deleteProperty(malformed, key);
+      }
+    }
     expect(
-      evaluateNpmEvidence(
-        publication(),
-        { status: "ok" } as unknown as NpmRegistryRead,
-        npmPolicy()
-      ).state
+      evaluateNpmEvidence(publication(), malformed, npmPolicy()).state
     ).toBe("invalid");
     expect(
       evaluateNpmEvidence(

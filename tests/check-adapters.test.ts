@@ -16,9 +16,30 @@ import { cli, fixture, gitFixture } from "./check-fixtures.ts";
 
 const roots: string[] = [];
 const source = path.resolve(import.meta.dir, "..");
-const manifest = JSON.parse(
+const isStringRecord = (value: unknown): value is Record<string, string> =>
+  typeof value === "object" &&
+  value !== null &&
+  Object.values(value).every((entry) => typeof entry === "string");
+const isStringList = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.every((entry: unknown) => typeof entry === "string");
+const parsedManifest: unknown = JSON.parse(
   readFileSync(path.join(source, "package.json"), "utf-8")
-) as { scripts: Record<string, string>; trustedDependencies: string[] };
+);
+if (
+  typeof parsedManifest !== "object" ||
+  parsedManifest === null ||
+  !("scripts" in parsedManifest) ||
+  !isStringRecord(parsedManifest.scripts) ||
+  !("trustedDependencies" in parsedManifest) ||
+  !isStringList(parsedManifest.trustedDependencies)
+) {
+  throw new TypeError("Expected the package manifest");
+}
+const manifest = {
+  scripts: parsedManifest.scripts,
+  trustedDependencies: parsedManifest.trustedDependencies,
+};
 afterEach(() => {
   for (const root of roots.splice(0)) {
     rmSync(root, { force: true, recursive: true });

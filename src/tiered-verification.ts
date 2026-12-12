@@ -164,6 +164,26 @@ export type TieredChecksEvaluation =
     }
   | TieredChecksValidatedEvaluation;
 
+const validatedTieredInput = (
+  value: unknown
+): value is EvaluateTieredChecksInput => {
+  const root = object(value, "tieredInput", [
+    "checks",
+    "subject",
+    "policy",
+    "verificationProducer",
+    "lane",
+    "path",
+  ]);
+  validateTieredChecks(root.checks, "tieredInput.checks");
+  validateSubject(root.subject, "tieredInput.subject");
+  validateVerificationTierPolicy(root.policy, "tieredInput.policy");
+  producer(root.verificationProducer, "tieredInput.verificationProducer");
+  choice(root.lane, "tieredInput.lane", VERIFICATION_LANES);
+  text(root.path, "tieredInput.path");
+  return true;
+};
+
 /** Internal helper for callers that already ran `validateEvidenceInput`. */
 export const evaluateTieredChecksValidated = ({
   checks,
@@ -300,22 +320,15 @@ export const evaluateTieredChecks = (
   input: unknown
 ): TieredChecksEvaluation => {
   try {
-    const cloned = structuredClone(input);
-    const root = object(cloned, "tieredInput", [
-      "checks",
-      "subject",
-      "policy",
-      "verificationProducer",
-      "lane",
-      "path",
-    ]);
-    validateTieredChecks(root.checks, "tieredInput.checks");
-    validateSubject(root.subject, "tieredInput.subject");
-    validateVerificationTierPolicy(root.policy, "tieredInput.policy");
-    producer(root.verificationProducer, "tieredInput.verificationProducer");
-    choice(root.lane, "tieredInput.lane", VERIFICATION_LANES);
-    text(root.path, "tieredInput.path");
-    return evaluateTieredChecksValidated(cloned as EvaluateTieredChecksInput);
+    const cloned: unknown = structuredClone(input);
+    if (!validatedTieredInput(cloned)) {
+      return {
+        eligible: false,
+        issues: [{ message: "expected validated input", path: "input" }],
+        status: "invalid",
+      };
+    }
+    return evaluateTieredChecksValidated(cloned);
   } catch (error) {
     if (error instanceof InvalidEvidenceError) {
       return { eligible: false, issues: [error.issue], status: "invalid" };

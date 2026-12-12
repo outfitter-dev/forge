@@ -4,20 +4,11 @@ import {
   evaluateGeneratedReleaseDiff,
   generatedReleaseDiffPolicyDigest,
 } from "../src/index.ts";
-import type {
-  GeneratedReleaseDiffEvidence,
-  GeneratedReleaseDiffPolicy,
-  GeneratedReleaseDiffSubject,
-} from "../src/index.ts";
 import {
   diffEvidence,
   diffPolicy,
   diffSubject,
 } from "./generated-release-diff-fixtures.ts";
-
-const unsafePolicy = (value: unknown) => value as GeneratedReleaseDiffPolicy;
-const unsafeEvidence = (value: unknown) =>
-  value as GeneratedReleaseDiffEvidence;
 
 const sparseList = () => {
   const values: unknown[] = [];
@@ -49,13 +40,15 @@ test.each([
   { ...diffPolicy, packages: [{ ...diffPolicy.packages[0], name: "" }] },
   { ...diffPolicy, repository: "repository-without-owner" },
 ])("rejects malformed or ambiguous policy %#", (value) => {
-  expect(generatedReleaseDiffPolicyDigest(unsafePolicy(value))).toBeNull();
   expect(
-    evaluateGeneratedReleaseDiff(
+    Reflect.apply(generatedReleaseDiffPolicyDigest, undefined, [value])
+  ).toBeNull();
+  expect(
+    Reflect.apply(evaluateGeneratedReleaseDiff, undefined, [
       diffSubject,
-      unsafePolicy(value),
-      diffEvidence()
-    )
+      value,
+      diffEvidence(),
+    ])
   ).toMatchObject({
     binding: null,
     decision: "block",
@@ -116,8 +109,15 @@ test.each([
   },
 ])("rejects malformed, duplicate or unbounded evidence %#", (value) => {
   expect(
-    evaluateGeneratedReleaseDiff(diffSubject, diffPolicy, unsafeEvidence(value))
-  ).toMatchObject({ decision: "block", diagnostics: ["invalid-evidence"] });
+    Reflect.apply(evaluateGeneratedReleaseDiff, undefined, [
+      diffSubject,
+      diffPolicy,
+      value,
+    ])
+  ).toMatchObject({
+    decision: "block",
+    diagnostics: ["invalid-evidence"],
+  });
 });
 
 test.each([
@@ -128,11 +128,11 @@ test.each([
   { ...diffSubject, unknown: true },
 ])("rejects invalid subject %#", (value) => {
   expect(
-    evaluateGeneratedReleaseDiff(
-      value as GeneratedReleaseDiffSubject,
+    Reflect.apply(evaluateGeneratedReleaseDiff, undefined, [
+      value,
       diffPolicy,
-      diffEvidence()
-    )
+      diffEvidence(),
+    ])
   ).toMatchObject({
     binding: null,
     decision: "block",

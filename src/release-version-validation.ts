@@ -19,27 +19,43 @@ const tag = (value: unknown): value is string =>
   value !== "x" &&
   !/\s/u.test(value) &&
   /^[a-z]+(?:-[a-z]+)*$/u.test(value);
-const validPolicy = (value: ReleaseVersionPolicy): boolean =>
+const validChannel = (
+  value: unknown
+): value is ReleaseVersionPolicy["prereleaseTags"][number] =>
+  record(value) &&
+  only(value, ["identifier", "tag"]) &&
+  tag(value.identifier) &&
+  tag(value.tag);
+const validChannels = (
+  channels: unknown,
+  stableTag: string
+): channels is ReleaseVersionPolicy["prereleaseTags"] => {
+  if (!Array.isArray(channels) || channels.length > 100) {
+    return false;
+  }
+  const identifiers = new Set<string>();
+  for (const channel of channels) {
+    if (
+      !validChannel(channel) ||
+      channel.tag === stableTag ||
+      identifiers.has(channel.identifier)
+    ) {
+      return false;
+    }
+    identifiers.add(channel.identifier);
+  }
+  return true;
+};
+export const validVersionPolicy = (
+  value: unknown
+): value is ReleaseVersionPolicy =>
   record(value) &&
   only(value, ["stableTag", "prereleaseTags"]) &&
   tag(value.stableTag) &&
-  Array.isArray(value.prereleaseTags) &&
-  value.prereleaseTags.length <= 100 &&
-  [...value.prereleaseTags].every(
-    (entry) =>
-      record(entry) &&
-      only(entry, ["identifier", "tag"]) &&
-      tag(entry.identifier) &&
-      tag(entry.tag) &&
-      entry.tag !== value.stableTag
-  ) &&
-  new Set(value.prereleaseTags.map((entry) => entry.identifier)).size ===
-    value.prereleaseTags.length;
+  validChannels(value.prereleaseTags, value.stableTag);
 
-export const releaseVersionPolicyDigest = (
-  policy: ReleaseVersionPolicy
-): string | null => {
-  if (!validPolicy(policy)) {
+export const releaseVersionPolicyDigest = (policy: unknown): string | null => {
+  if (!validVersionPolicy(policy)) {
     return null;
   }
   const serialized = JSON.stringify(policy, (_key, value: unknown) =>
@@ -56,7 +72,9 @@ export const releaseVersionPolicyDigest = (
 
 const boundedVersion = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= 256;
-export const validVersionInput = (value: ReleaseVersionInput): boolean =>
+export const validVersionInput = (
+  value: unknown
+): value is ReleaseVersionInput =>
   record(value) &&
   only(value, ["previousVersion", "version", "tag"]) &&
   boundedVersion(value.previousVersion) &&

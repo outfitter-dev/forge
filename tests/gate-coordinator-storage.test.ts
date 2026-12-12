@@ -10,6 +10,7 @@ import {
   multiRepoBaseEnv,
   signedMultiRepoWebhook,
 } from "./gate-multi-repo-fixtures.ts";
+import { jsonRecord } from "./json-fixtures.ts";
 
 describe("GateCoordinator storage failure recovery", () => {
   test("logs repository and recovers tail when store.read throws during drain", async () => {
@@ -144,9 +145,7 @@ describe("GateCoordinator storage failure recovery", () => {
         { waitUntil: () => {} }
       );
       expect(response.status).toBe(503);
-      const parsed = captured.map(
-        (entry) => JSON.parse(entry) as Record<string, unknown>
-      );
+      const parsed = captured.map(jsonRecord);
       expect(
         hasLog(parsed, {
           event: "gate.dispatch-failed",

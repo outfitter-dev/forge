@@ -72,10 +72,4 @@ export default defineConfig({
       },
     },
   ],
-  rules: {
-    // Type-aware rules the Ropes preset turns on and Forge does not pass yet.
-    // FOR-98 records each rule's findings at adoption and turns them back on
-    // one rule at a time.
-    "typescript/no-unsafe-type-assertion": "off",
-  },
 });
