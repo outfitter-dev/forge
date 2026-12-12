@@ -358,7 +358,7 @@ describe("untrusted object shapes", () => {
   });
 
   test("accepts a null-prototype authorization", () => {
-    const bare = Object.assign(Object.create(null), authorization());
+    const bare: unknown = Object.assign(Object.create(null), authorization());
     expect(releaseAuthorizationDigest(bare)).toBe(digest());
   });
 });

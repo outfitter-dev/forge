@@ -1,6 +1,7 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 
+import { parseReviewLedgerEntry } from "../src/review-ledger-entry.ts";
 import {
   finding,
   nativeResolution,
@@ -92,7 +93,9 @@ const resolvedFinding = () =>
   });
 const seedHistory = (ws: ReturnType<typeof workspace>, entries: unknown[]) => {
   seedLedger(ws);
-  const entry = JSON.parse(ledgerText(ws));
+  const entry = structuredClone(
+    parseReviewLedgerEntry(JSON.parse(ledgerText(ws)))
+  );
   writeFileSync(
     ws.ledgerFile,
     JSON.stringify({

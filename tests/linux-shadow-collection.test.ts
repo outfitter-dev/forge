@@ -17,6 +17,7 @@ import {
 } from "../qualification/linux-shadow/provider.ts";
 import { digest } from "../src/check-config.ts";
 import { freezeCheckPlan } from "../src/check-plan.ts";
+import { parseReceipt } from "../src/check-result-receipt.ts";
 import {
   checkResultsFixture,
   BASE,
@@ -68,7 +69,11 @@ const collection = (): ShadowCollection => {
     ) {
       throw new Error("Incomplete fixture");
     }
-    const receipt = JSON.parse(new TextDecoder().decode(prior.receiptBytes));
+    const receiptValue = parseReceipt(prior.receiptBytes);
+    if (receiptValue === null) {
+      throw new TypeError("Expected a check receipt");
+    }
+    const receipt = structuredClone(receiptValue);
     const jobId = uuid(index + 10);
     receipt.configBefore = admission.plan.configDigest;
     receipt.configAfter = admission.plan.configDigest;

@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import type { ReviewFinding } from "../src/evidence-types.ts";
 import { gateExitCode } from "../src/gate-document.ts";
+import { parseReviewLedgerEntry } from "../src/review-ledger-entry.ts";
 import { runGate } from "../src/run-gate.ts";
 import { LOCAL } from "./agent-review-fixtures.ts";
 import { fetchUrl, textBody } from "./fetch-fixtures.ts";
@@ -90,8 +91,9 @@ test.each(["same-report", "wrong-actor", "wrong-native-reference"] as const)(
       }
     );
     expect(legacy.exitCode).toBe(1);
-    const before: ReviewFinding[] = JSON.parse(ledgerText(ws)).reviewFindings
-      .findings;
+    const rawBefore: unknown = JSON.parse(ledgerText(ws));
+    const before: ReviewFinding[] =
+      parseReviewLedgerEntry(rawBefore).reviewFindings.findings;
     expect(before).toHaveLength(1);
     const [original] = before;
     if (original === undefined) {
@@ -157,8 +159,9 @@ test.each(["same-report", "wrong-actor", "wrong-native-reference"] as const)(
     expect(gateExitCode(document), JSON.stringify(document)).toBe(
       mode === "same-report" ? 0 : 1
     );
-    const after: ReviewFinding[] = JSON.parse(ledgerText(ws)).reviewFindings
-      .findings;
+    const rawAfter: unknown = JSON.parse(ledgerText(ws));
+    const after: ReviewFinding[] =
+      parseReviewLedgerEntry(rawAfter).reviewFindings.findings;
     const retained = after.find(({ id }) => id === original.id);
     expect(retained).toBeDefined();
     if (retained === undefined) {

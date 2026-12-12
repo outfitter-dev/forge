@@ -25,20 +25,28 @@ const outputRoot = path.join(root, "output");
 const captureRoot = path.join(root, "capture");
 mkdirSync(outputRoot, { mode: 0o700 });
 mkdirSync(captureRoot, { mode: 0o700 });
-writeFileSync(
-  config,
-  JSON.stringify({
-    admission: { jobId: "00000000-0000-4000-8000-000000000001" },
-    artifactOrigins: ["https://artifact.example"],
-    artifactPath: "receipt.json",
-    buildNumber: 1,
-    captureRoot,
-    expectation: null,
-    organizationSlug: "example",
-    outputRoot,
-    pipelineSlug: "forge",
-  })
-);
+const operatorInput = {
+  admission: {
+    base: "b".repeat(40),
+    buildId: "00000000-0000-4000-8000-000000000002",
+    head: "a".repeat(40),
+    jobId: "00000000-0000-4000-8000-000000000001",
+    organizationId: "00000000-0000-4000-8000-000000000003",
+    pipelineId: "00000000-0000-4000-8000-000000000004",
+    pullRequest: 12,
+    queueId: "00000000-0000-4000-8000-000000000005",
+    repository: "example/forge",
+  },
+  artifactOrigins: ["https://artifact.example"],
+  artifactPath: "receipt.json",
+  buildNumber: 1,
+  captureRoot,
+  expectation: null,
+  organizationSlug: "example",
+  outputRoot,
+  pipelineSlug: "forge",
+};
+writeFileSync(config, JSON.stringify(operatorInput));
 afterAll(() => {
   rmSync(root, { force: true, recursive: true });
 });
@@ -81,9 +89,8 @@ test("public output directories are refused before collection", async () => {
   const publicRoot = path.join(root, "public");
   mkdirSync(publicRoot, { mode: 0o755 });
   chmodSync(publicRoot, 0o755);
-  const supplied = JSON.parse(await Bun.file(config).text());
   const input: GateReceiptCollectionInput = {
-    ...supplied,
+    ...operatorInput,
     outputRoot: publicRoot,
     readToken: token,
   };

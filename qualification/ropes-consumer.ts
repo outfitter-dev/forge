@@ -63,12 +63,20 @@ process.exitCode=exitCodeOf(result.value);
 `
 );
 writeFileSync(path.join(root, "mise.toml"), '[tools]\n"ast-grep" = "0.51.3"\n');
-const cliManifest = JSON.parse(
+const cliManifest: unknown = JSON.parse(
   readFileSync(
     path.join(import.meta.dir, "../node_modules/@ropes/cli/package.json"),
     "utf-8"
   )
 );
+if (
+  typeof cliManifest !== "object" ||
+  cliManifest === null ||
+  !("version" in cliManifest) ||
+  typeof cliManifest.version !== "string"
+) {
+  throw new TypeError("Ropes CLI manifest must declare a version");
+}
 const facts = JSON.stringify({
   dependencies: { typescript: "5.0.4" },
   devDependencies: { "@ropes/cli": cliManifest.version },

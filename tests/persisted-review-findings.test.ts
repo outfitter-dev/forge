@@ -99,7 +99,9 @@ test("legacy finding history stays unknown through read, collection and canonica
   expect(await replaceReviewLedger(place, before, result.ledger)).toBe(
     "stored"
   );
-  const stored = JSON.parse(readFileSync(file(place.directory), "utf-8"));
+  const stored = parseReviewLedgerEntry(
+    JSON.parse(readFileSync(file(place.directory), "utf-8"))
+  );
   expect(stored.reviewFindings).toEqual(UNKNOWN);
   expect(Object.keys(stored).toSorted()).toEqual([
     "observedRevision",

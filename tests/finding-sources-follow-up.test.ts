@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { gateExitCode } from "../src/gate-document.ts";
 import type { GateOutputDocument } from "../src/gate-output.ts";
 import type { ReviewCollectionState } from "../src/review-collection-types.ts";
+import { parseReviewLedgerEntry } from "../src/review-ledger-entry.ts";
 import { runGate } from "../src/run-gate.ts";
 import { HOSTED, LOCAL } from "./agent-review-fixtures.ts";
 import { fetchUrl, textBody } from "./fetch-fixtures.ts";
@@ -165,7 +166,9 @@ test.each([
         policy
       ).exitCode
     ).toBe(1);
-    const [retained] = JSON.parse(ledgerText(ws)).reviewFindings.findings;
+    const retainedEntry: unknown = JSON.parse(ledgerText(ws));
+    const [retained] =
+      parseReviewLedgerEntry(retainedEntry).reviewFindings.findings;
     if (retained === undefined) {
       throw new Error(ledgerText(ws));
     }
@@ -288,7 +291,12 @@ test.each([
         passing
       );
     }
-    const [persisted] = JSON.parse(ledgerText(ws)).reviewFindings.findings;
+    const persistedEntry: unknown = JSON.parse(ledgerText(ws));
+    const [persisted] =
+      parseReviewLedgerEntry(persistedEntry).reviewFindings.findings;
+    if (persisted === undefined) {
+      throw new Error("Expected a persisted finding");
+    }
     expect(persisted.id).toBe(retained.id);
     expect(persisted.resolution?.kind ?? null).toBe(
       linked ? "follow-up-review" : null

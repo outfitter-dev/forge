@@ -26,8 +26,13 @@ const path = (value: unknown): value is string =>
   value
     .split("/")
     .every((part) => part !== "" && part !== "." && part !== "..");
-const list = <T>(value: unknown, valid: (item: T) => boolean): value is T[] =>
-  Array.isArray(value) && value.length <= 10_000 && [...value].every(valid);
+const list = <T>(
+  value: unknown,
+  valid: (item: unknown) => item is T
+): value is T[] =>
+  Array.isArray(value) &&
+  value.length <= 10_000 &&
+  Array.from(value, (item: unknown) => item).every(valid);
 const unique = (values: string[]) => new Set(values).size === values.length;
 const sha = (value: unknown) =>
   typeof value === "string" && /^[a-f0-9]{40}$/u.test(value);
@@ -51,7 +56,9 @@ export const validDiffSubject = (value: GeneratedReleaseDiffSubject): boolean =>
   sha(value.validatorSha) &&
   text(value.runtime);
 
-const validPackage = (value: GeneratedReleaseDiffPolicy["packages"][number]) =>
+const validPackage = (
+  value: unknown
+): value is GeneratedReleaseDiffPolicy["packages"][number] =>
   record(value) &&
   only(value, ["name", "manifestPath", "changelogPath"]) &&
   text(value.name) &&
@@ -114,7 +121,7 @@ export const validDiffEvidence = (
   ) &&
   list(
     value.files,
-    (file: GeneratedReleaseDiffEvidence["files"][number]) =>
+    (file: unknown): file is GeneratedReleaseDiffEvidence["files"][number] =>
       record(file) &&
       only(file, ["path", "status"]) &&
       path(file.path) &&

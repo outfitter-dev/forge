@@ -219,7 +219,12 @@ test("scoped mode rejects copied supplied clean attempts before authenticated re
 test("a competing ledger replacement refuses the complete result without evaluating", () => {
   const ws = workspace();
   seedLedger(ws);
-  const concurrent = JSON.parse(ledgerText(ws));
+  const concurrent = structuredClone(
+    parseReviewLedgerEntry(JSON.parse(ledgerText(ws)))
+  );
+  if (concurrent.observedRevision === null) {
+    throw new Error("Expected a seeded observed revision");
+  }
   concurrent.observedRevision.observedAt = "2024-01-01T00:00:01Z";
   const replacement = JSON.stringify(concurrent);
   const ran = run(ws, gateArgs(ws, { policy: scopedPolicy(), review: null }), {

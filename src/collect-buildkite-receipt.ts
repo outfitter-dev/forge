@@ -70,7 +70,7 @@ const selectedJob = (
   }
   // The default build API excludes retried executions. Never choose a success
   // from history or select a winner among parallel/matrix/duplicate step jobs.
-  const jobs = build.jobs.filter(
+  const jobs = Array.from(build.jobs, (job: unknown) => job).filter(
     (job) => isRecord(job) && job.step_key === BUILDKITE_PROJECT_STEP
   );
   const [job] = jobs;

@@ -23,6 +23,7 @@ import {
   receipt,
 } from "./gate-fixtures.ts";
 import type { GateScript } from "./gate-fixtures.ts";
+import { jsonValue } from "./json-fixtures.ts";
 
 export const root = path.resolve(import.meta.dir, "..");
 export const cli = path.join(root, "src/forge-cli.ts");
@@ -178,6 +179,43 @@ export interface RunOptions {
   cwd?: string;
 }
 
+const isGateOutputDocument = (value: unknown): value is GateOutputDocument => {
+  if (
+    !isRecord(value) ||
+    value.kind !== "forge-gate" ||
+    (value.schemaVersion !== 1 && value.schemaVersion !== 2)
+  ) {
+    return false;
+  }
+  if (value.status === "evaluated") {
+    if (
+      typeof value.eligible !== "boolean" ||
+      typeof value.runId !== "string" ||
+      !Array.isArray(value.rejectedReceipts) ||
+      !isRecord(value.subject) ||
+      typeof value.subject.repository !== "string" ||
+      typeof value.subject.pullRequest !== "number" ||
+      typeof value.subject.headSha !== "string" ||
+      typeof value.subject.baseSha !== "string" ||
+      !isRecord(value.evaluation) ||
+      !isRecord(value.evaluation.input)
+    ) {
+      return false;
+    }
+    const evaluation = evaluateEvidence(
+      value.evaluation.input.facts,
+      value.evaluation.input.policy
+    );
+    return (
+      evaluation.status === "evaluated" &&
+      JSON.stringify(evaluation) === JSON.stringify(value.evaluation)
+    );
+  }
+  return value.status === "not-collected"
+    ? typeof value.stage === "string"
+    : value.status === "invalid-input" && Array.isArray(value.issues);
+};
+
 const EXIT_CODES = { "invalid-input": 2, "not-collected": 3 } as const;
 
 /**
@@ -228,7 +266,10 @@ export const run = (
   expect(stderr).toBe("");
   expect(stdout.endsWith("\n")).toBe(true);
   expect(stdout.slice(0, -1)).not.toContain("\n");
-  const document: GateOutputDocument = JSON.parse(stdout);
+  const document = jsonValue(stdout);
+  if (!isGateOutputDocument(document)) {
+    throw new TypeError("Expected a Forge gate output document");
+  }
   expect(document).toMatchObject({
     kind: "forge-gate",
     schemaVersion:

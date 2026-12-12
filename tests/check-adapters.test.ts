@@ -11,6 +11,7 @@ import path from "node:path";
 
 import { parsePlan } from "@ropes/core";
 
+import { isRecord } from "../src/github-response.ts";
 import { cli, fixture, gitFixture } from "./check-fixtures.ts";
 
 const roots: string[] = [];
@@ -81,17 +82,26 @@ test("package and the Buildkite check invoke the same CLI while retaining evalua
   const workflow: unknown = Bun.YAML.parse(
     readFileSync(path.join(source, ".github/workflows/ci.yml"), "utf-8")
   );
-  expect(workflow).not.toMatchObject({ jobs: { check: expect.anything() } });
-  expect(workflow).toMatchObject({
-    jobs: {
-      "fork-check": {
-        if: expect.stringContaining(
-          "github.event.pull_request.head.repo.full_name != github.repository"
-        ),
-        steps: expect.arrayContaining([{ run: "bun run forge check" }]),
-      },
-    },
-  });
+  if (
+    !isRecord(workflow) ||
+    !isRecord(workflow.jobs) ||
+    !isRecord(workflow.jobs["fork-check"]) ||
+    typeof workflow.jobs["fork-check"].if !== "string"
+  ) {
+    throw new TypeError("Expected the fork-check workflow");
+  }
+  const forkCheck = workflow.jobs["fork-check"];
+  expect(workflow.jobs.check).toBeUndefined();
+  expect(forkCheck.if).toContain(
+    "github.event.pull_request.head.repo.full_name != github.repository"
+  );
+  expect(
+    Array.isArray(forkCheck.steps) &&
+      forkCheck.steps.some(
+        (candidate: unknown) =>
+          isRecord(candidate) && candidate.run === "bun run forge check"
+      )
+  ).toBe(true);
   const root = fixture();
   roots.push(root);
   writeFileSync(
@@ -123,23 +133,26 @@ test("Markdown advice stays an advisory Actions job", () => {
   expect(manifest.scripts["ropes:markdown:report"]).toBe(
     "bun src/ropes-markdown-report.ts"
   );
-  expect(workflow).toMatchObject({
-    jobs: {
-      "ropes-markdown": {
-        "continue-on-error": true,
-        steps: expect.arrayContaining([
-          expect.objectContaining({
-            "continue-on-error": true,
-            id: "markdown",
-            run: "bun run ropes:markdown:report",
-          }),
-        ]),
-      },
-    },
-  });
-  expect(workflow).not.toMatchObject({
-    jobs: { "ropes-markdown": { needs: expect.anything() } },
-  });
+  if (
+    !isRecord(workflow) ||
+    !isRecord(workflow.jobs) ||
+    !isRecord(workflow.jobs["ropes-markdown"])
+  ) {
+    throw new TypeError("Expected the Ropes Markdown workflow");
+  }
+  const markdown = workflow.jobs["ropes-markdown"];
+  expect(markdown["continue-on-error"]).toBe(true);
+  expect(markdown.needs).toBeUndefined();
+  expect(
+    Array.isArray(markdown.steps) &&
+      markdown.steps.some(
+        (step: unknown) =>
+          isRecord(step) &&
+          step["continue-on-error"] === true &&
+          step.id === "markdown" &&
+          step.run === "bun run ropes:markdown:report"
+      )
+  ).toBe(true);
 });
 
 test("Ropes keeps local link checks on the dated session closeout", () => {
@@ -164,36 +177,30 @@ test("Ropes keeps local link checks on the dated session closeout", () => {
   if (!parsed.ok) {
     throw new Error(JSON.stringify(parsed.error));
   }
-  expect(parsed.value).toMatchObject({
-    paths: [
-      {
-        path: "README.md",
-        steps: [
-          { adapter: "rumdl" },
-          { adapter: "lychee" },
-          { adapter: "rigging" },
-          { adapter: "bun-fmt" },
-        ],
-      },
-      {
-        path: closeout,
-        policy: expect.arrayContaining([
-          expect.objectContaining({
-            key: "markdown.enabled",
-            source: expect.objectContaining({
-              key: "overrides.0.markdown.enabled",
-            }),
-            value: false,
-          }),
-        ]),
-        steps: [
-          { adapter: "lychee" },
-          { adapter: "rigging" },
-          { adapter: "bun-fmt" },
-        ],
-      },
-    ],
-  });
+  expect(
+    parsed.value.paths.map((entry) => ({
+      path: entry.path,
+      steps: entry.steps.map((step) => step.adapter),
+    }))
+  ).toEqual([
+    {
+      path: "README.md",
+      steps: ["rumdl", "lychee", "rigging", "bun-fmt"],
+    },
+    { path: closeout, steps: ["lychee", "rigging", "bun-fmt"] },
+  ]);
+  const closeoutEntry = parsed.value.paths.find(
+    (entry) => entry.path === closeout
+  );
+  expect(
+    closeoutEntry?.policy.some(
+      (entry) =>
+        entry.key === "markdown.enabled" &&
+        entry.source.kind === "file" &&
+        entry.source.key === "overrides.0.markdown.enabled" &&
+        entry.value === false
+    )
+  ).toBe(true);
 });
 
 test("explicit empty dependency trust blocks hook-install lifecycle in offline local packages", () => {

@@ -171,14 +171,16 @@ const parseLedger = (text: string): ConsumedReleaseAuthorization[] => {
     return refuse("ledger-invalid", "entries: expected an array");
   }
   const parsed: ConsumedReleaseAuthorization[] = [];
-  for (const [index, entry] of entries.entries()) {
-    if (!validLedgerEntry(entry)) {
+  const normalized = Array.from(entries, (entry: unknown) => entry);
+  for (const [index, entry] of normalized.entries()) {
+    if (validLedgerEntry(entry)) {
+      parsed.push({ digest: entry.digest, releaseId: entry.releaseId });
+    } else {
       refuse(
         "ledger-invalid",
         `entries[${index}]: expected { releaseId, digest }`
       );
     }
-    parsed.push({ digest: entry.digest, releaseId: entry.releaseId });
   }
   return parsed;
 };

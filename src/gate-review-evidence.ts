@@ -45,7 +45,10 @@ export const gateReviewEvidence = (
       : { resolutionReviews: collected.resolutionReviews }),
     agentReviews:
       collected !== undefined && Array.isArray(external.agentReviews)
-        ? [...collected.agentReviews, ...external.agentReviews]
+        ? [
+            ...collected.agentReviews,
+            ...Array.from(external.agentReviews, (review: unknown) => review),
+          ]
         : external.agentReviews,
     reviewFindings,
     reviewLadder: external.reviewLadder,

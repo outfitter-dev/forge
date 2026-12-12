@@ -1,5 +1,6 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 
+import { parseReviewLedgerEntry } from "../src/review-ledger-entry.ts";
 import { HOSTED, policyV2 } from "./agent-review-fixtures.ts";
 import { BASE, HEAD } from "./evidence-fixtures.ts";
 import {
@@ -185,7 +186,9 @@ test("adverse findings persist into a later clean run and reopen after native re
     state: "completed",
     verdict: "failed",
   });
-  const [original] = JSON.parse(ledgerText(ws)).reviewFindings.findings;
+  const originalEntry: unknown = JSON.parse(ledgerText(ws));
+  const [original] =
+    parseReviewLedgerEntry(originalEntry).reviewFindings.findings;
   expect(original).toMatchObject({
     id: "T1",
     kind: "finding",
@@ -461,7 +464,8 @@ test("resolved reported findings do not create a permanent synthetic blocker", (
     },
   });
   expect(first.exitCode).toBe(1);
-  const { findings } = JSON.parse(ledgerText(ws)).reviewFindings;
+  const findingsEntry: unknown = JSON.parse(ledgerText(ws));
+  const { findings } = parseReviewLedgerEntry(findingsEntry).reviewFindings;
   expect(findings).toHaveLength(1);
   expect(findings[0]).toMatchObject({
     id: "T1",

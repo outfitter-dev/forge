@@ -153,9 +153,18 @@ describe("npm immutable evidence", () => {
   });
 
   test("prototype/inherited evidence is not registry JSON", () => {
-    expect(evaluate(Object.create(metadata())).state).toBe("invalid");
-    const doc = metadata();
-    doc.versions = Object.create(doc.versions);
+    const inherited: unknown = Object.create(metadata());
+    expect(evaluate(inherited).state).toBe("invalid");
+    const original = metadata();
+    const versions: unknown = Object.create(original.versions);
+    if (
+      typeof versions !== "object" ||
+      versions === null ||
+      Array.isArray(versions)
+    ) {
+      throw new TypeError("Expected inherited version metadata");
+    }
+    const doc: unknown = { ...original, versions };
     expect(evaluate(doc).state).toBe("invalid");
   });
 

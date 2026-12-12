@@ -177,7 +177,7 @@ export const digestOf = (authorization: ReleaseAuthorization): string => {
 
 /** SHA-256 of the authorization with recursively sorted keys, or `null` when it is invalid. */
 export const releaseAuthorizationDigest = (
-  authorization: ReleaseAuthorization
+  authorization: unknown
 ): string | null => {
   const copy = snapshot(authorization);
   return validAuthorization(copy) ? digestOf(copy) : null;
