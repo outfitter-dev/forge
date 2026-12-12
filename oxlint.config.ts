@@ -78,7 +78,6 @@ export default defineConfig({
     // one rule at a time.
     "typescript/await-thenable": "off",
     "typescript/consistent-return": "off",
-    "typescript/no-array-delete": "off",
     "typescript/no-base-to-string": "off",
     "typescript/no-confusing-void-expression": "off",
     "typescript/no-unnecessary-boolean-literal-compare": "off",
