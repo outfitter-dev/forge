@@ -27,12 +27,20 @@ const diffDiagnostics = (
   const diagnostics: string[] = [];
   for (const file of files) {
     const manifestName = manifests.get(file.path);
-    if (manifestName && file.status === "M") {
+    if (
+      manifestName !== undefined &&
+      manifestName !== "" &&
+      file.status === "M"
+    ) {
       modifiedManifests.add(manifestName);
       continue;
     }
     const changelogName = changelogs.get(file.path);
-    if (changelogName && file.status === "M") {
+    if (
+      changelogName !== undefined &&
+      changelogName !== "" &&
+      file.status === "M"
+    ) {
       modifiedChangelogs.add(changelogName);
       continue;
     }

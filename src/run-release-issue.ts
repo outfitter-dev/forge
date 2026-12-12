@@ -56,10 +56,12 @@ const parseFlags = (rest: string[]): Map<string, string> | null => {
     const flag = rest[index];
     const value = rest[index + 1];
     if (
-      !flag ||
+      flag === undefined ||
+      flag.length === 0 ||
       !ALL_FLAGS.has(flag) ||
       values.has(flag) ||
-      !value ||
+      value === undefined ||
+      value.length === 0 ||
       value.startsWith("--")
     ) {
       return null;

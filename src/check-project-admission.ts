@@ -44,7 +44,9 @@ export const verifyProjectCheckout = (
     (lstatSync(link).isSymbolicLink() || lstatSync(link).isDirectory()) &&
     realpathSync(link) === realpathSync(dependencies);
   if (
-    !source?.base ||
+    source === null ||
+    source.base === null ||
+    source.base === "" ||
     source.dirty ||
     source.head !== project.head ||
     receipt.repository !== project.repository ||

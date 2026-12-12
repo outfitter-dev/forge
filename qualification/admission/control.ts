@@ -8,12 +8,15 @@ const SHA = /^[a-f0-9]{40}$/u;
 const [number, expectedHead, expectedBase, ...extra] = Bun.argv.slice(2);
 const pullRequest = Number(number);
 if (
-  !number ||
+  number === undefined ||
+  number.length === 0 ||
   !/^[1-9][0-9]*$/u.test(number) ||
   !Number.isSafeInteger(pullRequest) ||
-  !expectedHead ||
+  expectedHead === undefined ||
+  expectedHead.length === 0 ||
   !SHA.test(expectedHead) ||
-  !expectedBase ||
+  expectedBase === undefined ||
+  expectedBase.length === 0 ||
   !SHA.test(expectedBase) ||
   extra.length
 ) {
@@ -25,7 +28,12 @@ if (
 const { repository } = FORGE_ADMISSION_POLICY;
 const directory = process.env.FORGE_ADMISSION_STATE;
 const token = process.env.FORGE_ADMISSION_TOKEN;
-if (!directory || !token) {
+if (
+  directory === undefined ||
+  directory.length === 0 ||
+  token === undefined ||
+  token.length === 0
+) {
   throw new Error(
     "A protected state directory and Forge installation token are required"
   );

@@ -75,6 +75,7 @@ export const captureBuildkiteProjectCheck = async (
   input: BuildkiteProjectLaunch,
   signal?: AbortSignal
 ): Promise<CaptureResult> => {
+  const isAborted = () => signal?.aborted === true;
   if (!validLaunch(input)) {
     return { reason: "invalid-input", status: "not-captured" };
   }
@@ -133,7 +134,7 @@ export const captureBuildkiteProjectCheck = async (
     );
     const kill = (value: NodeJS.Signals) => {
       try {
-        if (child.pid) {
+        if (child.pid !== undefined && child.pid !== 0) {
           process.kill(-child.pid, value);
         }
       } catch {
@@ -164,7 +165,7 @@ export const captureBuildkiteProjectCheck = async (
       clearTimeout(escalation);
       signal?.removeEventListener("abort", cancel);
     };
-    if (signal?.aborted) {
+    if (isAborted()) {
       cancel();
     }
     child.stdout.on("data", (chunk: Buffer) => {
@@ -194,7 +195,7 @@ export const captureBuildkiteProjectCheck = async (
     await rm(directory, { force: true, recursive: true });
     return { reason: output.reason, status: "not-captured" };
   }
-  if (signal?.aborted) {
+  if (isAborted()) {
     await rm(directory, { force: true, recursive: true });
     return { reason: "canceled", status: "not-captured" };
   }
@@ -212,7 +213,7 @@ export const captureBuildkiteProjectCheck = async (
       flag: "wx",
       mode: 0o600,
     });
-    if (signal?.aborted) {
+    if (isAborted()) {
       await rm(directory, { force: true, recursive: true });
       return { reason: "canceled", status: "not-captured" };
     }

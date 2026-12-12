@@ -46,7 +46,7 @@ const parseFlags = (rest: string[]): ParsedFlags | null => {
   let index = 0;
   while (index < rest.length) {
     const flag = rest[index];
-    if (!flag || seen.has(flag)) {
+    if (flag === undefined || flag.length === 0 || seen.has(flag)) {
       return null;
     }
     if (BOOLEAN_FLAGS.has(flag)) {
@@ -59,7 +59,7 @@ const parseFlags = (rest: string[]): ParsedFlags | null => {
       return null;
     }
     const value = rest[index + 1];
-    if (!value || value.startsWith("--")) {
+    if (value === undefined || value.length === 0 || value.startsWith("--")) {
       return null;
     }
     seen.add(flag);
@@ -108,7 +108,8 @@ const parseReconcileArgs = (
   const parsed = parseFlags(rest);
   if (
     operation !== "reconcile" ||
-    !authorizationPath ||
+    authorizationPath === undefined ||
+    authorizationPath.length === 0 ||
     authorizationPath.startsWith("--") ||
     parsed === null
   ) {
@@ -166,7 +167,10 @@ export const runReleaseReconcile = async (
   }
   const { parsed } = parsedArgs;
   const token = runtime.env.FORGE_RELEASE_GITHUB_TOKEN;
-  if (parsed.runId !== undefined && !token) {
+  if (
+    parsed.runId !== undefined &&
+    (token === undefined || token.length === 0)
+  ) {
     return inputError("Missing FORGE_RELEASE_GITHUB_TOKEN");
   }
 

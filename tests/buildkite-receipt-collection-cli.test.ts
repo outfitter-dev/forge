@@ -109,7 +109,7 @@ test.each([1, 2])("documented gate hook handles collector exit %i", (exit) => {
     .split("## Protected gate handoff")[1]
     ?.split("```sh\n")[1]
     ?.split("```")[0];
-  if (!example) {
+  if (example === undefined || example === "") {
     throw new Error("Documented gate hook was unavailable");
   }
   const script = example

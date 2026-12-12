@@ -107,7 +107,7 @@ export const qualifyFixturePackage = async (
     };
     const subject = { ...artifactSubject(), artifactIntegrity: integrity };
     const digest = packageArtifactContractDigest(contract);
-    if (!digest) {
+    if (digest === null || digest === "") {
       throw new Error("invalid fixture contract");
     }
     await writeFile(
@@ -192,9 +192,6 @@ export const qualifyFixturePackage = async (
   } finally {
     await rm(root, { force: true, recursive: true });
     cleanup = "complete";
-  }
-  if (!pack || !evidence) {
-    throw new Error("fixture evidence missing");
   }
   evidence.cleanup = cleanup;
   return {

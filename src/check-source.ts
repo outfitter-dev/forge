@@ -41,6 +41,8 @@ export const git = (
 };
 
 const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
+const validObjectId = (value: string | undefined): value is string =>
+  value !== undefined && OBJECT_ID.test(value);
 
 /** Hash bytes and mode of current files, including staged/deleted/untracked changes. */
 export const observeSource = (
@@ -57,10 +59,8 @@ export const observeSource = (
   if (
     revisions.length !== 3 ||
     marker !== "--" ||
-    !head ||
-    !tree ||
-    !OBJECT_ID.test(head) ||
-    !OBJECT_ID.test(tree)
+    !validObjectId(head) ||
+    !validObjectId(tree)
   ) {
     throw new Error("Source observation unavailable");
   }

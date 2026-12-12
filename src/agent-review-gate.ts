@@ -128,7 +128,7 @@ const exhaustionProblems = (
   path: string
 ): GateReason[] | null => {
   const ladder = pr.reviewLadder;
-  if (!ladder?.exhausted) {
+  if (ladder?.exhausted !== true) {
     return null;
   }
   return [

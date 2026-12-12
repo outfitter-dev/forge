@@ -67,13 +67,13 @@ test("real CLI collects scoped complete coverage and independent review without 
   expect(findings(ran)).toMatchObject({ findings: [], recorded: true });
   expect(storedFindings(ws)).toEqual(findings(ran));
   expect(
-    ran.requests.some((request) =>
-      request.body?.includes("ForgeFindingReviews")
+    ran.requests.some(
+      (request) => request.body?.includes("ForgeFindingReviews") === true
     )
   ).toBe(true);
   expect(
-    ran.requests.some((request) =>
-      request.body?.includes("ForgeFindingThreads")
+    ran.requests.some(
+      (request) => request.body?.includes("ForgeFindingThreads") === true
     )
   ).toBe(true);
 });

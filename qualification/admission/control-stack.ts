@@ -9,7 +9,7 @@ const USAGE =
   "Usage: bun qualification/admission/control-stack.ts [--poll] [--max-polls <n>] [--interval-ms <ms>] [--max-uncertain-polls <n>]";
 
 const parsePositiveInt = (raw: string | undefined, flag: string): number => {
-  if (!raw || !/^[1-9][0-9]*$/u.test(raw)) {
+  if (raw === undefined || raw.length === 0 || !/^[1-9][0-9]*$/u.test(raw)) {
     throw new TypeError(`Invalid value for ${flag}\n${USAGE}`);
   }
   const value = Number(raw);
@@ -20,7 +20,11 @@ const parsePositiveInt = (raw: string | undefined, flag: string): number => {
 };
 
 const parseNonNegativeInt = (raw: string | undefined, flag: string): number => {
-  if (!raw || !/^(?:0|[1-9][0-9]*)$/u.test(raw)) {
+  if (
+    raw === undefined ||
+    raw.length === 0 ||
+    !/^(?:0|[1-9][0-9]*)$/u.test(raw)
+  ) {
     throw new TypeError(`Invalid value for ${flag}\n${USAGE}`);
   }
   const value = Number(raw);
@@ -70,7 +74,12 @@ const directory = process.env.FORGE_ADMISSION_STATE;
 const token = process.env.FORGE_ADMISSION_TOKEN;
 const stackPath = process.env.FORGE_ADMISSION_STACK;
 const stackDigest = process.env.FORGE_ADMISSION_STACK_SHA256;
-if (!directory || !token) {
+if (
+  directory === undefined ||
+  directory.length === 0 ||
+  token === undefined ||
+  token.length === 0
+) {
   throw new Error(
     "A protected state directory and Forge installation token are required"
   );

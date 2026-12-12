@@ -77,8 +77,9 @@ const readTerminalChecks = async (
     }),
   ]);
   if (
-    [statusesResponse, checksResponse].some((response) =>
-      response.headers.get("link")?.includes('rel="next"')
+    [statusesResponse, checksResponse].some(
+      (response) =>
+        response.headers.get("link")?.includes('rel="next"') === true
     )
   ) {
     throw new Error("admission-terminal-checks-incomplete");
@@ -221,7 +222,9 @@ export const createForgeAdmissionGitHub = (options: {
         queueEntryId: snapshot.queueEntryId,
         queued: snapshot.queued,
         terminalChecks:
-          snapshot.merged && snapshot.mergeCommit
+          snapshot.merged &&
+          snapshot.mergeCommit !== null &&
+          snapshot.mergeCommit.length > 0
             ? await readTerminalChecks(snapshot.mergeCommit, request)
             : "unavailable",
       };

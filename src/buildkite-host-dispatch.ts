@@ -171,9 +171,12 @@ const dispatch = async (
   if (
     Object.keys(env).includes("BUN_CONFIG_VERBOSE_FETCH") ||
     !buildkiteUuid(jobId) ||
-    !jobToken ||
-    !readToken ||
-    !gitHubToken
+    jobToken === undefined ||
+    jobToken.length === 0 ||
+    readToken === undefined ||
+    readToken.length === 0 ||
+    gitHubToken === undefined ||
+    gitHubToken.length === 0
   ) {
     return "Forge host job inputs are invalid.";
   }

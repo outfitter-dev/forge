@@ -10,11 +10,13 @@ const check = async (args: string[]): Promise<number> => {
   const [repository, head, base, bin] = args;
   if (
     args.length !== 4 ||
-    !repository ||
+    repository === undefined ||
+    repository.length === 0 ||
     !/^[\w.-]+\/[\w.-]+$/u.test(repository) ||
     !oid(head) ||
     !oid(base) ||
-    !bin ||
+    bin === undefined ||
+    bin.length === 0 ||
     !path.isAbsolute(bin) ||
     /[:\s]/u.test(bin)
   ) {
@@ -25,7 +27,7 @@ const check = async (args: string[]): Promise<number> => {
   }
   const root = process.cwd();
   const gitDir = await lstat(path.join(root, ".git")).catch(() => null);
-  if (!gitDir?.isDirectory() || !process.getuid?.()) {
+  if (gitDir?.isDirectory() !== true || (process.getuid?.() ?? 0) === 0) {
     console.error(
       "Forge project check needs an unprivileged user and a standalone checkout."
     );

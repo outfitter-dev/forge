@@ -7,6 +7,9 @@ export const BUILDKITE_DEEP_STEP = "forge-deep-check";
 const MISSING_HOOK =
   "echo 'Forge Buildkite command hook is required.' >&2; exit 1";
 
+const present = (value: string | undefined): value is string =>
+  value !== undefined && value.length > 0;
+
 /**
  * The trusted bootstrap supplies queue names and admitted head/base pins.
  * Host hooks validate identity and own execution.
@@ -24,10 +27,10 @@ export const buildkitePipeline = (args: string[]) => {
     const flag = args[index];
     const value = args[index + 1];
     if (
-      !flag ||
+      !present(flag) ||
       !flags.has(flag) ||
       values.has(flag) ||
-      !value ||
+      !present(value) ||
       !(flag === "--head" || flag === "--base"
         ? /^[\da-f]{40}$/u.test(value)
         : /^[a-zA-Z0-9_-]+$/u.test(value))
@@ -42,7 +45,10 @@ export const buildkitePipeline = (args: string[]) => {
   const head = values.get("--head");
   const base = values.get("--base");
   if (
-    !(projectQueue && trustedQueue && head && base) ||
+    !present(projectQueue) ||
+    !present(trustedQueue) ||
+    !present(head) ||
+    !present(base) ||
     projectQueue.toLowerCase() === trustedQueue.toLowerCase() ||
     (deepQueue !== undefined &&
       deepQueue.toLowerCase() === trustedQueue.toLowerCase())

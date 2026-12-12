@@ -6,10 +6,15 @@ export const verifyGitHubSignature = async (
   body: ArrayBuffer,
   header: string | null
 ): Promise<boolean> => {
-  const hex = header?.startsWith("sha256=")
-    ? header.slice("sha256=".length)
-    : "";
-  if (!secret || !/^[0-9a-f]{64}$/iu.test(hex)) {
+  const hex =
+    header?.startsWith("sha256=") === true
+      ? header.slice("sha256=".length)
+      : "";
+  if (
+    secret === undefined ||
+    secret.length === 0 ||
+    !/^[0-9a-f]{64}$/iu.test(hex)
+  ) {
     return false;
   }
   const given = new Uint8Array(32);

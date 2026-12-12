@@ -27,12 +27,12 @@ export const boundFindingReportingSource = (
   if (
     bindings.length !== 1 ||
     binding === undefined ||
-    !coverage?.sourceAccounts.some(
+    coverage?.sourceAccounts.some(
       (source) =>
         source.reviewer === finding.reviewer &&
         source.accountId === binding.reportingSource.accountId &&
         source.actorType === binding.reportingSource.actorType
-    )
+    ) !== true
   ) {
     return undefined;
   }

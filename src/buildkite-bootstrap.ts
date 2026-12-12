@@ -28,7 +28,14 @@ const bootstrapArguments = (args: string[]) => {
   for (let index = 0; index < args.length; index += 2) {
     const flag = args[index];
     const value = args[index + 1];
-    if (!flag || !value || !flags.has(flag) || values.has(flag)) {
+    if (
+      flag === undefined ||
+      flag.length === 0 ||
+      value === undefined ||
+      value.length === 0 ||
+      !flags.has(flag) ||
+      values.has(flag)
+    ) {
       return { diagnostic: BUILDKITE_BOOTSTRAP_USAGE, exitCode: 2 } as const;
     }
     values.set(flag, value);
@@ -69,7 +76,7 @@ export const buildkiteBootstrap = async (
     } as const;
   }
   const token = options.env.FORGE_GITHUB_TOKEN;
-  if (!token) {
+  if (token === undefined || token.length === 0) {
     return {
       diagnostic: "GitHub read credential is required.",
       exitCode: 2,

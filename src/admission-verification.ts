@@ -100,7 +100,7 @@ const signedGate = (
     return null;
   }
   const [check] = identified.toSorted((a, b) => b.id - a.id);
-  return check &&
+  return check !== undefined &&
     typeof target === "string" &&
     check.external_id === `status:${head}` &&
     check.status === "completed" &&

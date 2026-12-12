@@ -118,7 +118,7 @@ const graphqlResponse = (init?: RequestInit): Response => {
     query?: string;
     variables?: { number?: number };
   };
-  if (payload.query?.includes("ForgePullRequestReviews")) {
+  if (payload.query?.includes("ForgePullRequestReviews") === true) {
     return Response.json({
       data: {
         repository: {

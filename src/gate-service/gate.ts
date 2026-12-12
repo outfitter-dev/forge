@@ -42,6 +42,16 @@ export const LAGGED_STATUS_WAITS_MS = [1000, 2000, 4000] as const;
 
 const LAGGING_REASONS = new Set(["no-trusted-status", "status-pending"]);
 
+export const appAvailable = (
+  env: GateEnv
+): env is GateEnv & {
+  GITHUB_APP_CLIENT_ID: string;
+  GITHUB_APP_PRIVATE_KEY: CryptoKey;
+} =>
+  env.GITHUB_APP_PRIVATE_KEY !== undefined &&
+  env.GITHUB_APP_CLIENT_ID !== undefined &&
+  env.GITHUB_APP_CLIENT_ID.length > 0;
+
 const policyFor = (env: GateEnv): StatusPolicy | null => {
   const creatorId = Number(env.BUILDKITE_STATUS_CREATOR_ID);
   return Number.isSafeInteger(creatorId) && creatorId > 0
@@ -75,7 +85,7 @@ export const evaluateCommit = async (
   if (env.FORGE_HOLD_LABEL.trim() === "") {
     return { outcome: "skipped", reason: "hold-label-not-configured" };
   }
-  if (!env.GITHUB_APP_PRIVATE_KEY || !env.GITHUB_APP_CLIENT_ID) {
+  if (!appAvailable(env)) {
     return { outcome: "skipped", reason: "github-app-not-configured" };
   }
   const jwt = await appJwt(
@@ -223,7 +233,7 @@ const refreshQueuedPull = async (
   subject: { pullNumber: number } | { pullHead: string }
 ): Promise<void> => {
   const { env } = deps;
-  if (!env.GITHUB_APP_PRIVATE_KEY || !env.GITHUB_APP_CLIENT_ID) {
+  if (!appAvailable(env)) {
     return;
   }
   try {

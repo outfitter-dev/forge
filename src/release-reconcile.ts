@@ -224,7 +224,7 @@ const validateReconcileConfig = (
         ok: false,
       };
     }
-    if (!options.token) {
+    if (options.token === undefined || options.token.length === 0) {
       return {
         error: inputError("Missing FORGE_RELEASE_GITHUB_TOKEN"),
         ok: false,
@@ -343,7 +343,11 @@ export const reconcileRelease = async (
   const monotonicIo: ReleaseReconcileIO = { ...io, now: monotonicRunNow };
 
   let run: ReleaseRunObservation | null = null;
-  if (config.runId !== undefined && config.token) {
+  if (
+    config.runId !== undefined &&
+    config.token !== undefined &&
+    config.token.length > 0
+  ) {
     const runInitialDelay = Math.max(
       1,
       Math.min(config.initialDelayMs, config.timeoutMs)

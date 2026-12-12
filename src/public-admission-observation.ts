@@ -39,7 +39,7 @@ export const publicAdmissionObservation = async (
     if (!response.ok) {
       throw new Error(`public-read-failed-${response.status}`);
     }
-    if (response.headers.get("link")?.includes('rel="next"')) {
+    if (response.headers.get("link")?.includes('rel="next"') === true) {
       throw new Error("public-read-incomplete");
     }
     const date = Date.parse(response.headers.get("date") ?? "");

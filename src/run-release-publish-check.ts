@@ -39,10 +39,12 @@ const parseFlags = (rest: string[]): Map<string, string> | null => {
     const flag = rest[index];
     const value = rest[index + 1];
     if (
-      !flag ||
+      flag === undefined ||
+      flag.length === 0 ||
       !FLAGS.includes(flag) ||
       values.has(flag) ||
-      !value ||
+      value === undefined ||
+      value.length === 0 ||
       value.startsWith("--")
     ) {
       return null;
@@ -108,14 +110,25 @@ const runEnvironment = (
   const environment = env.FORGE_PUBLISH_ENVIRONMENT;
   const sourceRepository = env.FORGE_SOURCE_REPOSITORY;
   const workflowPath =
-    repository && workflowRef ? workflowPathOf(workflowRef, repository) : null;
+    repository !== undefined &&
+    repository.length > 0 &&
+    workflowRef !== undefined &&
+    workflowRef.length > 0
+      ? workflowPathOf(workflowRef, repository)
+      : null;
   if (
-    !repository ||
-    !workflowPath ||
-    !workflowSha ||
-    !actor ||
-    !environment ||
-    !sourceRepository
+    repository === undefined ||
+    repository.length === 0 ||
+    workflowPath === null ||
+    workflowPath.length === 0 ||
+    workflowSha === undefined ||
+    workflowSha.length === 0 ||
+    actor === undefined ||
+    actor.length === 0 ||
+    environment === undefined ||
+    environment.length === 0 ||
+    sourceRepository === undefined ||
+    sourceRepository.length === 0
   ) {
     return null;
   }
@@ -177,7 +190,8 @@ export const runReleasePublishCheck = async (
   const flags = parseFlags(rest);
   if (
     operation !== "publish-check" ||
-    !authorizationPath ||
+    authorizationPath === undefined ||
+    authorizationPath.length === 0 ||
     authorizationPath.startsWith("--") ||
     flags === null
   ) {

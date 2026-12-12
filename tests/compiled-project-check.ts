@@ -21,7 +21,7 @@ const collectLocalDependencies = (entry: string): string[] => {
   const queue = [entry];
   while (queue.length > 0) {
     const file = queue.pop();
-    if (!file || visited.has(file)) {
+    if (file === undefined || file === "" || visited.has(file)) {
       continue;
     }
     visited.add(file);

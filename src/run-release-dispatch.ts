@@ -45,10 +45,12 @@ const parseFlags = (rest: string[]): Map<string, string> | null => {
     const flag = rest[index];
     const value = rest[index + 1];
     if (
-      !flag ||
+      flag === undefined ||
+      flag.length === 0 ||
       !FLAGS.includes(flag) ||
       values.has(flag) ||
-      !value ||
+      value === undefined ||
+      value.length === 0 ||
       value.startsWith("--")
     ) {
       return null;
@@ -95,7 +97,8 @@ export const runReleaseDispatch = async (
   const flags = parseFlags(rest);
   if (
     operation !== "start" ||
-    !authorizationPath ||
+    authorizationPath === undefined ||
+    authorizationPath.length === 0 ||
     authorizationPath.startsWith("--") ||
     flags === null
   ) {
@@ -110,7 +113,7 @@ export const runReleaseDispatch = async (
     return inputError("--package-dir or --ref is not usable");
   }
   const token = runtime.env.FORGE_RELEASE_GITHUB_TOKEN;
-  if (!token) {
+  if (token === undefined || token.length === 0) {
     return inputError("Missing FORGE_RELEASE_GITHUB_TOKEN");
   }
   const inputs = await readInputs(

@@ -52,7 +52,7 @@ const check = async (args: string[]): Promise<void> => {
   const seen = new Set<string>();
   while (args.length > 0) {
     const flag = args.shift();
-    if (!flag || seen.has(flag)) {
+    if (typeof flag !== "string" || flag === "" || seen.has(flag)) {
       inputError(CHECK_USAGE);
       return;
     }
@@ -62,7 +62,7 @@ const check = async (args: string[]): Promise<void> => {
       continue;
     }
     const value = args.shift();
-    if (!value) {
+    if (typeof value !== "string" || value === "") {
       inputError(CHECK_USAGE);
       return;
     }

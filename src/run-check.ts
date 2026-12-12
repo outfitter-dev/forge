@@ -93,7 +93,7 @@ const execute = (
   launcher?: string
 ): Promise<void> => {
   const [executable, ...args] = command;
-  if (!executable) {
+  if (typeof executable !== "string" || executable === "") {
     return Promise.resolve();
   }
   // This is project code under the caller's authority, not a sandbox. No
@@ -110,7 +110,7 @@ const execute = (
   );
   let timer: ReturnType<typeof setTimeout> | undefined;
   const kill = (signal: NodeJS.Signals) => {
-    if (child.pid) {
+    if (child.pid !== undefined && child.pid !== 0) {
       try {
         process.kill(-child.pid, signal);
       } catch {
@@ -312,7 +312,7 @@ export const runCheck = async (
     return receipt;
   }
   try {
-    if (hermetic && launcher !== undefined) {
+    if (hermetic === true && launcher !== undefined) {
       receipt.diagnostic = "sandbox-launcher-incompatible";
       throw new Error("The protected launcher owns its execution environment");
     }
@@ -325,12 +325,11 @@ export const runCheck = async (
       project,
       checkId
     );
-    if (hermetic) {
+    if (hermetic === true) {
       receipt.diagnostic = "sandbox-setup-failed";
     }
-    const sandbox = hermetic
-      ? await createHermeticSandbox(toolPath)
-      : undefined;
+    const sandbox =
+      hermetic === true ? await createHermeticSandbox(toolPath) : undefined;
     if (sandbox) {
       receipt.sandbox = sandbox.context;
     }

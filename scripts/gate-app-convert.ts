@@ -61,7 +61,8 @@ const server = Bun.serve({
       const code = url.searchParams.get("code");
       if (
         !sameState(url.searchParams.get("state")) ||
-        !code ||
+        code === null ||
+        code === "" ||
         !CODE.test(code)
       ) {
         return html("<p>Missing or invalid code.</p>", 400);
@@ -154,7 +155,7 @@ await cf(
   ],
   pkcs8
 );
-if (app.webhook_secret) {
+if (app.webhook_secret !== null && app.webhook_secret !== "") {
   await cf(
     "GITHUB_WEBHOOK_SECRET",
     ["--type", "secret_text", "--text", "@/dev/stdin"],
