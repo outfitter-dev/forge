@@ -24,6 +24,11 @@ const validRequirements = (value: unknown): boolean =>
   ) &&
   new Set(value.toolchains).size === value.toolchains.length;
 
+const uniqueRouteIds = (routes: unknown[]): boolean => {
+  const ids = routes.map((route) => (isRecord(route) ? route.id : null));
+  return new Set(ids).size === routes.length;
+};
+
 export const assertPlanSubject = (value: CheckPlanSubject): void => {
   if (
     !isRecord(value) ||
@@ -84,7 +89,7 @@ export const parseCheckPlanProfile = (value: unknown): CheckPlanProfile => {
         hash(route.isolationDigest) &&
         hash(route.provenanceDigest)
     ) ||
-    new Set(value.routes.map((route) => route.id)).size !== value.routes.length
+    !uniqueRouteIds(value.routes)
   ) {
     throw new Error("Invalid trusted check profile");
   }

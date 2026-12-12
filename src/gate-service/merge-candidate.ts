@@ -21,7 +21,7 @@ const completeNodes = (connection: unknown): unknown[] | null => {
   ) {
     return null;
   }
-  return connection.nodes;
+  return Array.from(connection.nodes, (node: unknown) => node);
 };
 
 const labelsFor = (connection: unknown): string[] | null => {

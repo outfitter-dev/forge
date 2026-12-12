@@ -14,6 +14,7 @@ import path from "node:path";
 import { readBuildkiteProjectCapture } from "../src/buildkite-capture-store.ts";
 import { captureBuildkiteProjectCheck } from "../src/buildkite-project-capture.ts";
 import { digest } from "../src/check-config.ts";
+import { isRecord } from "../src/github-response.ts";
 import { configure, fixture, gitFixture } from "./check-fixtures.ts";
 import { compiledProjectCheck } from "./compiled-project-check.ts";
 
@@ -323,7 +324,11 @@ const observePublication = (
     env: {},
   });
   expect(child.exitCode).toBe(0);
-  return JSON.parse(child.stdout.toString());
+  const observed: unknown = JSON.parse(child.stdout.toString());
+  if (!isRecord(observed)) {
+    throw new Error("Expected a publication observation");
+  }
+  return observed;
 };
 
 test.each(["staging", "committed"] as const)(
