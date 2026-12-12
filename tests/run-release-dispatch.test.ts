@@ -28,9 +28,7 @@ const authorization: ReleaseAuthorization = {
   version: "0.0.1",
 };
 const keys = generateKeyPairSync("ml-dsa-65");
-const publicPem = keys.publicKey
-  .export({ format: "pem", type: "spki" })
-  .toString();
+const publicPem = keys.publicKey.export({ format: "pem", type: "spki" });
 
 let dir = "";
 const file = (name: string) => path.join(dir, name);

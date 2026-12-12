@@ -8,7 +8,7 @@ import {
 
 const digest = `sha256-${"1".repeat(64)}`;
 const keys = generateKeyPairSync("ml-dsa-65");
-const pem = keys.publicKey.export({ format: "pem", type: "spki" }).toString();
+const pem = keys.publicKey.export({ format: "pem", type: "spki" });
 
 describe("release digest signatures", () => {
   test("verifies Forge's signature over the exact digest", () => {
@@ -35,7 +35,7 @@ describe("release digest signatures", () => {
       verifyReleaseDigestSignature(
         digest,
         signature,
-        rsa.publicKey.export({ format: "pem", type: "spki" }).toString()
+        rsa.publicKey.export({ format: "pem", type: "spki" })
       )
     ).toBe(false);
     expect(() => signReleaseDigest(digest, rsa.privateKey)).toThrow(TypeError);
@@ -48,7 +48,7 @@ describe("release digest signatures", () => {
       verifyReleaseDigestSignature(
         digest,
         signature,
-        ed25519.publicKey.export({ format: "pem", type: "spki" }).toString()
+        ed25519.publicKey.export({ format: "pem", type: "spki" })
       )
     ).toBe(false);
     expect(() => signReleaseDigest("sha256-x", keys.privateKey)).toThrow(
