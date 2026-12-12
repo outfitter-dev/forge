@@ -29,16 +29,23 @@ These are settings excerpts. Substitute the approved full revision and the two s
     commit: "<approved full Forge revision>"
 ```
 
-3. In `forge-dependency-x`, use group `forge-rehearsal/fixture/forge-dependent/latest`. Accept only a trigger from the expected parent. Use the [Buildkite-provided identifiers](https://buildkite.com/docs/pipelines/configure/environment-variables) to select that build's [artifacts](https://buildkite.com/docs/pipelines/configure/artifacts). These checks scope the rehearsal and complement Buildkite's own permissions. They cannot authorize a release.
+3. In `forge-dependency-x`, use group `forge-rehearsal/fixture/forge-dependent/latest`. Accept only a trigger from the expected parent. Use the [Buildkite-provided identifiers](https://buildkite.com/docs/pipelines/configure/environment-variables) to select that build's [artifacts](https://buildkite.com/docs/pipelines/configure/artifacts). Keep the download and the fixture invocation in one command step so they share a fresh workspace and the same concurrency slot. These checks scope the rehearsal and complement Buildkite's own permissions. They cannot authorize a release.
 
-```bash
-[[ "$BUILDKITE_SOURCE" == trigger_job ]]
-[[ "$BUILDKITE_TRIGGERED_FROM_BUILD_PIPELINE_SLUG" == forge-dependency-y ]]
-parent="${BUILDKITE_TRIGGERED_FROM_BUILD_ID:?missing parent build}"
-for file in y.json y.tgz; do
-  buildkite-agent artifact download "$file" . --build "$parent" --step pack-y
-  [[ -f "$file" && ! -L "$file" ]]
-done
+```yaml
+- label: Fetch Y from its parent build
+  key: check-x
+  concurrency: 1
+  concurrency_group: forge-rehearsal/fixture/forge-dependent/latest
+  concurrency_method: ordered
+  command: |
+    set -euo pipefail
+    [[ "$$BUILDKITE_SOURCE" == trigger_job ]]
+    [[ "$$BUILDKITE_TRIGGERED_FROM_BUILD_PIPELINE_SLUG" == forge-dependency-y ]]
+    parent="$${BUILDKITE_TRIGGERED_FROM_BUILD_ID:?missing parent build}"
+    for file in y.json y.tgz; do
+      buildkite-agent artifact download "$$file" . --build "$$parent" --step pack-y
+      [[ -f "$$file" && ! -L "$$file" ]]
+    done
 ```
 
 4. Give the unprivileged fixture only these two regular files and the trusted runner. Run role `x` and retain its exit status. Upload `edge.json` when present, including on a non-passing decision. A missing receipt, failed upload or nonzero exit prevents success. The successful receipt must say `dryRun: true`, match both pins, report the expected import and record a fresh `satisfied` decision with complete registry evidence. Stop there.
