@@ -127,9 +127,9 @@ test.each([
     path: `${PATH}.pageInfo.endCursor`,
     value: commentPageResponse([], { endCursor: null, hasNextPage: true }),
   },
-])("incomplete comment connection fails at $path", ({ path, value }) =>
-  rejects(value, path)
-);
+])("incomplete comment connection fails at $path", ({ path, value }) => {
+  rejects(value, path);
+});
 
 test.each([
   issueCommentResponse({ id: "IC_other" }),
