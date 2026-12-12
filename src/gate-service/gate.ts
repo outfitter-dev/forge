@@ -316,7 +316,7 @@ const handleStatus = (
     typeof state === "string" &&
     (FINAL_STATES.has(state) || state === "pending");
   return wanted && isCommitSha(sha)
-    ? accepted(deps, `github:status.${String(state)}`, sha, {
+    ? accepted(deps, `github:status.${state}`, sha, {
         awaitFinal: state !== "pending",
         refreshHead: true,
       })
@@ -339,7 +339,7 @@ const handleCheckRun = (
     ? parseExternalId(payload.check_run.external_id)
     : null;
   return wanted && sha !== null
-    ? accepted(deps, `github:check_run.${String(action)}`, sha)
+    ? accepted(deps, `github:check_run.${action}`, sha)
     : ignored({ action, event: "check_run" });
 };
 
