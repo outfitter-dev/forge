@@ -317,7 +317,7 @@ test.skipIf(!namespaceProbe)(
       );
       const child = launch({});
       expect(await child.exited).toBe(1);
-      return new Response(child.stderr).text();
+      return await new Response(child.stderr).text();
     };
     expect(await run("0".repeat(40))).toBe(
       "Forge trusted install verification failed.\n"

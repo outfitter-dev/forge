@@ -81,7 +81,7 @@ const passesThrough = async (
     return true;
   }
   const parent = path.dirname(target);
-  return parent === target ? false : passesThrough(workspace, parent);
+  return parent === target ? false : await passesThrough(workspace, parent);
 };
 
 /** A parser's message quotes the text it failed on, so nothing of the failure is kept. */

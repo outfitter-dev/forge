@@ -132,13 +132,13 @@ const reconcile = async (
     return result("dropped", ["queue-entry-replaced"], dropped);
   }
   if (readback.merged) {
-    return confirmLanding(attempt, readback, save);
+    return await confirmLanding(attempt, readback, save);
   }
   if (attempt.phase === "landed") {
     return result("blocked", ["landing-readback-contradiction"], attempt);
   }
   if (readback.queued) {
-    return reconcileQueued(attempt, readback, save);
+    return await reconcileQueued(attempt, readback, save);
   }
   if (
     attempt.phase === "queued" &&
@@ -236,7 +236,7 @@ const submitAdmission = async (
     );
   }
 
-  return reconcile(
+  return await reconcile(
     acknowledged,
     await dependencies.readQueue(),
     policy.trunk,
@@ -312,7 +312,7 @@ const prepareAdmission = async (
   if (!control.live || !latestControl.live) {
     return result("would-admit", []);
   }
-  return submitAdmission(policy, dependencies, store, input);
+  return await submitAdmission(policy, dependencies, store, input);
 };
 
 const validPolicy = (policy: AdmissionControllerPolicy): boolean =>
@@ -353,10 +353,10 @@ export const runAdmissionController = (
         return result("blocked", ["queue-subject-mismatch"], attempt);
       }
       if (attempt) {
-        return reconcile(attempt, readback, policy.trunk, (next) =>
+        return await reconcile(attempt, readback, policy.trunk, (next) =>
           store.write(next)
         );
       }
-      return prepareAdmission(policy, dependencies, store, readback);
+      return await prepareAdmission(policy, dependencies, store, readback);
     }
   );

@@ -104,7 +104,7 @@ export const pollAdmissionController = async <
       };
     }
     await sleep(intervalMs);
-    return step(poll + 1, nextUncertain);
+    return await step(poll + 1, nextUncertain);
   };
   const outcome = await step(1, 0);
   return outcome;

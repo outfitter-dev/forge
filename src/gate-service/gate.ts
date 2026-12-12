@@ -120,7 +120,7 @@ export const evaluateCommit = async (
       return { reading, retries };
     }
     await deps.sleep(wait);
-    return readUntilFinal(await read(), rest, retries + 1);
+    return await readUntilFinal(await read(), rest, retries + 1);
   };
   const settled = await readUntilFinal(
     await read(),
@@ -458,20 +458,20 @@ const handleGitHub = async (
   const scopedDeps =
     scopedEnv === deps.env ? deps : { ...deps, env: scopedEnv };
   if (event === "status") {
-    return handleStatus(payload, scopedDeps);
+    return await handleStatus(payload, scopedDeps);
   }
   if (event === "check_run") {
-    return handleCheckRun(payload, scopedDeps);
+    return await handleCheckRun(payload, scopedDeps);
   }
   if (event === "pull_request") {
-    return handlePullRequest(payload, scopedDeps);
+    return await handlePullRequest(payload, scopedDeps);
   }
   if (
     event === "push" &&
     payload.ref === "refs/heads/main" &&
     isCommitSha(payload.after)
   ) {
-    return accepted(scopedDeps, "github:push.main", payload.after, {
+    return await accepted(scopedDeps, "github:push.main", payload.after, {
       refreshAll: true,
     });
   }
@@ -482,7 +482,7 @@ const handleGitHub = async (
   ) {
     // Review events carry the PR as well. Its head and any queue candidate
     // are re-read regardless of the review payload's claimed disposition.
-    return handlePullRequest(payload, scopedDeps, event);
+    return await handlePullRequest(payload, scopedDeps, event);
   }
   return ignored({ event });
 };

@@ -195,7 +195,9 @@ export const readReleaseLedger = async (
   directory: string
 ): Promise<ConsumedReleaseAuthorization[]> => {
   const located = files(directory);
-  return (await directoryExists(located.root)) ? current(located.ledger) : [];
+  return (await directoryExists(located.root))
+    ? await current(located.ledger)
+    : [];
 };
 
 /**

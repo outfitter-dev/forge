@@ -180,7 +180,7 @@ const readBoundedOutput = async (
       return true;
     }
     chunks.push(value);
-    return readAll();
+    return await readAll();
   };
   try {
     if (await readAll()) {

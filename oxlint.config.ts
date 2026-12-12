@@ -88,7 +88,6 @@ export default defineConfig({
     "typescript/no-unsafe-return": "off",
     "typescript/no-unsafe-type-assertion": "off",
     "typescript/non-nullable-type-assertion-style": "off",
-    "typescript/return-await": "off",
     "typescript/strict-boolean-expressions": "off",
   },
 });
