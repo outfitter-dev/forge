@@ -155,7 +155,7 @@ export const observeNpmPublications = async (
           return {
             reasons: ["network"],
             state: "unavailable",
-          } as NpmEvidenceDecision;
+          };
         }
       })
     );

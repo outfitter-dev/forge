@@ -382,7 +382,7 @@ test.each(["pipeline", "pull_request"])(
     const value = {
       ...build,
       [field]: {
-        ...build[field as "pipeline" | "pull_request"],
+        ...build[field],
         repository: `git://github.com/${admission.repository}.git`,
       },
     };
