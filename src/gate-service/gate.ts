@@ -91,6 +91,7 @@ export const evaluateCommit = async (
       token,
       env.FORGE_REPOSITORY,
       renderCheckRun({
+        candidateFailures: decided.candidateFailures,
         context: policy.context,
         holdLabel: env.FORGE_HOLD_LABEL,
         now: deps.now(),
@@ -147,6 +148,7 @@ export const evaluateCommit = async (
     if (invalidate) {
       checkRunId = await post({
         ...first,
+        candidateFailures: ["recheck-unavailable"],
         candidateReconciliation: true,
         verdict: { blockers: ["candidate-invalid"], conclusion: "failure" },
       });
@@ -167,6 +169,7 @@ export const evaluateCommit = async (
   ) {
     second = {
       ...first,
+      candidateFailures: ["recheck-unbound"],
       verdict: { blockers: ["candidate-invalid"], conclusion: "failure" },
     };
   }

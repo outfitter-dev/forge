@@ -53,6 +53,7 @@ export const statusLatency = (
  * `success` only when nothing blocks the pull request.
  */
 export const renderCheckRun = (options: {
+  candidateFailures?: readonly string[] | undefined;
   context: string;
   holdLabel: string;
   now: number;
@@ -62,12 +63,16 @@ export const renderCheckRun = (options: {
 }): Record<string, unknown> => {
   const { context, holdLabel, now, sha, status, verdict } = options;
   const ms = statusLatency(status, now);
+  const failures = options.candidateFailures ?? [];
   const build =
     status.targetUrl === null
       ? "Buildkite"
       : `[Buildkite](${status.targetUrl})`;
   const lines = [
     `${build} reported \`${status.state}\` for \`${context}\` on \`${sha}\`${status.description === null ? "." : `: ${status.description}.`}`,
+    verdict.blockers.includes("candidate-invalid") && failures.length > 0
+      ? `Failed candidate checks: ${failures.join(", ")}.`
+      : null,
     verdict.blockers.includes("draft")
       ? "The pull request is a draft. Mark it ready for review to pass."
       : null,

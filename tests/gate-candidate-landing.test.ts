@@ -54,7 +54,10 @@ test("removed open PR on its original base fails and stops retrying", async () =
   await fx.deliver(candidateJob());
   fx.control.queuePresent = false;
   await fx.deliver(mainPush());
-  expect(candidateWrites(fx).at(-1)).toMatchObject({ conclusion: "failure" });
+  expect(candidateWrites(fx).at(-1)).toMatchObject({
+    conclusion: "failure",
+    output: { summary: expect.stringContaining("removed-unmerged") },
+  });
   expect(fx.store.read()?.candidates[CANDIDATE]).toBeUndefined();
   expect(fx.alarmAt()).toBeNull();
 });
@@ -170,7 +173,10 @@ test("a closed unmerged removed candidate fails and cleans up", async () => {
   fx.control.queuePresent = false;
   fx.control.closed = true;
   await fx.deliver(mainPush());
-  expect(candidateWrites(fx).at(-1)).toMatchObject({ conclusion: "failure" });
+  expect(candidateWrites(fx).at(-1)).toMatchObject({
+    conclusion: "failure",
+    output: { summary: expect.stringContaining("closed-unmerged") },
+  });
   expect(fx.store.read()?.candidates[CANDIDATE]).toBeUndefined();
   expect(fx.alarmAt()).toBeNull();
 });
@@ -421,7 +427,10 @@ test("synchronize retires an absent old candidate when the same unmerged PR adva
     sha: fx.control.queueSourceHead,
     source: "github:pull_request.synchronize",
   });
-  expect(candidateWrites(fx).at(-1)).toMatchObject({ conclusion: "failure" });
+  expect(candidateWrites(fx).at(-1)).toMatchObject({
+    conclusion: "failure",
+    output: { summary: expect.stringContaining("superseded-head") },
+  });
   expect(fx.store.read()?.candidates[CANDIDATE]).toBeUndefined();
   expect(fx.alarmAt()).toBeNull();
 });

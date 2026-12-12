@@ -1,4 +1,3 @@
-import { isRecord } from "../github-response.ts";
 import {
   candidatePullMatches,
   exactMergedPull,
@@ -16,7 +15,7 @@ import {
   readPullRequestReviewState,
 } from "./github-app.ts";
 import type { MergeQueueRead } from "./github-app.ts";
-import { mergeCandidates } from "./merge-candidate.ts";
+import { inspectMergeQueue } from "./merge-candidate.ts";
 import type { MergeCandidate } from "./merge-candidate.ts";
 import { judgeStatuses, latestTrustedStatus, parseStatuses } from "./status.ts";
 import type { CommitStatus, StatusOutcome, StatusPolicy } from "./status.ts";
@@ -27,6 +26,7 @@ export interface Decided {
   status: CommitStatus;
   verdict: Verdict;
   candidate?: boolean;
+  candidateFailures?: readonly string[];
   candidatePullHead?: string;
   candidatePullNumber?: number;
   candidateBase?: string | null;
@@ -56,7 +56,7 @@ const readCandidate = async (
     policy
   );
   const blockers = [...verdict.blockers];
-  if (candidate.invalid) {
+  if (candidate.failedChecks.length > 0) {
     blockers.push("candidate-invalid");
   }
   if (candidate.unresolved) {
@@ -70,6 +70,7 @@ const readCandidate = async (
   return {
     candidate: true,
     candidateBase: candidate.baseSha,
+    candidateFailures: candidate.failedChecks,
     candidatePullHead: candidate.pullSha,
     candidatePullNumber: candidate.pull.number,
     status,
@@ -80,14 +81,14 @@ const readCandidate = async (
 const readGateQueue = async (
   deps: Pick<GateDeps, "fetch" | "env" | "invalidateCandidates">,
   token: string
-): Promise<MergeQueueRead & { candidates: MergeCandidate[] }> => {
+): Promise<MergeQueueRead & ReturnType<typeof inspectMergeQueue>> => {
   try {
     const snapshot = await readMergeQueue(
       deps.fetch,
       token,
       deps.env.FORGE_REPOSITORY
     );
-    const candidates = mergeCandidates(
+    const observed = inspectMergeQueue(
       snapshot.repository,
       deps.env.FORGE_REPOSITORY,
       snapshot.policy
@@ -96,11 +97,11 @@ const readGateQueue = async (
       snapshot.waitingEntries > 0 ||
       snapshot.policy.kind === "disabled" ||
       !snapshot.policy.singleton ||
-      candidates.some((candidate) => candidate.invalid)
+      observed.candidates.some((candidate) => candidate.failedChecks.length > 0)
     ) {
       await deps.invalidateCandidates?.();
     }
-    return { ...snapshot, candidates };
+    return { ...snapshot, ...observed };
   } catch (error) {
     await deps.invalidateCandidates?.();
     throw error;
@@ -160,6 +161,7 @@ const readListedCandidate = async (
       candidate: true,
       ...identity,
       candidateBase: candidate.baseSha,
+      candidateFailures: ["pull-not-open"],
       retiredCandidate: true,
       status,
       verdict: verdictFor(["candidate-invalid"]),
@@ -243,7 +245,7 @@ export const readGateCommit = async (
   const status = latestTrustedStatus(parsed, policy);
   const heads = headPullRequests(pulls, env.FORGE_REPOSITORY, sha);
   const known = deps.knownCandidate?.(sha);
-  let snapshot: MergeQueueRead & { candidates: MergeCandidate[] };
+  let snapshot: MergeQueueRead & ReturnType<typeof inspectMergeQueue>;
   try {
     snapshot = await readGateQueue(deps, token);
   } catch (error) {
@@ -265,20 +267,32 @@ export const readGateCommit = async (
     throw error;
   }
   const candidate = snapshot.candidates.find((entry) => entry.sha === sha);
+  if (candidate !== undefined || known !== undefined) {
+    deps.log({
+      event: "gate.candidate-read",
+      failedChecks: candidate?.failedChecks ?? null,
+      main: snapshot.main,
+      members: snapshot.members,
+      policy: snapshot.policy,
+      repository: env.FORGE_REPOSITORY,
+      sha,
+    });
+  }
   if (candidate === undefined && known !== undefined) {
     if (snapshot.waitingEntries > 0) {
       throw new Error(
         "A waiting queue entry cannot prove candidate retirement"
       );
     }
-    const { repository } = snapshot;
-    const main =
-      isRecord(repository) &&
-      isRecord(repository.ref) &&
-      isRecord(repository.ref.target)
-        ? repository.ref.target.oid
-        : null;
-    return reconcileCandidate(deps, token, sha, known, main, status, policy);
+    return reconcileCandidate(
+      deps,
+      token,
+      sha,
+      known,
+      snapshot.main,
+      status,
+      policy
+    );
   }
   if (status === undefined) {
     return { reason: "no-trusted-status" };

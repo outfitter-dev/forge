@@ -46,7 +46,7 @@ test("effective rules replace configuration while entries are read independently
   ]);
   expect(
     mergeCandidates(result.repository, REPOSITORY, result.policy)
-  ).toMatchObject([{ invalid: false, sha: CANDIDATE }]);
+  ).toMatchObject([{ failedChecks: [], sha: CANDIDATE }]);
 });
 
 test("a rule on a later page is required before concluding the queue is absent", async () => {
