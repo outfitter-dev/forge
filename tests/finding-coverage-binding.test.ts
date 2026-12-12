@@ -5,7 +5,6 @@ import path from "node:path";
 
 import { configuredFindingInventory } from "../src/configured-finding-inventory.ts";
 import { evaluateEvidence } from "../src/evaluate-evidence.ts";
-import type { FindingCoverage } from "../src/evidence-types.ts";
 import { parseFindingSourcesPolicy } from "../src/finding-source-policy.ts";
 import { emptyReviewLedgerEntry } from "../src/review-ledger-entry.ts";
 import { parseStoredFindings } from "../src/review-ledger-findings.ts";
@@ -151,12 +150,16 @@ test("scoped subject and collector binding survives ledger CAS and readback", as
       now: "2999-01-01T00:00:00Z",
     });
     expect(saved.reviewFindings).toEqual(next.reviewFindings);
+    const { coverage } = saved.reviewFindings;
+    if (coverage === undefined) {
+      throw new Error("stored finding coverage absent");
+    }
     const newer = {
       ...saved,
       reviewFindings: {
         ...saved.reviewFindings,
         coverage: {
-          ...(saved.reviewFindings.coverage as FindingCoverage),
+          ...coverage,
           provenance: { ...facts.pullRequest.provenance, runId: "new-run" },
         },
       },
