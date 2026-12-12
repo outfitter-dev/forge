@@ -18,15 +18,13 @@ export interface CheckReleaseDependencyOptions {
   };
   dependent: unknown;
   prerequisite: unknown;
-  /** Optional read access to the prerequisite's own publisher run. */
-  prerequisiteRun?: { runId: number; token: string };
 }
 
 export type ReleaseDependencyResult =
   | {
       kind: "forge-release-dependency";
       schemaVersion: 1;
-      decision: "satisfied" | "pending" | "failed" | "blocked";
+      decision: "satisfied" | "pending" | "blocked";
       dependentDigest: string;
       prerequisite: ReleaseReconcileDocument;
     }
@@ -86,21 +84,17 @@ export const checkReleaseDependency = async (
     return inputError("Missing dependency registry");
   }
 
-  const run = options.prerequisiteRun;
+  // A run ID alone cannot bind a workflow conclusion to this authorization.
   const receipt = await reconcileRelease(
-    {
-      authorization: prerequisite,
-      noWait: true,
-      registry,
-      ...(run === undefined ? {} : { runId: run.runId, token: run.token }),
-    },
+    { authorization: prerequisite, noWait: true, registry },
     io
   );
   if (receipt.kind === "forge-release-reconcile-input-error") {
     return inputError(receipt.diagnostic);
   }
+  const incomplete = receipt.status === "pending" ? "pending" : "blocked";
   return {
-    decision: receipt.status === "published" ? "satisfied" : receipt.status,
+    decision: receipt.status === "published" ? "satisfied" : incomplete,
     dependentDigest,
     kind: "forge-release-dependency",
     prerequisite: receipt,

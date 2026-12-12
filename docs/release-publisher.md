@@ -80,11 +80,11 @@ const result = await checkReleaseDependency(
 );
 ```
 
-Import `checkReleaseDependency` from [Forge](../src/index.ts) and supply trusted `ReleaseReconcileIO`. The operation checks the two digests, distinct repositories, release IDs and packages, and each publisher's repository. It observes Y once through [reconciliation](#forge-release-reconcile). Optional `prerequisiteRun: { runId, token }` uses read access to Y's publisher run. Keep the token out of the saved plan and receipts.
+Import `checkReleaseDependency` from [Forge](../src/index.ts) and supply trusted `ReleaseReconcileIO`. The operation checks the two digests, distinct repositories, release IDs and packages, and each publisher's repository. It observes Y once through [reconciliation](#forge-release-reconcile) without a GitHub token. A run ID alone cannot bind a workflow conclusion to a release. Keep run diagnostics with the product that dispatched that workflow.
 
 Only `satisfied` lets X proceed to its own policy and one-time claim. This requires a fresh registry match for Y's name, version, integrity, tag and SLSA v1 provenance reference. The [registry check](npm-evidence.md) verifies the reference only. Keep the result alongside the plan and run links for diagnosis. Recheck Y after a lost notification, cancellation, restart or X failure, even if an earlier result was satisfactory. An expired authorization can still identify a published artifact. It cannot be spent again.
 
-For `pending`, wait for propagation or the upstream run. For `blocked` or `failed`, inspect the input diagnostic or the prerequisite receipt before recovery. Only X waits. Never dispatch Y from this check. If X spent its claim, reconcile X before retrying with a new authorization and an updated dependent digest.
+For `pending`, check propagation and have Y's owner investigate any failed or canceled work. For `blocked`, inspect the input diagnostic or the prerequisite receipt before recovery. Only X waits. Never dispatch Y from this check. If X spent its claim, reconcile X before retrying with a new authorization and an updated dependent digest.
 
 Run `bun test tests/release-dependency.test.ts` for the credential-free replay. Buildkite triggers, package and channel serialization, cross-pipeline permissions and live publication remain separate qualification work.
 

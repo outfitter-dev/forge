@@ -150,48 +150,42 @@ test("a failed X needs a new claim and pin but can reuse the published Y", async
 });
 
 test.each(["failure", "cancelled", "success"])(
-  "publisher conclusion %s cannot substitute for fresh registry evidence",
+  "an unrelated run with conclusion %s in Y's repository cannot decide the dependency",
   async (conclusion) => {
     const requests: Request[] = [];
-    const run = { runId: 42, token: "read-only-fixture" };
+    const run = {
+      conclusion,
+      repository: y.sourceRepository,
+      runId: 42,
+      status: "completed",
+      token: "read-only-fixture",
+      workflowPath: ".github/workflows/unrelated.yml",
+    };
     const options = { ...input, prerequisiteRun: run };
     let published = false;
     const io = offline((request) => {
       requests.push(request);
-      if (request.url.startsWith("https://api.github.com/")) {
-        return Response.json({
-          conclusion,
-          html_url: "https://github.com/fixture/library/actions/runs/42",
-          id: run.runId,
-          status: "completed",
-        });
-      }
       return published
         ? Response.json(packument())
         : new Response(null, { status: 404 });
     });
 
     expect(await checkReleaseDependency(options, io)).toMatchObject({
-      decision: conclusion === "success" ? "pending" : "failed",
-      prerequisite: { run: { conclusion, runId: run.runId } },
+      decision: "pending",
+      prerequisite: { run: null },
     });
     published = true;
     const recovered = await checkReleaseDependency(options, io);
     expect(recovered).toMatchObject({
       decision: "satisfied",
-      prerequisite: { run: { conclusion }, status: "published" },
+      prerequisite: { run: null, status: "published" },
     });
     expect(JSON.stringify(recovered)).not.toContain(run.token);
-    expect(requests).toHaveLength(4);
+    expect(requests).toHaveLength(2);
     for (const request of requests) {
       expect(request.method).toBe("GET");
-      if (request.url.startsWith(registry)) {
-        expect(request.headers.has("authorization")).toBe(false);
-      } else {
-        expect(request.url).toBe(
-          "https://api.github.com/repos/fixture/library/actions/runs/42"
-        );
-      }
+      expect(request.url).toStartWith(`${registry}/@fixture%2Flibrary?`);
+      expect(request.headers.has("authorization")).toBe(false);
     }
   }
 );
