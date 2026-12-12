@@ -105,7 +105,7 @@ cat "$work/x/edge.json"
 
 Y repacks the canary offline with lifecycle scripts disabled. X verifies Y's bytes, builds and verifies its own tarball, installs both offline with scripts disabled and checks the consumer import. Only a successful replay with fresh npm evidence exits zero for X. `edge.json` retains X's identity, both pins, the imported value and the dependency result. A failure before evaluation can leave no receipt. Retain the run failure and start with a fresh directory. Keep `y.json` and `y.tgz` together for retries.
 
-Git file modes, manifest bytes, the synthetic commit and npm packaging affect these pins. The reference exercise uses npm 11.20.0 and Node 26.12.1. Investigate a mismatch before changing a pin. A successful dry run cannot authorize a live publication.
+Git file modes, manifest bytes, the synthetic commit and npm packaging affect these pins. The reference exercise uses npm 11.20.0 and Node 26.12.1. Investigate a mismatch before changing a pin. A successful dry run cannot authorize a live publication. The [two-pipeline rehearsal](release-dependency-buildkite.md) covers the hosted trigger, artifact handoff and recovery drills.
 
 ## What protects the publish
 
