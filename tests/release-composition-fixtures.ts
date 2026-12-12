@@ -10,7 +10,6 @@ import type {
   GeneratedReleaseDiffEvidence,
   GeneratedReleaseDiffPolicy,
   GeneratedReleaseDiffSubject,
-  NpmRegistryRead,
   ReleasePolicyEvidence,
   ReleaseVersionInput,
   ReleaseVersionPolicy,
@@ -92,7 +91,7 @@ export const compositionFixture = () => {
     },
     npm: {
       expected: expectedPublication,
-      observation: found(expectedPublication) as NpmRegistryRead,
+      observation: found(expectedPublication),
       policy: npmPolicy(),
     },
     packageName: artifact.contract.name,
