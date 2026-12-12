@@ -7,6 +7,7 @@ import { parseGatePolicy } from "../src/gate-policy.ts";
 import { evaluateEvidence, VERIFICATION_GATES } from "../src/index.ts";
 import { passingFactsV2, policyV2 } from "./agent-review-fixtures.ts";
 import { policy as policyV1 } from "./evidence-fixtures.ts";
+import { expectUnknown } from "./expect-unknown.ts";
 import { gatePolicy, HOLD } from "./gate-fixtures.ts";
 
 /** Stands for a value that must never be repeated in an issue. */
@@ -43,7 +44,7 @@ const without = (value: Record<string, unknown>, key: string) =>
   Object.fromEntries(Object.entries(value).filter(([name]) => name !== key));
 
 test("a valid policy is returned whole", () => {
-  expect<unknown>(parseGatePolicy(gatePolicy())).toStrictEqual({
+  expectUnknown(parseGatePolicy(gatePolicy())).toStrictEqual({
     checks: { build: "check", lint: "check", test: "check" },
     evidence: policyV2(),
     kind: "forge-gate-policy",

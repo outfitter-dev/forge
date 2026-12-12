@@ -13,6 +13,7 @@ import type { GateOutputDocument } from "../src/gate-output.ts";
 import { evaluateEvidence } from "../src/index.ts";
 import type { GateName } from "../src/index.ts";
 import { BASE, HEAD, REPOSITORY } from "./evidence-fixtures.ts";
+import { expectUnknown } from "./expect-unknown.ts";
 import {
   cleanReview,
   gatePolicy,
@@ -207,7 +208,7 @@ export const run = (
     expect(child.exitCode).toBe(document.eligible ? 0 : 1);
     expect(document.eligible).toBe(evaluation.eligible);
     // The evaluator's own result for the input it reports, and nothing else.
-    expect<unknown>(evaluation).toEqual(
+    expectUnknown(evaluation).toEqual(
       evaluateEvidence(evaluation.input.facts, evaluation.input.policy)
     );
   } else {

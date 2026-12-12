@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import pilot from "../examples/checks/forge-linux-v2.json";
 import { parseProjectConfig, selectCheck } from "../src/check-config.ts";
+import { expectUnknown } from "./expect-unknown.ts";
 
 const declaration = () => structuredClone(pilot);
 
@@ -12,7 +13,7 @@ test("v1 retains its legacy identifiers, argv and single-check selection", () =>
     schemaVersion: 1,
   };
   const config = parseProjectConfig(input);
-  expect<unknown>(config).toEqual(input);
+  expectUnknown(config).toEqual(input);
   expect(selectCheck(config)).toEqual(input.check);
   expect(selectCheck(config, "legacy/check")).toEqual(input.check);
   expect(() => selectCheck(config, "missing")).toThrow("check-id-not-found");
@@ -20,9 +21,9 @@ test("v1 retains its legacy identifiers, argv and single-check selection", () =>
 
 test("v2 retains both Linux declarations and selects exactly one explicit ID", () => {
   const config = parseProjectConfig(declaration());
-  expect<unknown>(config).toEqual(pilot);
-  expect<unknown>(selectCheck(config, "typecheck")).toEqual(pilot.checks[0]);
-  expect<unknown>(selectCheck(config, "test")).toEqual(pilot.checks[1]);
+  expectUnknown(config).toEqual(pilot);
+  expectUnknown(selectCheck(config, "typecheck")).toEqual(pilot.checks[0]);
+  expectUnknown(selectCheck(config, "test")).toEqual(pilot.checks[1]);
   expect(() => selectCheck(config)).toThrow("check-selection-required");
   expect(() => selectCheck(config, "missing")).toThrow("check-id-not-found");
 });
@@ -30,7 +31,7 @@ test("v2 retains both Linux declarations and selects exactly one explicit ID", (
 test("a v2 singleton can use the existing no-selector entry point", () => {
   const value = declaration();
   value.checks = value.checks.slice(0, 1);
-  expect<unknown>(selectCheck(parseProjectConfig(value))).toEqual(
+  expectUnknown(selectCheck(parseProjectConfig(value))).toEqual(
     value.checks[0]
   );
 });
@@ -105,7 +106,7 @@ test("accepted native requirements and an empty additional toolchain set are exp
       },
     ],
   };
-  expect<unknown>(parseProjectConfig(value)).toEqual(value);
+  expectUnknown(parseProjectConfig(value)).toEqual(value);
 });
 
 test("parser output does not alias mutable caller arrays", () => {
@@ -117,7 +118,7 @@ test("parser output does not alias mutable caller arrays", () => {
   }
   first.command.push("changed");
   first.requires.toolchains.push("bun");
-  expect<unknown>(config).toEqual(pilot);
+  expectUnknown(config).toEqual(pilot);
 });
 
 test("size limits accept their boundary without changing argv", () => {
@@ -135,7 +136,7 @@ test("size limits accept their boundary without changing argv", () => {
     ],
     id: "x".repeat(200),
   };
-  expect<unknown>(parseProjectConfig({ ...value, checks: [maximum] })).toEqual({
+  expectUnknown(parseProjectConfig({ ...value, checks: [maximum] })).toEqual({
     ...value,
     checks: [maximum],
   });
@@ -143,7 +144,7 @@ test("size limits accept their boundary without changing argv", () => {
     ...first,
     id: `check-${index}`,
   }));
-  expect<unknown>(parseProjectConfig({ ...value, checks })).toEqual({
+  expectUnknown(parseProjectConfig({ ...value, checks })).toEqual({
     ...value,
     checks,
   });

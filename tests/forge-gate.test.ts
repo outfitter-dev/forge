@@ -6,6 +6,7 @@ import { GATE_NAMES, VERIFICATION_GATES } from "../src/index.ts";
 import type { GateName } from "../src/index.ts";
 import { finding, policyV2 } from "./agent-review-fixtures.ts";
 import { BASE, HEAD, REPOSITORY } from "./evidence-fixtures.ts";
+import { expectUnknown } from "./expect-unknown.ts";
 import {
   APPROVED_AT,
   cleanReview,
@@ -530,7 +531,7 @@ test.each<[string, GateScript, Record<string, unknown>, number]>([
     const before = seedLedger(ws);
     const ran = run(ws, gateArgs(ws), { script });
     expect(ran.exitCode).toBe(3);
-    expect<unknown>(notCollected(ran)).toStrictEqual({
+    expectUnknown(notCollected(ran)).toStrictEqual({
       kind: "forge-gate",
       schemaVersion: 2,
       stage: "collection",
@@ -584,7 +585,7 @@ test.each<[string, (ws: Workspace) => string, string]>([
     const before = seed(ws);
     const ran = run(ws, gateArgs(ws));
     expect(ran.exitCode).toBe(3);
-    expect<unknown>(notCollected(ran)).toStrictEqual({
+    expectUnknown(notCollected(ran)).toStrictEqual({
       code,
       kind: "forge-gate",
       schemaVersion: 2,
