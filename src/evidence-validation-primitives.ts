@@ -71,6 +71,12 @@ export const isLowerHexDigest = (
   value.length === length &&
   !/[^\da-f]/u.test(value);
 
+export const isLiteralTrue = (value: unknown): value is true =>
+  typeof value === "boolean" && value;
+
+export const isLiteralFalse = (value: unknown): value is false =>
+  typeof value === "boolean" && !value;
+
 export const digest = (value: unknown, path: string, length: number) => {
   const result = text(value, path);
   if (!isLowerHexDigest(result, length)) {

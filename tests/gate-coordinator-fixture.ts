@@ -280,7 +280,6 @@ export const coordinatorFixture = async () => {
       GITHUB_WEBHOOK_SECRET: "fixture",
       PUBLIC_URL: "https://example.com",
     },
-    // oxlint-disable-next-line require-await -- The fake preserves the asynchronous fetch contract.
     fetch: async (input, init) => {
       if (input.endsWith("/pulls/12")) {
         return pullResponse();

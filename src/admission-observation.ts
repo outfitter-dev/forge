@@ -4,6 +4,7 @@ import type {
 } from "./admission-rehearsal-types.ts";
 import { admissionVerification } from "./admission-verification.ts";
 import { digest } from "./check-config.ts";
+import { isLiteralTrue } from "./evidence-validation-primitives.ts";
 import { isRecord } from "./github-response.ts";
 import {
   parsePullRequest,
@@ -44,8 +45,8 @@ const reviewPassed = (
   review.base === base &&
   typeof review.reference === "string" &&
   review.reference.trim().length > 0 &&
-  review.independent === true &&
-  review.complete === true &&
+  isLiteralTrue(review.independent) &&
+  isLiteralTrue(review.complete) &&
   review.verdict === "passed";
 
 const threadFacts = (

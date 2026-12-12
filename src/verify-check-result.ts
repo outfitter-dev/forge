@@ -9,7 +9,10 @@ import type {
   CheckResultObservation,
   VerifiedCheckResult,
 } from "./check-result-types.ts";
-import { isLowerHexDigest } from "./evidence-validation-primitives.ts";
+import {
+  isLiteralFalse,
+  isLowerHexDigest,
+} from "./evidence-validation-primitives.ts";
 import { isRecord } from "./github-response.ts";
 
 const IDENTITY_FIELDS = [
@@ -96,9 +99,9 @@ const providerState = (
     return { reason: "provider-capability-mismatch", state: "blocked" };
   }
   if (
-    job.retried !== false ||
+    !isLiteralFalse(job.retried) ||
     job.retriedInJobId !== null ||
-    job.softFailed !== false
+    !isLiteralFalse(job.softFailed)
   ) {
     return { reason: "job-ineligible", state: "blocked" };
   }

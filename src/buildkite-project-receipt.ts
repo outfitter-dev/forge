@@ -4,7 +4,10 @@ import { digest } from "./check-config.ts";
 import type { CheckReceipt } from "./check-types.ts";
 import type { CheckEvidence } from "./evidence-types.ts";
 import { VERIFICATION_GATES } from "./evidence-types.ts";
-import { isLowerHexDigest } from "./evidence-validation-primitives.ts";
+import {
+  isLiteralFalse,
+  isLowerHexDigest,
+} from "./evidence-validation-primitives.ts";
 import { isRecord } from "./github-response.ts";
 import {
   isCheckReceiptObservation,
@@ -213,8 +216,8 @@ export const verifyBuildkiteProjectReceipt = ({
   if (
     job.state !== "passed" ||
     job.exitStatus !== 0 ||
-    job.softFailed !== false ||
-    job.superseded !== false
+    !isLiteralFalse(job.softFailed) ||
+    !isLiteralFalse(job.superseded)
   ) {
     return { reason: "job-nonpassing", verified: false };
   }
