@@ -12,7 +12,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { exitCodeOf, parseResult } from "@ropes/core";
-import type { Result } from "@ropes/core";
 
 import { normalizeCheckReceipts } from "../src/normalize-check-receipts.ts";
 import { markdownReport } from "../src/ropes-markdown-report.ts";
@@ -165,15 +164,29 @@ const binding = {
   steps: ["tsconfig.json:ast-grep"],
   tree,
 };
-const completeCoverage = (result: Result) => {
-  const completed = result.steps
-    .map((step) => `${step.path}:${step.adapter}`)
-    .toSorted();
-  const planned = result.plan.paths
-    .flatMap((entry) =>
-      entry.steps.map((step) => `${entry.path}:${step.adapter}`)
-    )
-    .toSorted();
+interface CoverageResult {
+  plan: {
+    paths: readonly {
+      path: string;
+      steps: readonly { adapter: string }[];
+    }[];
+  };
+  steps: readonly { adapter: string; path: string }[];
+}
+
+const completeCoverage = (result: CoverageResult) => {
+  const completed: string[] = [];
+  for (const step of result.steps) {
+    completed.push(`${step.path}:${step.adapter}`);
+  }
+  completed.sort();
+  const planned: string[] = [];
+  for (const entry of result.plan.paths) {
+    for (const step of entry.steps) {
+      planned.push(`${entry.path}:${step.adapter}`);
+    }
+  }
+  planned.sort();
   return (
     JSON.stringify(completed) === JSON.stringify(binding.steps) &&
     JSON.stringify(planned) === JSON.stringify(binding.steps)
