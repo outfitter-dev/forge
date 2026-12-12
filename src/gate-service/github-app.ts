@@ -127,7 +127,7 @@ const readJson = async (
   if (!response.ok) {
     throw new GitHubAppError(step, response.status);
   }
-  return response.json();
+  return await response.json();
 };
 
 export interface MergeQueueRead {

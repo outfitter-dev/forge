@@ -23,5 +23,5 @@ export const verifyGitHubSignature = async (
     false,
     ["verify"]
   );
-  return crypto.subtle.verify("HMAC", key, given, body);
+  return await crypto.subtle.verify("HMAC", key, given, body);
 };

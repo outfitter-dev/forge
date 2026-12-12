@@ -308,7 +308,7 @@ export const coordinatorFixture = async () => {
         return statusResponse(sha);
       }
       if (input.endsWith("/check-runs")) {
-        return writeResponse(init);
+        return await writeResponse(init);
       }
       return new Response("unexpected", { status: 500 });
     },
@@ -349,7 +349,7 @@ export const coordinatorFixture = async () => {
       ),
       (byte) => byte.toString(16).padStart(2, "0")
     ).join("");
-    return worker.fetch(
+    return await worker.fetch(
       new Request("https://example.com/webhooks/github", {
         body,
         headers: {

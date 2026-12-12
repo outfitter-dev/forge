@@ -145,7 +145,7 @@ const readListedCandidate = async (
     (pull.merged === true || candidate.baseSha === sha)
   ) {
     const main = candidate.baseSha;
-    return reconcileCandidate(
+    return await reconcileCandidate(
       deps,
       token,
       sha,
@@ -167,7 +167,7 @@ const readListedCandidate = async (
       verdict: verdictFor(["candidate-invalid"]),
     };
   }
-  return readCandidate(deps, token, candidate, status, outcome, policy);
+  return await readCandidate(deps, token, candidate, status, outcome, policy);
 };
 
 const readOrdinaryHeads = async (
@@ -284,7 +284,7 @@ export const readGateCommit = async (
         "A waiting queue entry cannot prove candidate retirement"
       );
     }
-    return reconcileCandidate(
+    return await reconcileCandidate(
       deps,
       token,
       sha,
@@ -299,7 +299,7 @@ export const readGateCommit = async (
   }
   const outcome = judgment.kind === "report" ? judgment.outcome : "pending";
   if (candidate !== undefined) {
-    return readListedCandidate(
+    return await readListedCandidate(
       deps,
       token,
       candidate,
@@ -312,5 +312,5 @@ export const readGateCommit = async (
   if (heads.length === 0) {
     return { reason: "not-an-open-pull-request-head" };
   }
-  return readOrdinaryHeads(deps, token, sha, status, outcome, heads);
+  return await readOrdinaryHeads(deps, token, sha, status, outcome, heads);
 };

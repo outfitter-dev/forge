@@ -179,7 +179,7 @@ export const runReleaseReconcile = async (
     return inputError("Unable to read the authorization");
   }
 
-  return reconcileRelease(
+  return await reconcileRelease(
     {
       authorization,
       ...(runtime.initialDelayMs === undefined

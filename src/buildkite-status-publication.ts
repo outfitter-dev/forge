@@ -227,7 +227,7 @@ export const createBuildkiteStatusPublication = ({
         return evaluated;
       }
       const { gate } = evaluated;
-      return exclusive(async () => {
+      return await exclusive(async () => {
         if (stopped) {
           return { reason: "publisher-stopped", status: "withheld" };
         }
