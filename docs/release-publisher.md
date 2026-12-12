@@ -65,6 +65,29 @@ Reconciliation is deterministic and treats verified registry evidence as the sou
 - `failed` (exit 1): the Actions run completed without success and the registry stayed incomplete or absent.
 - Exit 2: unusable arguments, missing `FORGE_RELEASE_GITHUB_TOKEN` when `--run-id` is passed, invalid `--registry`, or unreadable or invalid authorization JSON.
 
+## Replay a release dependency
+
+The [FOR-78](https://linear.app/outfitter/issue/FOR-78) offline exercise covers one edge. Release X in one repository requires package Y from another. Each product owns its preflight, release policy and publisher. Save both authorizations, their independently approved digests and the registry in the trusted release plan before either pipeline starts. A callback may request a recheck. Never take the pins, registry or credentials from it.
+
+```ts
+const result = await checkReleaseDependency(
+  {
+    edge: { dependentDigest, prerequisiteDigest, registry },
+    dependent: xAuthorization,
+    prerequisite: yAuthorization,
+  },
+  io
+);
+```
+
+Import `checkReleaseDependency` from [Forge](../src/index.ts) and supply trusted `ReleaseReconcileIO`. The operation checks the two digests, distinct repositories, release IDs and packages, and each publisher's repository. It observes Y once through [reconciliation](#forge-release-reconcile). Optional `prerequisiteRun: { runId, token }` uses read access to Y's publisher run. Keep the token out of the saved plan and receipts.
+
+Only `satisfied` lets X proceed to its own policy and one-time claim. This requires a fresh registry match for Y's name, version, integrity, tag and SLSA v1 provenance reference. The [registry check](npm-evidence.md) verifies the reference only. Keep the result alongside the plan and run links for diagnosis. Recheck Y after a lost notification, cancellation, restart or X failure, even if an earlier result was satisfactory. An expired authorization can still identify a published artifact. It cannot be spent again.
+
+For `pending`, wait for propagation or the upstream run. For `blocked` or `failed`, inspect the input diagnostic or the prerequisite receipt before recovery. Only X waits. Never dispatch Y from this check. If X spent its claim, reconcile X before retrying with a new authorization and an updated dependent digest.
+
+Run `bun test tests/release-dependency.test.ts` for the credential-free replay. Buildkite triggers, package and channel serialization, cross-pipeline permissions and live publication remain separate qualification work.
+
 ## What protects the publish
 
 Anyone who can dispatch the workflow can write an authorization and compute its digest, so the authorization alone proves nothing about Forge. The signature does: only Forge holds the private key, and the public key can only change through a commit on the default branch. The triggering-actor check is a second line: the dispatcher it compares against is part of the signed authorization, so only the login Forge named can start a run that passes.
