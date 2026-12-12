@@ -78,6 +78,7 @@ test("CLI reads operator roots and refuses missing protected capture before any 
 test("public output directories are refused before collection", async () => {
   const publicRoot = path.join(root, "public");
   mkdirSync(publicRoot, { mode: 0o755 });
+  chmodSync(publicRoot, 0o755);
   const supplied = JSON.parse(await Bun.file(config).text());
   const input: GateReceiptCollectionInput = {
     ...supplied,
