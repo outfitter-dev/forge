@@ -218,9 +218,10 @@ test("a prior success cannot mask a moved tag, conflicting tarball or missing pr
 
 test("an unavailable registry blocks only the edge that depends on it", async () => {
   const other = product("other", "c");
-  const otherRegistry = "https://unavailable.example.org";
+  // The healthy origin shares this prefix but is a different host.
+  const otherRegistry = "https://registry.example";
   const io = offline((request) =>
-    request.url.startsWith(otherRegistry)
+    new URL(request.url).origin === otherRegistry
       ? new Response(null, { status: 503 })
       : Response.json(packument())
   );
