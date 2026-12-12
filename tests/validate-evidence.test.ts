@@ -12,7 +12,7 @@ const invalid = (
   expect(result).toMatchObject({ eligible: false, status: "invalid" });
   if (result.status === "invalid") {
     expect(result.issues.length).toBeGreaterThan(0);
-    if (path) {
+    if (path !== undefined && path !== "") {
       expect(at(result.issues).path).toBe(path);
     }
   }

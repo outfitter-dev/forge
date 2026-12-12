@@ -101,7 +101,7 @@ export const subject = (value: unknown, path: string, kind?: string) => {
   choice(
     result.kind,
     `${path}.kind`,
-    kind ? [kind] : ["pull_request", "merge_group"]
+    kind !== undefined && kind !== "" ? [kind] : ["pull_request", "merge_group"]
   );
   repository(result.repository, `${path}.repository`);
   digest(result.headSha, `${path}.headSha`, 40);

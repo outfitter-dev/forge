@@ -30,7 +30,7 @@ export const releaseFixture = () => {
     requiredChecks: ["artifact", "release-context"],
   };
   const digest = releasePolicyDigest(policy);
-  if (!digest) {
+  if (digest === null || digest === "") {
     throw new Error("invalid fixture policy");
   }
   const evidence: ReleasePolicyEvidence = {
@@ -63,7 +63,7 @@ export const refreshReleasePolicy = (
   fixture: ReturnType<typeof releaseFixture>
 ) => {
   const digest = releasePolicyDigest(fixture.policy);
-  if (!digest) {
+  if (digest === null || digest === "") {
     throw new Error("invalid fixture policy");
   }
   fixture.evidence.policyDigest = digest;

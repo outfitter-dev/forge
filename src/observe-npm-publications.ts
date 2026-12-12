@@ -115,7 +115,9 @@ export const observeNpmPublications = async (
     ? AbortSignal.any([deadline, cancellation])
     : deadline;
   const stopped = () =>
-    cancellation?.aborted ? ("aborted" as const) : ("deadline" as const);
+    cancellation?.aborted === true
+      ? ("aborted" as const)
+      : ("deadline" as const);
   const started = readTime(io);
   let previous = started;
   const remaining = () => {

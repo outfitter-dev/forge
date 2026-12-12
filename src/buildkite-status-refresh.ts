@@ -127,7 +127,7 @@ const gateMatches = (
   holdLabel: string
 ) => {
   const { facts } = gate.evaluation.input;
-  if (facts.event !== "pull_request" || !facts.pullRequest.open) {
+  if (facts.event !== "pull_request" || facts.pullRequest.open !== true) {
     return false;
   }
   const evaluated = facts.pullRequest.subject;

@@ -1,6 +1,6 @@
 import { renderCheckRun } from "./check-run.ts";
 import type { Decided } from "./gate-reading.ts";
-import { evaluateCommit } from "./gate.ts";
+import { appAvailable, evaluateCommit } from "./gate.ts";
 import type { GateDeps, GateJob } from "./gate.ts";
 import { appJwt, createCheckRun, installationToken } from "./github-app.ts";
 import {
@@ -309,7 +309,7 @@ export class GateCoordinator {
       return;
     }
     const { env } = this.scopedDeps();
-    if (!env.GITHUB_APP_PRIVATE_KEY || !env.GITHUB_APP_CLIENT_ID) {
+    if (!appAvailable(env)) {
       throw new Error("GitHub App is unavailable for candidate invalidation");
     }
     const jwt = await appJwt(
@@ -388,7 +388,11 @@ export class GateCoordinator {
         throw new Error("Candidate refresh has incomplete evidence");
       }
       const work = state.work[sha];
-      if (work !== undefined && work.generation <= generation && work.pending) {
+      if (
+        work !== undefined &&
+        work.generation <= generation &&
+        work.pending === true
+      ) {
         work.pending = false;
         await this.save(state);
       }

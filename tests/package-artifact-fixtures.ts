@@ -49,7 +49,7 @@ export const artifactFixture = () => {
     },
   };
   const digest = packageArtifactContractDigest(contract);
-  if (!digest) {
+  if (digest === null || digest === "") {
     throw new Error("invalid fixture contract");
   }
   const consumer: PackageConsumerEvidence = {

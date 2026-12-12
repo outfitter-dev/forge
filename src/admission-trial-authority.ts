@@ -96,7 +96,13 @@ export const readTrialReview = async (
   expectedDigest: string | undefined,
   now: number
 ): Promise<RehearsalReview | null> => {
-  if (!path || !expectedDigest || !SHA256.test(expectedDigest)) {
+  if (
+    path === undefined ||
+    path.length === 0 ||
+    expectedDigest === undefined ||
+    expectedDigest.length === 0 ||
+    !SHA256.test(expectedDigest)
+  ) {
     return null;
   }
   try {
@@ -128,7 +134,13 @@ export const readTrialStack = async (
   expectedDigest: string | undefined,
   now: number
 ): Promise<TrialStackManifest | null> => {
-  if (!path || !expectedDigest || !SHA256.test(expectedDigest)) {
+  if (
+    path === undefined ||
+    path.length === 0 ||
+    expectedDigest === undefined ||
+    expectedDigest.length === 0 ||
+    !SHA256.test(expectedDigest)
+  ) {
     return null;
   }
   try {

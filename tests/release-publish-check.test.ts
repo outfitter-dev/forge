@@ -266,6 +266,8 @@ describe("forge release publish-check", () => {
   });
 
   test.each([
+    ["empty authorization path", ["publish-check", "", ...args().slice(2)]],
+    ["empty flag value", [...args().slice(0, 3), "", ...args().slice(4)]],
     ["missing flag", ["publish-check", "a.json", "--digest", "x"]],
     [
       "repeated flag",
@@ -283,6 +285,13 @@ describe("forge release publish-check", () => {
       await runReleasePublishCheck(
         args(),
         { ...env, GITHUB_WORKFLOW_SHA: undefined },
+        now
+      )
+    ).toMatchObject({ kind: "forge-release-publish-check-input-error" });
+    expect(
+      await runReleasePublishCheck(
+        args(),
+        { ...env, GITHUB_WORKFLOW_SHA: "" },
         now
       )
     ).toMatchObject({ kind: "forge-release-publish-check-input-error" });

@@ -29,10 +29,12 @@ export const runReleaseVersion = async (
   if (
     args.length !== 4 ||
     operation !== "version" ||
-    !inputPath ||
+    inputPath === undefined ||
+    inputPath.length === 0 ||
     inputPath.startsWith("--") ||
     flag !== "--policy" ||
-    !policyPath ||
+    policyPath === undefined ||
+    policyPath.length === 0 ||
     policyPath.startsWith("--")
   ) {
     return inputError(`Usage: ${RELEASE_VERSION_SYNOPSIS}`);

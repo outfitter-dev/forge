@@ -28,13 +28,14 @@ const scopedFetch = (
     typeof init?.body === "string"
       ? (JSON.parse(init.body) as { query?: string }).query
       : undefined;
-  const field = query?.includes("ForgeFindingThreads")
-    ? "findingThreads"
-    : "findingReviews";
+  const field =
+    query?.includes("ForgeFindingThreads") === true
+      ? "findingThreads"
+      : "findingReviews";
   if (
     url.origin !== "https://api.github.com" ||
     url.pathname !== "/graphql" ||
-    !query?.includes("ForgeFinding")
+    query?.includes("ForgeFinding") !== true
   ) {
     return previous(input, init);
   }

@@ -229,7 +229,7 @@ export const coordinatorFixture = async () => {
       query?: string;
       variables?: { number?: number };
     };
-    if (payload.query?.includes("ForgePullRequestReviews")) {
+    if (payload.query?.includes("ForgePullRequestReviews") === true) {
       const number = payload.variables?.number ?? 12;
       return Response.json({
         data: {

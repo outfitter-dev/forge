@@ -153,7 +153,7 @@ export const observeAdmission = (
         : "threads-unavailable"
     );
   }
-  if (threads?.threads.some((t) => !t.resolved)) {
+  if (threads?.threads.some((t) => !t.resolved) === true) {
     reasons.push("review-thread-unresolved");
   }
   if (

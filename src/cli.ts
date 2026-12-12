@@ -11,7 +11,14 @@ const invalid = (path: string, message: string): EvaluationResult => ({
 
 const evaluateFiles = async (args: string[]): Promise<EvaluationResult> => {
   const [factsPath, flag, policyPath] = args;
-  if (args.length !== 3 || !factsPath || flag !== "--policy" || !policyPath) {
+  if (
+    args.length !== 3 ||
+    typeof factsPath !== "string" ||
+    factsPath === "" ||
+    flag !== "--policy" ||
+    typeof policyPath !== "string" ||
+    policyPath === ""
+  ) {
     return invalid(
       "arguments",
       "Usage: bun run evaluate <facts.json> --policy <policy.json>"

@@ -197,7 +197,7 @@ export const createBuildkiteStatusPublication = ({
         }
         return subject(await read(), pullRequest);
       });
-      if (!("pull" in admitted) || !admitted.pull) {
+      if (!("pull" in admitted)) {
         return admitted;
       }
       const before = admitted.pull;
@@ -235,7 +235,7 @@ export const createBuildkiteStatusPublication = ({
           return { reason: "superseded", status: "withheld" };
         }
         const current = subject(await read(), pullRequest);
-        if (!("pull" in current) || !current.pull) {
+        if (!("pull" in current)) {
           return current;
         }
         if (generation !== newest) {

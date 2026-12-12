@@ -159,7 +159,7 @@ const harness = async (reads: unknown[] = [queue()], prState = "success") => {
           query?: string;
           variables?: { number?: number };
         };
-        if (payload.query?.includes("ForgePullRequestReviews")) {
+        if (payload.query?.includes("ForgePullRequestReviews") === true) {
           return Promise.resolve(
             Response.json({
               data: {

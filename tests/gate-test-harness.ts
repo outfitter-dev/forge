@@ -255,7 +255,7 @@ export const run = (
       return parseRecordedRequest(request);
     });
   expect(stdout).not.toContain(TOKEN);
-  if (token) {
+  if (typeof token === "string" && token !== "") {
     expect(stdout).not.toContain(token);
   }
   for (const request of requests) {

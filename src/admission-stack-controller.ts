@@ -16,6 +16,9 @@ import { rehearseAdmission } from "./admission-rehearsal.ts";
 
 const SHA = /^[a-f0-9]{40}$/u;
 
+const hasAdmissionText = (value: string | null | undefined): value is string =>
+  typeof value === "string" && value.length > 0;
+
 export interface StackAdmissionLayerTarget {
   pullRequest: number;
   expectedHead: string;
@@ -297,7 +300,8 @@ const observeUpperSnapshot = async (
     }
   }
   const observed =
-    rehearsalLayer?.head && rehearsalLayer.headRef
+    hasAdmissionText(rehearsalLayer?.head) &&
+    hasAdmissionText(rehearsalLayer?.headRef)
       ? { head: rehearsalLayer.head, headRef: rehearsalLayer.headRef }
       : null;
   return {
@@ -319,8 +323,8 @@ const extractObservedHead = (
   }
   const [rehearsalLayer] = rehearseAdmission(input, policy).layers;
   if (
-    !rehearsalLayer?.head ||
-    !rehearsalLayer.headRef ||
+    !hasAdmissionText(rehearsalLayer?.head) ||
+    !hasAdmissionText(rehearsalLayer?.headRef) ||
     rehearsalLayer.reasons.includes("head-changed") ||
     rehearsalLayer.reasons.includes("observation-unreadable")
   ) {

@@ -95,7 +95,7 @@ export const parseReleaseVersion = (version: string): ParsedVersion | null => {
           /^[0-9]+$/u.test(part) &&
           ((part.length > 1 && part.startsWith("0")) ||
             !Number.isSafeInteger(Number(part)))
-      )
+      ) === true
   ) {
     return null;
   }

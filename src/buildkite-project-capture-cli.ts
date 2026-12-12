@@ -7,7 +7,12 @@ import { isRecord } from "./github-response.ts";
 
 const run = async () => {
   const [file, ...extra] = Bun.argv.slice(2);
-  if (!file || !path.isAbsolute(file) || extra.length > 0) {
+  if (
+    file === undefined ||
+    file.length === 0 ||
+    !path.isAbsolute(file) ||
+    extra.length > 0
+  ) {
     return 2;
   }
   try {

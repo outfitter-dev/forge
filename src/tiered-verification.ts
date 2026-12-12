@@ -20,6 +20,7 @@ import { VERIFICATION_LANES } from "./evidence-types.ts";
 import {
   choice,
   InvalidEvidenceError,
+  isLiteralTrue,
   object,
   producer,
   subject as validateSubject,
@@ -41,7 +42,7 @@ const adversarialProblems = (
   const problems: GateReason[] = [];
   const seed = check.adversarial?.seed;
   if (
-    rule.requireSeed &&
+    rule.requireSeed === true &&
     (typeof seed !== "string" || seed.trim().length === 0)
   ) {
     problems.push(
@@ -122,10 +123,10 @@ const ruleProblems = (
   }
   problems.push(...adversarialProblems(rule, check, location));
   if (
-    rule.requireHermetic &&
+    rule.requireHermetic === true &&
     (check.sandbox?.mode !== "hermetic" ||
-      !check.sandbox.scrubbedEnv ||
-      !check.sandbox.isolatedTempRoot ||
+      !isLiteralTrue(check.sandbox.scrubbedEnv) ||
+      !isLiteralTrue(check.sandbox.isolatedTempRoot) ||
       check.sandbox.envKeysDigest === null)
   ) {
     problems.push(

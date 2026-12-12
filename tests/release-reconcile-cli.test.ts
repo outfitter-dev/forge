@@ -85,6 +85,16 @@ describe("runReleaseReconcile and CLI exit codes", () => {
 
     expect(
       await runReleaseReconcile(
+        ["reconcile", authPath, "--run-id", "42"],
+        noopRuntime({ FORGE_RELEASE_GITHUB_TOKEN: "" })
+      )
+    ).toMatchObject({
+      diagnostic: "Missing FORGE_RELEASE_GITHUB_TOKEN",
+      kind: "forge-release-reconcile-input-error",
+    });
+
+    expect(
+      await runReleaseReconcile(
         ["reconcile", authPath, "--registry", "http://registry.npmjs.org"],
         noopRuntime()
       )

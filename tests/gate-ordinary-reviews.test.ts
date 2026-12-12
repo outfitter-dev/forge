@@ -44,7 +44,7 @@ const reviewGraphqlResponse = (
     query?: string;
     variables?: { number?: number; after?: string | null };
   };
-  if (!payload.query?.includes("ForgePullRequestReviews")) {
+  if (payload.query?.includes("ForgePullRequestReviews") !== true) {
     return Response.json({ data: { repository: { mergeQueue: null } } });
   }
   const number = payload.variables?.number ?? 12;

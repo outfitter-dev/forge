@@ -101,6 +101,8 @@ const expectInputError = (
 test.each([
   [[]],
   [["other"]],
+  [["version", "", "--policy", policyPath]],
+  [["version", versionsPath, "--policy", ""]],
   [["version", versionsPath]],
   [["version", versionsPath, "--policy"]],
   [["version", versionsPath, "--policy", "--other"]],

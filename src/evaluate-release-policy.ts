@@ -92,7 +92,7 @@ const autoDiagnostics = (
       ? []
       : [`auto-check:${id}:${check?.state ?? "missing"}`];
   });
-  if (!channel?.autoAllowed) {
+  if (channel?.autoAllowed !== true) {
     diagnostics.push("channel-not-auto-eligible");
   }
   return diagnostics;

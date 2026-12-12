@@ -229,7 +229,11 @@ export const verifyBuildkiteProjectReceipt = ({
   ) {
     return { reason: "capture-mismatch", verified: false };
   }
-  if (!bytes?.byteLength || bytes.byteLength > BUILDKITE_MAX_RECEIPT_BYTES) {
+  if (
+    bytes === null ||
+    bytes.byteLength === 0 ||
+    bytes.byteLength > BUILDKITE_MAX_RECEIPT_BYTES
+  ) {
     return { reason: "receipt-unavailable", verified: false };
   }
   if (digest(bytes) !== capture.receiptSha256) {

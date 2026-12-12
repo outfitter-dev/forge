@@ -23,7 +23,7 @@ const ORIGIN = "https://api.github.com";
 
 const script = (): GateScript => {
   const file = process.env.FORGE_GATE_TEST_SCRIPT;
-  if (!file) {
+  if (file === undefined || file === "") {
     throw new TypeError("no script");
   }
   const parsed: GateScript = JSON.parse(readFileSync(file, "utf-8"));
@@ -40,7 +40,9 @@ const readOf = (url: URL, init: RequestInit): keyof ScriptedPass | null => {
       return null;
     }
     const body: { query?: string } = JSON.parse(init.body);
-    return body.query?.includes("reviewThreads(") ? "threads" : "comments";
+    return body.query?.includes("reviewThreads(") === true
+      ? "threads"
+      : "comments";
   }
   if ((init.method ?? "GET") !== "GET") {
     return null;
@@ -67,7 +69,7 @@ let requests = 0;
 
 const record = (url: string, init: RequestInit): void => {
   const file = process.env.FORGE_GATE_TEST_REQUESTS;
-  if (!file) {
+  if (file === undefined || file === "") {
     throw new TypeError("no request log");
   }
   appendFileSync(
@@ -109,7 +111,7 @@ const fake = (url: string, init: RequestInit = {}): Promise<Response> => {
     headers: answer.date === undefined ? {} : { date: answer.date },
     status,
   });
-  if (answer.redirected) {
+  if (answer.redirected === true) {
     Object.defineProperty(response, "redirected", { value: true });
   }
   return Promise.resolve(response);

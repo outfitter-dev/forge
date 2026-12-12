@@ -9,6 +9,9 @@ import type {
 import type { AdmissionRehearsalInput } from "./admission-rehearsal-types.ts";
 import { rehearseAdmission } from "./admission-rehearsal.ts";
 
+const hasAdmissionText = (value: string | null | undefined): value is string =>
+  typeof value === "string" && value.length > 0;
+
 const result = (
   disposition: AdmissionControllerResult["disposition"],
   reasons: string[],
@@ -285,8 +288,8 @@ const prepareAdmission = async (
   const [layer] = decision.layers;
   if (
     decision.disposition !== "would-admit-prefix" ||
-    !layer?.head ||
-    !layer.base
+    !hasAdmissionText(layer?.head) ||
+    !hasAdmissionText(layer?.base)
   ) {
     return result("blocked", [...decision.reasons, ...(layer?.reasons ?? [])]);
   }
