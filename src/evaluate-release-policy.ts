@@ -16,6 +16,17 @@ const publishLabels = [
   "publish:none",
   "publish:block",
 ];
+const SUBJECT_FIELDS = [
+  "repository",
+  "ref",
+  "sourceSha",
+  "workflowSha",
+  "validatorSha",
+  "runtime",
+  "artifactIntegrity",
+  "version",
+  "tag",
+] as const satisfies readonly (keyof ReleaseSubject)[];
 
 /** Adapted from release-action's ordered intent-family classification; only declared values may select a branch. */
 const labelFamily = (labels: string[], prefix: string, allowed: string[]) => {
@@ -33,9 +44,7 @@ const labelFamily = (labels: string[], prefix: string, allowed: string[]) => {
 };
 
 const sameSubject = (expected: ReleaseSubject, actual: ReleaseSubject) =>
-  (Object.keys(expected) as (keyof ReleaseSubject)[]).every(
-    (key) => expected[key] === actual[key]
-  );
+  SUBJECT_FIELDS.every((key) => expected[key] === actual[key]);
 
 const unexpectedChecks = (
   policy: ReleasePolicy,

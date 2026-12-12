@@ -33,7 +33,14 @@ const privateEntry = (info: Stats, kind: "directory" | "file"): boolean =>
   (info.mode & 0o077) === 0 &&
   (kind === "directory" || info.nlink === 1);
 
-const validProgress = (value: Record<string, unknown>): boolean => {
+type AdmissionProgress = Pick<
+  AdmissionAttempt,
+  "candidateHead" | "mergeCommit" | "phase" | "queueEntryId"
+>;
+
+const validProgress = (
+  value: Record<string, unknown>
+): value is Record<string, unknown> & AdmissionProgress => {
   const unacknowledged = ["requesting", "uncertain", "unsent"].includes(
     String(value.phase)
   );
@@ -84,7 +91,19 @@ const attempt = (
   ) {
     return fail("invalid");
   }
-  return value as unknown as AdmissionAttempt;
+  return {
+    base: value.base,
+    candidateHead: value.candidateHead,
+    head: value.head,
+    mergeCommit: value.mergeCommit,
+    phase: value.phase,
+    pullRequest,
+    queueEntryId: value.queueEntryId,
+    repository,
+    requestId: value.requestId,
+    requestedAt: value.requestedAt,
+    schemaVersion: 1,
+  };
 };
 
 const read = async (

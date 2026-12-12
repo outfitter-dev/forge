@@ -19,6 +19,13 @@ const evaluate = (files = diffEvidence().files) =>
     ...diffEvidence(),
     files,
   });
+const reorder = <T extends object>(value: T): T => {
+  for (const [key, entry] of Object.entries(value).toReversed()) {
+    Reflect.deleteProperty(value, key);
+    Reflect.set(value, key, entry);
+  }
+  return value;
+};
 
 describe("generated release diff assessment", () => {
   test("allows a paired partial package change and one declared deletion", () => {
@@ -129,19 +136,24 @@ describe("generated release diff assessment", () => {
       ).toEqual([`diff-${state}`]);
     }
   );
-  test.each(Object.keys(diffSubject) as (keyof GeneratedReleaseDiffSubject)[])(
-    "blocks stale %s",
-    (key) => {
-      const evidence = diffEvidence();
-      evidence.subject[key] = key.endsWith("Sha")
-        ? "f".repeat(40)
-        : "other/value";
-      expect(
-        evaluateGeneratedReleaseDiff(diffSubject, diffPolicy, evidence)
-          .diagnostics
-      ).toEqual(["stale-evidence"]);
-    }
-  );
+  const diffSubjectKeys = [
+    "baseSha",
+    "headSha",
+    "repository",
+    "runtime",
+    "validatorSha",
+    "workflowSha",
+  ] as const satisfies readonly (keyof GeneratedReleaseDiffSubject)[];
+  test.each(diffSubjectKeys)("blocks stale %s", (key) => {
+    const evidence = diffEvidence();
+    evidence.subject[key] = key.endsWith("Sha")
+      ? "f".repeat(40)
+      : "other/value";
+    expect(
+      evaluateGeneratedReleaseDiff(diffSubject, diffPolicy, evidence)
+        .diagnostics
+    ).toEqual(["stale-evidence"]);
+  });
   test("blocks a policy from another repository", () => {
     const policy = { ...diffPolicy, repository: "other/repo" };
     expect(
@@ -162,18 +174,8 @@ describe("generated release diff assessment", () => {
     ).toEqual(["stale-evidence"]);
   });
   test("canonicalizes object keys while retaining array order", () => {
-    const policy = Object.fromEntries(
-      Object.entries(diffPolicy)
-        .toReversed()
-        .map(([key, value]) => [
-          key,
-          key === "packages"
-            ? diffPolicy.packages.map((pkg) =>
-                Object.fromEntries(Object.entries(pkg).toReversed())
-              )
-            : value,
-        ])
-    ) as unknown as GeneratedReleaseDiffPolicy;
+    const policy = reorder(structuredClone(diffPolicy));
+    policy.packages = policy.packages.map(reorder);
     expect(generatedReleaseDiffPolicyDigest(policy)).toBe(
       generatedReleaseDiffPolicyDigest(diffPolicy)
     );

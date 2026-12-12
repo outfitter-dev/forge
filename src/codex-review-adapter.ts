@@ -1,19 +1,83 @@
 import { parseCodexReviewConfiguration } from "./codex-review-configuration.ts";
 import { codexReviewEvidence } from "./codex-review-evidence.ts";
 import { parseCodexSummary } from "./codex-summary.ts";
-import type { PullRequestCodexReviewConfig } from "./collect-pull-request-types.ts";
-import type { AgentReviewPolicy } from "./evidence-types.ts";
-import { invalid, count, object } from "./evidence-validation-primitives.ts";
+import {
+  choice,
+  count,
+  invalid,
+  object,
+} from "./evidence-validation-primitives.ts";
 import { parseGateCodexReviewPolicy } from "./gate-codex-policy.ts";
-import type { GateCodexReviewPolicy } from "./gate-codex-policy.ts";
 import { readIssueComments } from "./github-issue-comments.ts";
 import type { GitHubIssueComment } from "./github-pull-request-types.ts";
-import type { ReviewAdapterDefinition } from "./review-collection-types.ts";
+import { isRecord } from "./github-response.ts";
+import type {
+  ReviewAdapterDefinition,
+  ReviewCollectionConfiguration,
+} from "./review-collection-types.ts";
+import { agentReviewPolicy } from "./validate-agent-review.ts";
+
+const actor = (value: unknown): boolean =>
+  value === null ||
+  (isRecord(value) &&
+    Number.isSafeInteger(value.id) &&
+    typeof value.login === "string" &&
+    typeof value.type === "string");
+
+const comments = (value: unknown): value is GitHubIssueComment[] =>
+  Array.isArray(value) &&
+  value.every(
+    (comment) =>
+      isRecord(comment) &&
+      Number.isSafeInteger(comment.id) &&
+      typeof comment.nodeId === "string" &&
+      typeof comment.nativeRef === "string" &&
+      typeof comment.body === "string" &&
+      actor(comment.author) &&
+      actor(comment.editor) &&
+      typeof comment.updatedAt === "string" &&
+      (comment.lastEditedAt === null ||
+        typeof comment.lastEditedAt === "string")
+  );
+
+const adapterOptions = (config: ReviewCollectionConfiguration) => {
+  const source = object(config.configuration, "codexReview.configuration", [
+    "attestation",
+    "botAccountId",
+    "findingHistory",
+    "maxCommentPages",
+  ]);
+  count(source.botAccountId, "codexReview.configuration.botAccountId");
+  count(source.maxCommentPages, "codexReview.configuration.maxCommentPages");
+  if (source.botAccountId === 0 || source.maxCommentPages === 0) {
+    return invalid("codexReview.configuration", "expected positive bounds");
+  }
+  const { findingHistory } = source;
+  if (findingHistory !== undefined) {
+    choice(findingHistory, "codexReview.configuration.findingHistory", [
+      "adapter-only",
+      "supplied-global-ledger",
+    ] as const);
+  }
+  const parsed = parseCodexReviewConfiguration({
+    attestation: source.attestation,
+    botAccountId: source.botAccountId,
+    issuer: config.issuer,
+    reviewer: config.reviewer,
+  });
+  return {
+    ...parsed,
+    findingHistory: findingHistory ?? null,
+    maxCommentPages: source.maxCommentPages,
+  };
+};
 
 export const codexReviewAdapter: ReviewAdapterDefinition = {
   configure: (entry, evidence, runId, maxPages, supplied) => {
-    const adopted = entry.configuration as GateCodexReviewPolicy;
-    const reviewer = (evidence.agentReview as AgentReviewPolicy).reviewers.find(
+    const adopted = parseGateCodexReviewPolicy(entry.configuration, evidence);
+    const { agentReview } = evidence;
+    agentReviewPolicy(agentReview, "gatePolicy.evidence.agentReview");
+    const reviewer = agentReview.reviewers.find(
       (item) => item.reviewer === entry.reviewer
     );
     if (reviewer?.rung !== "hosted") {
@@ -53,24 +117,23 @@ export const codexReviewAdapter: ReviewAdapterDefinition = {
     };
   },
   normalize: (config, observation, input) => {
-    const options = config.configuration as Pick<
-      PullRequestCodexReviewConfig,
-      "attestation" | "botAccountId"
-    >;
+    const configured = adapterOptions(config);
+    const observed = observation ?? [];
+    if (!comments(observed)) {
+      return invalid("codexReview.observation", "expected issue comments");
+    }
     const result = codexReviewEvidence({
-      ...options,
+      attestation: configured.attestation,
+      botAccountId: configured.botAccountId,
       findingSourcesOwnHistory: input.findingSources !== undefined,
       findings: input.findings,
       findingsComplete: config.findingsComplete,
       issuer: config.issuer,
-      reviewer: config.reviewer as PullRequestCodexReviewConfig["reviewer"],
+      reviewer: configured.reviewer,
       servedAt: input.servedAt,
       snapshot: input.snapshot,
       subject: input.subject,
-      summary: parseCodexSummary(
-        (observation ?? []) as GitHubIssueComment[],
-        options.botAccountId
-      ),
+      summary: parseCodexSummary(observed, configured.botAccountId),
       threads: input.reviewThreads,
     });
     const [attempt] = result.agentReviews;
@@ -89,9 +152,7 @@ export const codexReviewAdapter: ReviewAdapterDefinition = {
       ...result,
       observations: {
         ...result.observations,
-        findingHistory:
-          (config.configuration as { findingHistory?: string })
-            .findingHistory ?? null,
+        findingHistory: configured.findingHistory,
       },
       state,
     };
@@ -100,10 +161,10 @@ export const codexReviewAdapter: ReviewAdapterDefinition = {
     if (typeof reads.issueComments !== "function") {
       return Promise.reject(new Error("comment-read-missing"));
     }
-    const options = config.configuration as { maxCommentPages: number };
+    const configured = adapterOptions(config);
     return readIssueComments(
       { issueComments: reads.issueComments.bind(reads) },
-      options.maxCommentPages
+      configured.maxCommentPages
     );
   },
   parsePolicy: (value, reviewer, evidence, path) => {
@@ -112,10 +173,10 @@ export const codexReviewAdapter: ReviewAdapterDefinition = {
       "findingHistory",
       "independence",
     ]);
+    const { findingHistory } = config;
     if (
-      !["adapter-only", "supplied-global-ledger"].includes(
-        config.findingHistory as string
-      )
+      findingHistory !== "adapter-only" &&
+      findingHistory !== "supplied-global-ledger"
     ) {
       invalid(
         `${path}.findingHistory`,
@@ -126,9 +187,7 @@ export const codexReviewAdapter: ReviewAdapterDefinition = {
       {
         ...config,
         findingHistory:
-          config.findingHistory === "adapter-only"
-            ? "codex-only"
-            : config.findingHistory,
+          findingHistory === "adapter-only" ? "codex-only" : findingHistory,
         reviewer,
       },
       evidence,
@@ -137,26 +196,6 @@ export const codexReviewAdapter: ReviewAdapterDefinition = {
     );
   },
   validate: (config) => {
-    const options = object(
-      config.configuration,
-      "reviewAdapters.configuration",
-      ["attestation", "botAccountId", "maxCommentPages", "findingHistory"]
-    );
-    count(
-      options.maxCommentPages,
-      "reviewAdapters.configuration.maxCommentPages"
-    );
-    if (options.maxCommentPages === 0) {
-      invalid(
-        "reviewAdapters.configuration.maxCommentPages",
-        "expected a positive page bound"
-      );
-    }
-    parseCodexReviewConfiguration({
-      attestation: options.attestation,
-      botAccountId: options.botAccountId,
-      issuer: config.issuer,
-      reviewer: config.reviewer,
-    });
+    adapterOptions(config);
   },
 };

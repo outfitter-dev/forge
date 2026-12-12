@@ -70,7 +70,27 @@ test("two Linux checks freeze their commands, requirements, trusted routes and e
     toolchainProfileDigest: planDigest({ bun: "1.4.4" }),
   });
   expect(Object.isFrozen(result.plan.checks[0]?.command)).toBe(true);
-  first((value.profile as CheckPlanProfile).routes).toolchainPins.bun = "9.0.0";
+  const configuredProfile = value.profile;
+  if (
+    typeof configuredProfile !== "object" ||
+    configuredProfile === null ||
+    !("routes" in configuredProfile) ||
+    !Array.isArray(configuredProfile.routes)
+  ) {
+    throw new Error("Missing fixture routes");
+  }
+  const configuredRoute: unknown = configuredProfile.routes[0];
+  if (
+    typeof configuredRoute !== "object" ||
+    configuredRoute === null ||
+    !("toolchainPins" in configuredRoute) ||
+    typeof configuredRoute.toolchainPins !== "object" ||
+    configuredRoute.toolchainPins === null
+  ) {
+    throw new Error("Missing fixture toolchain pins");
+  }
+  const { toolchainPins } = configuredRoute;
+  Reflect.set(toolchainPins, "bun", "9.0.0");
   expect(result.plan.checks[0]?.routes[0]?.toolchainPins.bun).toBe("1.4.4");
 });
 
@@ -229,7 +249,7 @@ test.each(["duplicate", "toolchain", "pin", "extra", "revision"])(
       policy.requiredChecks.push("test");
     }
     if (change === "toolchain") {
-      policy.legacyRequirements.toolchains = ["shell" as "bun"];
+      Reflect.set(policy.legacyRequirements, "toolchains", ["shell"]);
     }
     if (change === "pin") {
       first(policy.routes).toolchainPins.bun = "latest";

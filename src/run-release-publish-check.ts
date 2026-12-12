@@ -4,7 +4,6 @@ import { readFile } from "node:fs/promises";
 import type {
   PublishDispatchDecision,
   PublishDispatchObservation,
-  ReleaseAuthorization,
 } from "./release-authorization-types.ts";
 import { evaluatePublishDispatch } from "./release-authorization.ts";
 import { verifyReleaseDigestSignature } from "./release-signature.ts";
@@ -246,10 +245,7 @@ export const runReleasePublishCheck = async (
     workflowSha: run.workflowSha,
   };
   // The evaluator validates the decoded authorization and owns its diagnostics.
-  const decision = evaluatePublishDispatch(
-    authorization as ReleaseAuthorization,
-    observation
-  );
+  const decision = evaluatePublishDispatch(authorization, observation);
   return withRunRules(decision, observation, {
     publicKey,
     signature: flags.get("--signature") ?? "",

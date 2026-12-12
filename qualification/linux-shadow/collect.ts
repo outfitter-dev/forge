@@ -4,9 +4,9 @@ import { buildkiteUuid } from "../../src/buildkite-job.ts";
 import { BUILDKITE_MAX_RECEIPT_BYTES } from "../../src/buildkite-project-receipt.ts";
 import { digest } from "../../src/check-config.ts";
 import type { CheckPlanResult } from "../../src/check-plan-types.ts";
+import { validCheckCapture } from "../../src/check-result-capture.ts";
 import type {
   CheckAttempt,
-  CheckCapture,
   CheckResultObservation,
 } from "../../src/check-result-types.ts";
 import { isRecord } from "../../src/github-response.ts";
@@ -39,6 +39,68 @@ export interface ShadowCollection {
   jobsAfter: unknown[];
   artifacts: ArtifactRead[];
 }
+
+const strings = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((entry) => typeof entry === "string");
+const validRoute = (value: unknown) =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  isRecord(value.toolchainPins) &&
+  typeof value.toolchainPins.bun === "string" &&
+  typeof value.toolchainProfileDigest === "string" &&
+  typeof value.provenanceIdentity === "string" &&
+  typeof value.isolationDigest === "string" &&
+  typeof value.provenanceDigest === "string";
+const validPlannedCheck = (value: unknown) =>
+  isRecord(value) &&
+  typeof value.id === "string" &&
+  strings(value.command) &&
+  typeof value.commandDigest === "string" &&
+  isRecord(value.requirements) &&
+  (value.requirements.os === "linux" || value.requirements.os === "darwin") &&
+  (value.requirements.arch === "x64" || value.requirements.arch === "arm64") &&
+  Array.isArray(value.requirements.toolchains) &&
+  value.requirements.toolchains.every((toolchain) => toolchain === "bun") &&
+  typeof value.requirementsDigest === "string" &&
+  Array.isArray(value.routes) &&
+  value.routes.every(validRoute);
+const validPlan = (value: unknown) =>
+  isRecord(value) &&
+  value.schemaVersion === 1 &&
+  (value.kind === "pull-request" || value.kind === "merge-candidate") &&
+  [
+    "repository",
+    "head",
+    "base",
+    "configDigest",
+    "proposedConfigDigest",
+    "trustedConfigDigest",
+    "policyDigest",
+    "policyRevision",
+    "identity",
+  ].every((key) => typeof value[key] === "string") &&
+  Array.isArray(value.checks) &&
+  value.checks.every(validPlannedCheck);
+const validAdmission = (value: unknown): value is CheckPlanResult =>
+  isRecord(value) &&
+  (value.status === "ready" ||
+    value.status === "policy-change-needed" ||
+    value.status === "unavailable") &&
+  strings(value.changedChecks) &&
+  strings(value.unavailableChecks) &&
+  validPlan(value.plan);
+const validArtifactRead = (value: unknown): value is ArtifactRead =>
+  isRecord(value) && "metadata" in value && typeof value.file === "string";
+const validShadowCollection = (value: unknown): value is ShadowCollection =>
+  isRecord(value) &&
+  validAdmission(value.admission) &&
+  "pipeline" in value &&
+  "buildBefore" in value &&
+  "buildAfter" in value &&
+  Array.isArray(value.jobsBefore) &&
+  Array.isArray(value.jobsAfter) &&
+  Array.isArray(value.artifacts) &&
+  value.artifacts.every(validArtifactRead);
 
 const artifactBytes = async (
   artifacts: ArtifactRead[],
@@ -152,14 +214,15 @@ export const collectShadowChecks = async (
         runnerRevision,
         state: "current",
       };
+      const capture: unknown =
+        captureBytes === null
+          ? null
+          : JSON.parse(
+              new TextDecoder("utf-8", { fatal: true }).decode(captureBytes)
+            );
       const observation: CheckResultObservation = {
         attemptId: job.id,
-        capture:
-          captureBytes === null
-            ? null
-            : (JSON.parse(
-                new TextDecoder("utf-8", { fatal: true }).decode(captureBytes)
-              ) as CheckCapture),
+        capture: validCheckCapture(capture) ? capture : null,
         checkId,
         job: normalized,
         receiptBytes,
@@ -185,12 +248,9 @@ if (import.meta.main) {
       "Usage: bun qualification/linux-shadow/collect.ts <authenticated-collection.json> <trusted-runner-sha>"
     );
   }
-  console.log(
-    JSON.stringify(
-      await collectShadowChecks(
-        JSON.parse(await readFile(file, "utf-8")) as ShadowCollection,
-        revision
-      )
-    )
-  );
+  const parsed: unknown = JSON.parse(await readFile(file, "utf-8"));
+  if (!validShadowCollection(parsed)) {
+    throw new Error("Authenticated shadow collection is malformed");
+  }
+  console.log(JSON.stringify(await collectShadowChecks(parsed, revision)));
 }

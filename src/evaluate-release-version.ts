@@ -3,22 +3,25 @@ import { semver } from "bun";
 import type {
   ReleaseVersionChange,
   ReleaseVersionDecision,
-  ReleaseVersionInput,
-  ReleaseVersionPolicy,
 } from "./release-version-types.ts";
 import {
   parseReleaseVersion,
   releaseVersionPolicyDigest,
   validVersionInput,
+  validVersionPolicy,
 } from "./release-version-validation.ts";
 
 /** Pure literal version/channel assessment, adapted from release-action's tag and first-core-delta helpers. */
 export const evaluateReleaseVersion = (
-  input: ReleaseVersionInput,
-  policy: ReleaseVersionPolicy
+  input: unknown,
+  policy: unknown
 ): ReleaseVersionDecision => {
   const policyDigest = releaseVersionPolicyDigest(policy);
-  if (policyDigest === null || !validVersionInput(input)) {
+  if (
+    policyDigest === null ||
+    !validVersionInput(input) ||
+    !validVersionPolicy(policy)
+  ) {
     return {
       binding: null,
       change: null,

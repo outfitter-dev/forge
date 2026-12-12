@@ -43,7 +43,7 @@ const state = (value: unknown) =>
     "canceled",
     "skipped",
     "unsupported",
-  ].includes(value as string);
+  ].includes(typeof value === "string" ? value : "");
 const repo = (value: unknown): value is string =>
   text(value) && /^[^/]+\/[^/]+$/u.test(value);
 const sri = (value: unknown): value is string =>

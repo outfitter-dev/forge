@@ -43,7 +43,7 @@ const validLedger = (
  * compare-and-set write before dispatching, so two racing claims cannot both win.
  */
 export const claimReleaseAuthorization = (
-  authorization: ReleaseAuthorization,
+  authorization: unknown,
   consumed: readonly ConsumedReleaseAuthorization[],
   now: string
 ): AuthorizationClaimDecision => {
@@ -91,7 +91,7 @@ export const claimReleaseAuthorization = (
  * bound field must match what the run observed about itself and its tarball.
  */
 export const evaluatePublishDispatch = (
-  authorization: ReleaseAuthorization,
+  authorization: unknown,
   observation: PublishDispatchObservation
 ): PublishDispatchDecision => {
   const expected = snapshot(authorization);

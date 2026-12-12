@@ -11,8 +11,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { readRegularConfig } from "../src/check-config.ts";
-import type { CheckReceipt } from "../src/check-types.ts";
-import { configure, fixture, gitFixture } from "./check-fixtures.ts";
+import {
+  configure,
+  fixture,
+  gitFixture,
+  parsedReceipt,
+} from "./check-fixtures.ts";
 import { compiledProjectCheck } from "./compiled-project-check.ts";
 
 const roots: string[] = [];
@@ -54,7 +58,7 @@ const run = (cwd: string, args: string[], env: Record<string, string> = {}) => {
   const stdout = child.stdout.toString();
   return {
     code: child.exitCode,
-    receipt: stdout ? (JSON.parse(stdout) as CheckReceipt) : null,
+    receipt: stdout ? parsedReceipt(stdout) : null,
     stderr: child.stderr.toString(),
   };
 };

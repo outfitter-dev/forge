@@ -6,7 +6,6 @@ import path from "node:path";
 import type {
   AuthorizationClaimDecision,
   ConsumedReleaseAuthorization,
-  ReleaseAuthorization,
 } from "./release-authorization-types.ts";
 import { validLedgerEntry } from "./release-authorization-validation.ts";
 import {
@@ -220,7 +219,7 @@ export const readReleaseLedger = async (
  */
 export const claimAndRecordReleaseAuthorization = async (
   directory: string,
-  authorization: ReleaseAuthorization,
+  authorization: unknown,
   now: string
 ): Promise<AuthorizationClaimDecision> => {
   const located = files(directory);

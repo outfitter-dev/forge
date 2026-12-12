@@ -137,14 +137,24 @@ test("native resolution authority is derived only from the declared source polic
       { accountId: 123, actorType: "Bot", reviewer: "example-bot" },
     ],
   };
-  expect(
-    (parsed.evidence.agentReview as Record<string, unknown>).findingSources
-  ).toEqual(authority);
+  const { agentReview } = parsed.evidence;
+  if (typeof agentReview !== "object" || agentReview === null) {
+    throw new Error("Missing fixture agent review");
+  }
+  expect(Reflect.get(agentReview, "findingSources")).toEqual(authority);
   const value = scoped();
-  (value.evidence as Record<string, unknown>).agentReview = {
-    ...((value.evidence as Record<string, unknown>).agentReview as object),
+  const { evidence } = value;
+  if (typeof evidence !== "object" || evidence === null) {
+    throw new Error("Missing fixture evidence");
+  }
+  const configuredReview: unknown = Reflect.get(evidence, "agentReview");
+  if (typeof configuredReview !== "object" || configuredReview === null) {
+    throw new Error("Missing fixture agent review");
+  }
+  Reflect.set(evidence, "agentReview", {
+    ...configuredReview,
     findingSources: { ...authority, reviewers: ["unadopted-bot"] },
-  };
+  });
   expect(() => parseGatePolicy(value)).toThrow(InvalidEvidenceError);
   delete value.findingSources;
   expect(() => parseGatePolicy(value)).toThrow(InvalidEvidenceError);

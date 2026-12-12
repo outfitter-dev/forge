@@ -10,6 +10,15 @@ import {
   validDiffSubject,
 } from "./generated-release-diff-validation.ts";
 
+const SUBJECT_FIELDS = [
+  "repository",
+  "baseSha",
+  "headSha",
+  "workflowSha",
+  "validatorSha",
+  "runtime",
+] as const satisfies readonly (keyof GeneratedReleaseDiffSubject)[];
+
 const diffDiagnostics = (
   policy: GeneratedReleaseDiffPolicy,
   files: GeneratedReleaseDiffEvidence["files"]
@@ -99,9 +108,7 @@ export const evaluateGeneratedReleaseDiff = (
   }
   if (
     evidence.policyDigest !== policyDigest ||
-    (Object.keys(subject) as (keyof GeneratedReleaseDiffSubject)[]).some(
-      (key) => subject[key] !== evidence.subject[key]
-    )
+    SUBJECT_FIELDS.some((key) => subject[key] !== evidence.subject[key])
   ) {
     return report(["stale-evidence"]);
   }

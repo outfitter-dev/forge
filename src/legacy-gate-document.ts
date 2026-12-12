@@ -4,6 +4,7 @@ import type {
   GateInvalidInput,
   GateNotCollected,
 } from "./gate-document.ts";
+import { isRecord } from "./github-response.ts";
 
 /** Version 1 retains its original fields for consumers that have not adopted adapter diagnostics. */
 export type LegacyGateDocument = { kind: "forge-gate"; schemaVersion: 1 } & (
@@ -30,16 +31,12 @@ export const legacyGateDocument = (
   if (
     reviewAdapters?.adapters.length !== 1 ||
     adapter?.adapter !== "codex-github" ||
-    observations === null ||
-    typeof observations !== "object" ||
+    !isRecord(observations) ||
     !Object.hasOwn(observations, "summary")
   ) {
     return { ...facts, schemaVersion: 1 };
   }
-  const { findingHistory, ...legacyObservations } = observations as Record<
-    string,
-    unknown
-  >;
+  const { findingHistory, ...legacyObservations } = observations;
   if (
     findingHistory !== "adapter-only" &&
     findingHistory !== "supplied-global-ledger"

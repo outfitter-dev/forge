@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { collectPullRequest } from "../src/collect-pull-request.ts";
 import { evaluateEvidence } from "../src/evaluate-evidence.ts";
 import { gateReviewEvidence } from "../src/gate-review-evidence.ts";
+import { isRecord } from "../src/github-response.ts";
 import { passingFactsV2, policyV2 } from "./agent-review-fixtures.ts";
 import { hasFinding, hasReason } from "./assertion-fixtures.ts";
 import {
@@ -170,6 +171,24 @@ test.each(["unknown", "__proto__", "constructor"])(
     expect(source.calls).toEqual([]);
   }
 );
+
+test("an invalid optional finding history is refused before reads", async () => {
+  const source = scripted();
+  const request = configuredRequest();
+  const [first] = request.reviewAdapters;
+  if (first === undefined) {
+    throw new Error("missing fixture adapter");
+  }
+  if (!isRecord(first.configuration)) {
+    throw new Error("missing fixture configuration");
+  }
+  first.configuration.findingHistory = "bogus";
+  expect(await collectPullRequest(request, source.reads, registry())).toEqual({
+    reason: "request-malformed",
+    status: "invalid-request",
+  });
+  expect(source.calls).toEqual([]);
+});
 
 test("a shared pull-request read failure retains the upstream collection failure", async () => {
   const source = scripted();

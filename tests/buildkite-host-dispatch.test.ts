@@ -97,7 +97,10 @@ beforeAll(async () => {
   config = path.join(host, "config 🛠️.json");
   const [agent, bun, verifier] = ["buildkite-agent", "bun", "verify"].map(
     (name) => path.join(host, name)
-  ) as [string, string, string];
+  );
+  if (agent === undefined || bun === undefined || verifier === undefined) {
+    throw new Error("Missing fixture executables");
+  }
   policy = {
     agent,
     bun,
@@ -162,20 +165,23 @@ const fixture = (
       ["verifier output", token, graph, "upload output"][calls.length - 1] ?? ""
     );
   };
-  const request = ((input: string | URL | Request, options?: RequestInit) => {
-    const url = fetchUrl(input);
-    reads.push(url);
-    expect(options?.redirect).toBe("error");
-    if (url === `${issuer}/.well-known/jwks`) {
-      expect(new Headers(options?.headers).has("Authorization")).toBe(false);
-      return Promise.resolve(Response.json({ keys: [jwk] }));
-    }
-    expect(url).toBe(buildUrl);
-    expect(new Headers(options?.headers).get("Authorization")).toBe(
-      `Bearer ${jobEnvironment.FORGE_BUILDKITE_READ_TOKEN}`
-    );
-    return Promise.resolve(response());
-  }) as typeof fetch;
+  const request = Object.assign(
+    (input: string | URL | Request, options?: RequestInit) => {
+      const url = fetchUrl(input);
+      reads.push(url);
+      expect(options?.redirect).toBe("error");
+      if (url === `${issuer}/.well-known/jwks`) {
+        expect(new Headers(options?.headers).has("Authorization")).toBe(false);
+        return Promise.resolve(Response.json({ keys: [jwk] }));
+      }
+      expect(url).toBe(buildUrl);
+      expect(new Headers(options?.headers).get("Authorization")).toBe(
+        `Bearer ${jobEnvironment.FORGE_BUILDKITE_READ_TOKEN}`
+      );
+      return Promise.resolve(response());
+    },
+    { preconnect: fetch.preconnect }
+  );
   return { calls, command, reads, request };
 };
 

@@ -30,16 +30,15 @@ const enumerableJson = (value: unknown): void => {
 export const parseStoredFindings = (value: unknown): ReviewFindingLedger => {
   reviewFindings(value, "reviewFindings");
   enumerableJson(value);
-  const ledger = value as ReviewFindingLedger;
   const seen = new Set<string>();
-  for (const finding of ledger.findings) {
+  for (const finding of value.findings) {
     const key = identity(finding.reviewer, finding.id);
     if (seen.has(key)) {
       invalid("reviewFindings", "expected unique reviewer and finding IDs");
     }
     seen.add(key);
   }
-  return structuredClone(ledger);
+  return structuredClone(value);
 };
 
 const origin = ({ resolution: _resolution, ...finding }: ReviewFinding) =>
@@ -73,10 +72,9 @@ export const gateReviewFindings = (
     // Preserve malformed evidence for the evaluator's usual invalid-input response.
     return supplied;
   }
-  const external = supplied as ReviewFindingLedger;
   const unmatched = [...persisted.findings];
   const findings = [...persisted.findings];
-  for (const finding of external.findings) {
+  for (const finding of supplied.findings) {
     const match = unmatched.findIndex((known) =>
       isDeepStrictEqual(known, finding)
     );
@@ -86,5 +84,5 @@ export const gateReviewFindings = (
       unmatched.splice(match, 1);
     }
   }
-  return { findings, recorded: persisted.recorded && external.recorded };
+  return { findings, recorded: persisted.recorded && supplied.recorded };
 };

@@ -1,4 +1,3 @@
-import type { CodexReviewEvidenceResult } from "../src/codex-review-evidence-types.ts";
 import type { GateEvaluated } from "../src/gate-document.ts";
 import { HOSTED } from "./agent-review-fixtures.ts";
 import { HEAD } from "./evidence-fixtures.ts";
@@ -9,6 +8,7 @@ import {
   issueCommentResponse,
   threadResponse,
 } from "./github-fixtures.ts";
+import { fixtureRecord } from "./json-fixtures.ts";
 
 export const BOT = 199_175_422;
 export const STATEMENT =
@@ -76,16 +76,26 @@ export const adapterRecord = (document: GateEvaluated) => {
   const entry = document.reviewAdapters?.adapters.find(
     (item) => item.adapter === "codex-github"
   );
-  if (entry !== undefined) {
-    const observations =
-      entry.observations as CodexReviewEvidenceResult["observations"] & {
-        findingHistory: string | null;
-      };
-    return {
-      ...entry,
-      findingHistory: observations.findingHistory,
-      observations,
-    };
+  if (entry === undefined) {
+    return entry;
   }
-  return entry;
+  const observations = fixtureRecord(entry.observations);
+  const summary = fixtureRecord(observations.summary);
+  const state =
+    summary.state === null || summary.state === undefined
+      ? summary.state
+      : fixtureRecord(summary.state);
+  const normalizedState =
+    state === null || state === undefined
+      ? state
+      : { ...state, codeReview: fixtureRecord(state.codeReview) };
+  return {
+    ...entry,
+    findingHistory: observations.findingHistory,
+    observations: {
+      ...observations,
+      attestation: observations.attestation,
+      summary: { ...summary, state: normalizedState },
+    },
+  };
 };

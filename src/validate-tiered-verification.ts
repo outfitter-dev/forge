@@ -2,6 +2,7 @@ import {
   REQUIRED_VERIFICATION_LANES,
   VERIFICATION_TIERS,
 } from "./evidence-types.ts";
+import type { AdversarialCheckMetadata } from "./evidence-types.ts";
 import {
   array,
   choice,
@@ -50,8 +51,8 @@ export const validateSandboxContext = (value: unknown, path: string): void => {
   }
   if (result.mode === "hermetic") {
     if (
-      result.scrubbedEnv !== true ||
-      result.isolatedTempRoot !== true ||
+      !result.scrubbedEnv ||
+      !result.isolatedTempRoot ||
       result.envKeysDigest === null
     ) {
       invalid(
@@ -60,8 +61,8 @@ export const validateSandboxContext = (value: unknown, path: string): void => {
       );
     }
   } else if (
-    result.scrubbedEnv !== false ||
-    result.isolatedTempRoot !== false ||
+    result.scrubbedEnv ||
+    result.isolatedTempRoot ||
     result.envKeysDigest !== null
   ) {
     invalid(
@@ -71,10 +72,10 @@ export const validateSandboxContext = (value: unknown, path: string): void => {
   }
 };
 
-export const validateAdversarialMetadata = (
+export const validateAdversarialMetadata: (
   value: unknown,
   path: string
-): void => {
+) => asserts value is AdversarialCheckMetadata = (value, path) => {
   const result = object(value, path, [
     "seed",
     "runs",

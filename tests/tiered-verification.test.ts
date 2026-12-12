@@ -17,7 +17,7 @@ import {
   passingGroupV2,
   policyV2,
 } from "./agent-review-fixtures.ts";
-import { fixture, receipt, run } from "./check-fixtures.ts";
+import { fixture, receipt, run, runCli } from "./check-fixtures.ts";
 import { BASE, REPOSITORY, subject } from "./evidence-fixtures.ts";
 
 const mergeGroupSubject = () => ({
@@ -504,7 +504,7 @@ test("forge check --hermetic cleans up temp root on failure and rejects duplicat
   expect(match?.groups?.tmpPath).toBeTruthy();
   expect(existsSync(match?.groups?.tmpPath ?? "")).toBe(false);
 
-  const dupFlag = run(root, ["--hermetic", "--hermetic"]);
+  const dupFlag = runCli(root, ["--hermetic", "--hermetic"]);
   expect(dupFlag.code).toBe(2);
 });
 

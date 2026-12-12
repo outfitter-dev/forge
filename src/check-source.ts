@@ -40,6 +40,12 @@ export const git = (
   return result.stdout.toString();
 };
 
+const isMissingFile = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  error.code === "ENOENT";
+
 const OBJECT_ID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 const validObjectId = (value: string | undefined): value is string =>
   value !== undefined && OBJECT_ID.test(value);
@@ -107,7 +113,7 @@ export const observeSource = (
         throw new Error("Unsupported source entry");
       }
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      if (!isMissingFile(error)) {
         throw error;
       }
       hash.update("missing");

@@ -1,4 +1,4 @@
-import type { ValidationIssue } from "./evidence-types.ts";
+import type { Provenance, ValidationIssue } from "./evidence-types.ts";
 
 export class InvalidEvidenceError extends Error {
   readonly issue: ValidationIssue;
@@ -14,22 +14,22 @@ export const invalid = (path: string, message: string): never => {
   throw new InvalidEvidenceError(path, message);
 };
 
+const jsonObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" &&
+  value !== null &&
+  (Object.getPrototypeOf(value) === Object.prototype ||
+    Object.getPrototypeOf(value) === null);
+
 export const object = (value: unknown, path: string, keys: string[]) => {
-  if (
-    value === null ||
-    typeof value !== "object" ||
-    (Object.getPrototypeOf(value) !== Object.prototype &&
-      Object.getPrototypeOf(value) !== null)
-  ) {
+  if (!jsonObject(value)) {
     return invalid(path, "expected a JSON object");
   }
-  const result = value as Record<string, unknown>;
-  for (const key of Object.keys(result)) {
+  for (const key of Object.keys(value)) {
     if (!keys.includes(key)) {
       invalid(`${path}.${key}`, "unsupported field");
     }
   }
-  return result;
+  return value;
 };
 
 export const array = (value: unknown, path: string): unknown[] => {
@@ -46,17 +46,20 @@ export const text = (value: unknown, path: string): string => {
   return value;
 };
 
-export const choice = (
+export const choice: <T>(
   value: unknown,
   path: string,
-  choices: readonly unknown[]
-) => {
-  if (!choices.includes(value)) {
+  choices: readonly T[]
+) => asserts value is T = (value, path, choices) => {
+  if (!choices.some((allowed) => allowed === value)) {
     invalid(path, `expected one of ${choices.join(", ")}`);
   }
 };
 
-export const count = (value: unknown, path: string) => {
+export const count: (
+  value: unknown,
+  path: string
+) => asserts value is number = (value, path) => {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
     invalid(path, "expected a nonnegative safe integer");
   }
@@ -131,7 +134,10 @@ export const producer = (
   return result;
 };
 
-export const provenance = (value: unknown, path: string) => {
+export const provenance: (
+  value: unknown,
+  path: string
+) => asserts value is Provenance = (value, path) => {
   const result = producer(value, path, ["runId"]);
   text(result.runId, `${path}.runId`);
 };

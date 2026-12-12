@@ -2,7 +2,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 
 import { fetchUrl } from "./fetch-fixtures.ts";
-import type { ScriptedResponse } from "./gate-fixtures.ts";
+import { jsonRecord, optionalRecord } from "./json-fixtures.ts";
 
 const previous = globalThis.fetch;
 const count = { findingReviews: 0, findingThreads: 0 };
@@ -24,10 +24,9 @@ const scopedFetch = (
   init: RequestInit = {}
 ): Promise<Response> => {
   const url = new URL(fetchUrl(input));
-  const query =
-    typeof init?.body === "string"
-      ? (JSON.parse(init.body) as { query?: string }).query
-      : undefined;
+  const parsedQuery =
+    typeof init.body === "string" ? jsonRecord(init.body).query : undefined;
+  const query = typeof parsedQuery === "string" ? parsedQuery : undefined;
   const field =
     query?.includes("ForgeFindingThreads") === true
       ? "findingThreads"
@@ -39,24 +38,22 @@ const scopedFetch = (
   ) {
     return previous(input, init);
   }
-  const script = JSON.parse(
+  const script = jsonRecord(
     readFileSync(process.env.FORGE_GATE_TEST_SCRIPT ?? "", "utf-8")
-  ) as {
-    passes: {
-      findingReviews?: ScriptedResponse;
-      findingThreads?: ScriptedResponse;
-    }[];
-  };
-  const answer =
-    script.passes[Math.min(count[field], script.passes.length - 1)]?.[field];
+  );
+  const passes = Array.isArray(script.passes) ? script.passes : [];
+  const selected = optionalRecord(
+    passes[Math.min(count[field], passes.length - 1)]
+  );
+  const answer = optionalRecord(selected[field]);
   count[field] += 1;
   record(input, init);
-  if (answer === undefined) {
+  if (!("body" in answer)) {
     throw new TypeError("unscripted scoped review read");
   }
   return Promise.resolve(
     Response.json(answer.body, {
-      status: answer.status ?? 200,
+      status: typeof answer.status === "number" ? answer.status : 200,
     })
   );
 };

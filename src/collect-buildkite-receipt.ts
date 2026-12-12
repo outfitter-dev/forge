@@ -106,7 +106,9 @@ const selectedJob = (
   };
 };
 
-const validateInput = (input: CollectionInput) => {
+export const validateCollectionCoordinates = (
+  input: Omit<CollectionInput, "capture">
+) => {
   const { admission } = input;
   if (
     !slug(input.organizationSlug) ||
@@ -139,7 +141,7 @@ export const collectBuildkiteReceipt = async (input: CollectionInput) => {
   const request = input.request ?? fetch;
   const { admission } = input;
   try {
-    validateInput(input);
+    validateCollectionCoordinates(input);
     const buildUrl = `https://api.buildkite.com/v2/organizations/${input.organizationSlug}/pipelines/${input.pipelineSlug}/builds/${input.buildNumber}`;
     const api = async (url: string, redirect: "error" | "manual" = "error") => {
       const response = await request(url, {

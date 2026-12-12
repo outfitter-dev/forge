@@ -44,14 +44,17 @@ const signature = signReleaseDigest(
 
 const respond = (status: number, body?: unknown) => {
   const calls: { url: string; init: RequestInit | undefined }[] = [];
-  const fetch = ((url: string | URL | Request, init?: RequestInit) => {
-    calls.push({ init, url: fetchUrl(url) });
-    return Promise.resolve(
-      body === undefined
-        ? new Response(null, { status })
-        : Response.json(body, { status })
-    );
-  }) as typeof globalThis.fetch;
+  const fetch = Object.assign(
+    (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ init, url: fetchUrl(url) });
+      return Promise.resolve(
+        body === undefined
+          ? new Response(null, { status })
+          : Response.json(body, { status })
+      );
+    },
+    { preconnect: globalThis.fetch.preconnect }
+  );
   return { calls, fetch };
 };
 
@@ -164,10 +167,10 @@ describe("release dispatch", () => {
     expect(await dispatchRelease(options(respond(502).fetch))).toEqual({
       status: "unknown",
     });
-    const offline = (() =>
-      Promise.reject(
-        new TypeError("network")
-      )) as unknown as typeof globalThis.fetch;
+    const offline = Object.assign(
+      () => Promise.reject(new TypeError("network")),
+      { preconnect: globalThis.fetch.preconnect }
+    );
     expect(await dispatchRelease(options(offline))).toEqual({
       status: "unknown",
     });

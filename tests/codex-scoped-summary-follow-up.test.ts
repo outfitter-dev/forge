@@ -24,6 +24,7 @@ import {
   TOKEN,
   workspace,
 } from "./gate-test-harness.ts";
+import { jsonRecord } from "./json-fixtures.ts";
 import { fakeAdapter, registry } from "./review-collection-fixtures.ts";
 
 const originalFetch = globalThis.fetch;
@@ -39,7 +40,10 @@ const mockSource = (source: FindingPass) => {
     const url = new URL(fetchUrl(input));
     let response: ScriptedResponse = source.pullRequest;
     if (url.pathname === "/graphql") {
-      const { query } = JSON.parse(textBody(init?.body)) as { query: string };
+      const { query } = jsonRecord(textBody(init?.body));
+      if (typeof query !== "string") {
+        throw new TypeError("Expected a GraphQL query");
+      }
       if (query.includes("ForgeFindingReviews")) {
         response = source.findingReviews;
       } else if (query.includes("ForgeFindingThreads")) {
@@ -137,6 +141,9 @@ test.each(["same-report", "wrong-actor", "wrong-native-reference"] as const)(
       return result;
     };
     const policy = scopedPolicy();
+    const configuredAdapters = Array.isArray(policy.reviewAdapters)
+      ? Array.from(policy.reviewAdapters, (entry: unknown) => entry)
+      : [];
     const document = await runGate({
       adapterRegistry: { ...registry(), secondary: followUp },
       args: [
@@ -145,7 +152,7 @@ test.each(["same-report", "wrong-actor", "wrong-native-reference"] as const)(
             ...policy,
             reviewAdapters: [
               { adapter: "secondary", configuration: {}, reviewer: LOCAL },
-              ...(policy.reviewAdapters as Record<string, unknown>[]),
+              ...configuredAdapters,
             ],
           },
           review: null,

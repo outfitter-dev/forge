@@ -33,7 +33,7 @@ export const parseCodexReviewConfiguration = (
     invalid("codexReview", "expected positive wait and bot account ID");
   }
   provenance(source.issuer, "codexReview.issuer");
-  const issuer = source.issuer as CodexReviewConfiguration["issuer"];
+  const { issuer } = source;
   if (
     issuer.producer !== reviewer.producer ||
     issuer.runtimeFingerprint !== reviewer.runtimeFingerprint
@@ -43,6 +43,7 @@ export const parseCodexReviewConfiguration = (
       "must match the configured reviewer's producer and runtime"
     );
   }
+  let attestation: CodexReviewConfiguration["attestation"] = null;
   if (source.attestation !== null) {
     const claim = object(source.attestation, "codexReview.attestation", [
       "id",
@@ -62,6 +63,30 @@ export const parseCodexReviewConfiguration = (
         "expected a positive account ID"
       );
     }
+    attestation = {
+      botAccountId: claim.botAccountId,
+      id: text(claim.id, "codexReview.attestation.id"),
+      policyRevision: text(
+        claim.policyRevision,
+        "codexReview.attestation.policyRevision"
+      ),
+      repository: text(claim.repository, "codexReview.attestation.repository"),
+      reviewer: text(claim.reviewer, "codexReview.attestation.reviewer"),
+    };
   }
-  return structuredClone(source) as unknown as CodexReviewConfiguration;
+  return structuredClone({
+    attestation,
+    botAccountId: source.botAccountId,
+    issuer,
+    reviewer: {
+      producer: text(reviewer.producer, "codexReview.reviewer.producer"),
+      reviewer: text(reviewer.reviewer, "codexReview.reviewer.reviewer"),
+      rung: "hosted" as const,
+      runtimeFingerprint: text(
+        reviewer.runtimeFingerprint,
+        "codexReview.reviewer.runtimeFingerprint"
+      ),
+      waitSeconds: reviewer.waitSeconds,
+    },
+  });
 };

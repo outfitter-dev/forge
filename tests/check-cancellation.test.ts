@@ -2,8 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 
-import type { CheckReceipt } from "../src/check-types.ts";
-import { cli, fixture } from "./check-fixtures.ts";
+import { cli, fixture, parsedReceipt } from "./check-fixtures.ts";
 
 const roots: string[] = [];
 const processes: number[] = [];
@@ -64,9 +63,7 @@ const start = async (onSignal: string) => {
 test("cancellation request is separate from an observed graceful exit zero", async () => {
   const { child } = await start("process.exit(0)");
   child.kill("SIGTERM");
-  const receipt = JSON.parse(
-    await new Response(child.stdout).text()
-  ) as CheckReceipt;
+  const receipt = parsedReceipt(await new Response(child.stdout).text());
   expect(await child.exited).toBe(130);
   expect(receipt).toMatchObject({
     admission: "started",
@@ -81,9 +78,7 @@ test("cancellation request is separate from an observed graceful exit zero", asy
 test("cancellation terminates a signal-ignoring group and observes actual termination", async () => {
   const { child } = await start("");
   child.kill("SIGTERM");
-  const receipt = JSON.parse(
-    await new Response(child.stdout).text()
-  ) as CheckReceipt;
+  const receipt = parsedReceipt(await new Response(child.stdout).text());
   expect(await child.exited).toBe(130);
   expect(receipt).toMatchObject({
     cancellation: "SIGTERM",
@@ -102,9 +97,9 @@ test("hard interruption leaves only incomplete publication, never inferred compl
   const store = path.join(root, ".git/forge-check");
   const ids = readdirSync(store);
   expect(ids).toHaveLength(1);
-  const receipt = JSON.parse(
+  const receipt = parsedReceipt(
     readFileSync(path.join(store, ids[0] ?? "", "receipt.json"), "utf-8")
-  ) as CheckReceipt;
+  );
   expect(receipt).toMatchObject({
     admission: "unknown",
     completion: "unknown",
@@ -142,9 +137,7 @@ test("cancellation cleans up descendants even when the leader exits before escal
   const grandchild = markedPid(marker);
   try {
     child.kill("SIGTERM");
-    const receipt = JSON.parse(
-      await new Response(child.stdout).text()
-    ) as CheckReceipt;
+    const receipt = parsedReceipt(await new Response(child.stdout).text());
     expect(await child.exited).toBe(130);
     expect(receipt).toMatchObject({
       cancellation: "SIGTERM",

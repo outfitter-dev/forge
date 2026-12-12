@@ -8,8 +8,13 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import type { CheckReceipt } from "../src/check-types.ts";
-import { cli, fixture, gitFixture, run } from "./check-fixtures.ts";
+import {
+  cli,
+  fixture,
+  gitFixture,
+  parsedReceipt,
+  run,
+} from "./check-fixtures.ts";
 
 test("a fresh check after cancellation preserves the canceled attempt at the same revision", async () => {
   const root = fixture(`
@@ -52,7 +57,7 @@ test("a fresh check after cancellation preserves the canceled attempt at the sam
         }, 4000);
       }),
     ]);
-    const canceled = JSON.parse(await stopped) as CheckReceipt;
+    const canceled = parsedReceipt(await stopped);
     expect(await first.exited).toBe(130);
     expect(canceled).toMatchObject({
       admission: "started",

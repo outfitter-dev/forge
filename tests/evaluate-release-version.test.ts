@@ -24,6 +24,45 @@ const input: ReleaseVersionInput = {
 };
 const assess = (previousVersion: string, version: string, tag = "stable") =>
   evaluateReleaseVersion({ previousVersion, tag, version }, policy);
+const validatedPrereleaseTag = (
+  value: unknown
+): ReleaseVersionPolicy["prereleaseTags"][number] => {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("identifier" in value) ||
+    typeof value.identifier !== "string" ||
+    !("tag" in value) ||
+    typeof value.tag !== "string"
+  ) {
+    throw new TypeError("Expected a prerelease tag");
+  }
+  return { identifier: value.identifier, tag: value.tag };
+};
+const validatedPolicy = (value: unknown): ReleaseVersionPolicy => {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("stableTag" in value) ||
+    typeof value.stableTag !== "string" ||
+    !("prereleaseTags" in value) ||
+    !Array.isArray(value.prereleaseTags) ||
+    !value.prereleaseTags.every((entry: unknown) => {
+      try {
+        validatedPrereleaseTag(entry);
+        return true;
+      } catch {
+        return false;
+      }
+    })
+  ) {
+    throw new TypeError("Expected a release version policy");
+  }
+  return {
+    prereleaseTags: value.prereleaseTags.map(validatedPrereleaseTag),
+    stableTag: value.stableTag,
+  };
+};
 
 describe("strict release version/channel assessment", () => {
   test.each([
@@ -171,18 +210,20 @@ describe("strict release version/channel assessment", () => {
     ]);
   });
   test("canonicalizes object keys, preserves list order and does not mutate inputs", () => {
-    const reordered = Object.fromEntries(
-      Object.entries(policy)
-        .toReversed()
-        .map(([key, value]) => [
-          key,
-          key === "prereleaseTags"
-            ? policy.prereleaseTags.map((entry) =>
-                Object.fromEntries(Object.entries(entry).toReversed())
-              )
-            : value,
-        ])
-    ) as unknown as ReleaseVersionPolicy;
+    const reordered = validatedPolicy(
+      Object.fromEntries(
+        Object.entries(policy)
+          .toReversed()
+          .map(([key, value]) => [
+            key,
+            key === "prereleaseTags"
+              ? policy.prereleaseTags.map((entry) =>
+                  Object.fromEntries(Object.entries(entry).toReversed())
+                )
+              : value,
+          ])
+      )
+    );
     const before = structuredClone({ input, policy });
     expect(releaseVersionPolicyDigest(reordered)).toBe(
       releaseVersionPolicyDigest(policy)
@@ -236,9 +277,12 @@ test.each([
     "x".repeat(65),
   ].map((stableTag) => ({ ...policy, stableTag })),
 ])("rejects invalid/ambiguous policy %#", (value) => {
-  const unsafe = value as ReleaseVersionPolicy;
-  expect(releaseVersionPolicyDigest(unsafe)).toBeNull();
-  expect(evaluateReleaseVersion(input, unsafe)).toEqual({
+  expect(
+    Reflect.apply(releaseVersionPolicyDigest, undefined, [value])
+  ).toBeNull();
+  expect(
+    Reflect.apply(evaluateReleaseVersion, undefined, [input, value])
+  ).toEqual({
     binding: null,
     change: null,
     decision: "block",
@@ -255,6 +299,6 @@ test.each([
   { ...input, version: "x".repeat(257) },
 ])("rejects malformed input %#", (value) => {
   expect(
-    evaluateReleaseVersion(value as ReleaseVersionInput, policy)
+    Reflect.apply(evaluateReleaseVersion, undefined, [value, policy])
   ).toMatchObject({ binding: null, change: null, decision: "block" });
 });

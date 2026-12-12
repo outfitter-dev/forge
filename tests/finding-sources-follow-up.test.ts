@@ -29,6 +29,7 @@ import {
   workspace,
 } from "./gate-test-harness.ts";
 import { issueCommentResponse } from "./github-fixtures.ts";
+import { jsonRecord } from "./json-fixtures.ts";
 import { fakeAdapter, registry } from "./review-collection-fixtures.ts";
 
 const originalFetch = globalThis.fetch;
@@ -186,7 +187,10 @@ test.each([
       const url = new URL(fetchUrl(input));
       let answer: ScriptedResponse = source.pullRequest;
       if (url.pathname === "/graphql") {
-        const { query } = JSON.parse(textBody(init?.body)) as { query: string };
+        const { query } = jsonRecord(textBody(init?.body));
+        if (typeof query !== "string") {
+          throw new TypeError("Expected a GraphQL query");
+        }
         if (query.includes("ForgeFindingReviews")) {
           answer = source.findingReviews;
         } else if (query.includes("ForgeFindingThreads")) {
@@ -258,7 +262,9 @@ test.each([
       }
       return result;
     };
-    const adapters = policy.reviewAdapters as Record<string, unknown>[];
+    const adapters: unknown[] = Array.isArray(policy.reviewAdapters)
+      ? Array.from(policy.reviewAdapters, (entry: unknown) => entry)
+      : [];
     const followUpPolicy = {
       adapter: "secondary",
       configuration: {},

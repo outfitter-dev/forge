@@ -30,6 +30,15 @@ import {
 
 type SchemaVersion = 1 | 2;
 
+const hasFindingSources = (policy: unknown): boolean =>
+  typeof policy === "object" &&
+  policy !== null &&
+  "agentReview" in policy &&
+  typeof policy.agentReview === "object" &&
+  policy.agentReview !== null &&
+  "findingSources" in policy.agentReview &&
+  policy.agentReview.findingSources !== undefined;
+
 const checks = (value: unknown, path: string) => {
   for (const [index, item] of array(value, path).entries()) {
     const location = `${path}[${index}]`;
@@ -289,6 +298,17 @@ const validateFacts = (
   }
 };
 
+const validatedInput = (
+  input: unknown
+): input is EvidenceInput | EvidenceInputV2 => {
+  const root = object(input, "input", ["facts", "policy"]);
+  const version = validatePolicy(root.policy);
+  const resolutionReviewsEnabled =
+    version === 2 && hasFindingSources(root.policy);
+  validateFacts(root.facts, version, resolutionReviewsEnabled);
+  return true;
+};
+
 /** Validate JSON values and detach them from caller mutation. This is not authentication. */
 export const validateEvidenceInput = (
   facts: unknown,
@@ -297,16 +317,13 @@ export const validateEvidenceInput = (
   try {
     // Validate the same detached snapshot that will be evaluated, not a second
     // read of a caller-owned object with potentially changing property values.
-    const input = structuredClone({ facts, policy });
-    const version = validatePolicy(input.policy);
-    const resolutionReviewsEnabled =
-      version === 2 &&
-      (input.policy as EvidenceInputV2["policy"]).agentReview.findingSources !==
-        undefined;
-    validateFacts(input.facts, version, resolutionReviewsEnabled);
+    const input: unknown = structuredClone({ facts, policy });
+    if (!validatedInput(input)) {
+      return invalid("input", "expected validated input");
+    }
     // Both versions and every nested field have been checked above.
     return {
-      input: input as EvidenceInput | EvidenceInputV2,
+      input,
       valid: true,
     };
   } catch (error) {

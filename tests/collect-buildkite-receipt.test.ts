@@ -100,48 +100,51 @@ const transport = (scenario: Scenario = {}) => {
     redirect: unknown;
   }[] = [];
   let builds = 0;
-  const request = (async (url, init) => {
-    await Promise.resolve();
-    const target = fetchUrl(url);
-    calls.push({
-      authorization: new Headers(init?.headers).get("Authorization"),
-      redirect: init?.redirect,
-      url: target,
-    });
-    if (target.endsWith("/builds/42")) {
-      builds += 1;
-      return json(
-        builds === 1 ? (scenario.before ?? build) : (scenario.after ?? build)
-      );
-    }
-    if (target.includes("?per_page=")) {
-      const page = Number(new URL(target).searchParams.get("page"));
-      const value = scenario.artifactPage?.(page) ??
-        scenario.artifacts ?? [artifact];
-      const next =
-        scenario.artifactNext?.(page) ??
-        (Array.isArray(value) && value.length === 100);
-      return Response.json(value, {
-        headers: next ? { Link: `<${target}>; rel="next"` } : {},
+  const request = Object.assign(
+    async (url: string | URL | Request, init?: RequestInit) => {
+      await Promise.resolve();
+      const target = fetchUrl(url);
+      calls.push({
+        authorization: new Headers(init?.headers).get("Authorization"),
+        redirect: init?.redirect,
+        url: target,
       });
-    }
-    if (target.endsWith("/download")) {
-      return (
-        scenario.download ??
-        new Response(null, {
-          headers: {
-            Location:
-              "https://storage.example.invalid/exact-receipt?signature=private",
-          },
-          status: 302,
-        })
-      );
-    }
-    if (target.startsWith("https://storage.example.invalid/")) {
-      return scenario.storage?.() ?? new Response(bytes);
-    }
-    throw new Error("Unexpected transport URL");
-  }) as typeof fetch;
+      if (target.endsWith("/builds/42")) {
+        builds += 1;
+        return json(
+          builds === 1 ? (scenario.before ?? build) : (scenario.after ?? build)
+        );
+      }
+      if (target.includes("?per_page=")) {
+        const page = Number(new URL(target).searchParams.get("page"));
+        const value = scenario.artifactPage?.(page) ??
+          scenario.artifacts ?? [artifact];
+        const next =
+          scenario.artifactNext?.(page) ??
+          (Array.isArray(value) && value.length === 100);
+        return Response.json(value, {
+          headers: next ? { Link: `<${target}>; rel="next"` } : {},
+        });
+      }
+      if (target.endsWith("/download")) {
+        return (
+          scenario.download ??
+          new Response(null, {
+            headers: {
+              Location:
+                "https://storage.example.invalid/exact-receipt?signature=private",
+            },
+            status: 302,
+          })
+        );
+      }
+      if (target.startsWith("https://storage.example.invalid/")) {
+        return scenario.storage?.() ?? new Response(bytes);
+      }
+      throw new Error("Unexpected transport URL");
+    },
+    { preconnect: fetch.preconnect }
+  );
   return { calls, request };
 };
 const collect = (
@@ -297,10 +300,10 @@ test("qualified job with unavailable execution expectations withholds raw bytes"
 });
 
 test("transport diagnostics never expose tokens, signed URLs or service bodies", async () => {
-  const request = (() =>
-    Promise.resolve(
-      new Response("private-api-token", { status: 403 })
-    )) as unknown as typeof fetch;
+  const request = Object.assign(
+    () => Promise.resolve(new Response("private-api-token", { status: 403 })),
+    { preconnect: fetch.preconnect }
+  );
   const output = await collectBuildkiteReceipt({ ...input, request });
   expect(output).toEqual({ collected: false, reason: "read-denied" });
 });

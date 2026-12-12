@@ -13,7 +13,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { observeSource } from "../src/check-source.ts";
-import { configure, fixture, gitFixture, run } from "./check-fixtures.ts";
+import {
+  configure,
+  fixture,
+  gitFixture,
+  run,
+  runCli,
+} from "./check-fixtures.ts";
 
 const roots: string[] = [];
 const project = (code?: string) => {
@@ -72,9 +78,9 @@ test("ordinary failure never infers a flaky cause or retry permission", () => {
 test("missing executable is terminal attempt observation without child admission", () => {
   const root = project();
   configure(root, ["/nonexistent-forge-fixture-command"]);
-  const result = run(root);
+  const result = runCli(root);
   expect(result.code).toBe(2);
-  expect(result.receipt).toMatchObject({
+  expect(JSON.parse(result.stdout)).toMatchObject({
     admission: "not-started",
     completion: "observed",
     diagnostic: "command-start-failed",

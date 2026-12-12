@@ -46,10 +46,15 @@ test.each([
   "%s emits structured output and exits %i",
   (name, exitCode, status) => {
     const child = run([path.join(examples, name), "--policy", policyFile]);
-    const result = JSON.parse(child.stdout) as {
-      status: string;
-      eligible: boolean;
-    };
+    const result: unknown = JSON.parse(child.stdout);
+    if (
+      typeof result !== "object" ||
+      result === null ||
+      !("status" in result) ||
+      !("eligible" in result)
+    ) {
+      throw new TypeError("Expected structured CLI output");
+    }
     expect(child.exitCode).toBe(exitCode);
     expect(result.status).toBe(status);
     expect(result.eligible).toBe(exitCode === 0);

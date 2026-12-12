@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { captureBuildkiteProjectCheck } from "./buildkite-project-capture.ts";
-import type { BuildkiteProjectLaunch } from "./buildkite-project-capture.ts";
 import { isRecord } from "./github-response.ts";
 
 const run = async () => {
@@ -17,20 +16,17 @@ const run = async () => {
   }
   try {
     const value: unknown = JSON.parse(await readFile(file, "utf-8"));
-    const fields = [
-      "jobId",
-      "repository",
-      "head",
-      "base",
-      "projectRoot",
-      "captureRoot",
-      "launcher",
-      "runner",
-      "toolBin",
-    ] as const;
     if (
       !isRecord(value) ||
-      !fields.every((key) => typeof value[key] === "string") ||
+      typeof value.jobId !== "string" ||
+      typeof value.repository !== "string" ||
+      typeof value.head !== "string" ||
+      typeof value.base !== "string" ||
+      typeof value.projectRoot !== "string" ||
+      typeof value.captureRoot !== "string" ||
+      typeof value.launcher !== "string" ||
+      typeof value.runner !== "string" ||
+      typeof value.toolBin !== "string" ||
       typeof value.timeoutMs !== "number"
     ) {
       return 2;
@@ -43,7 +39,18 @@ const run = async () => {
     process.on("SIGTERM", cancel);
     try {
       const result = await captureBuildkiteProjectCheck(
-        value as unknown as BuildkiteProjectLaunch,
+        {
+          base: value.base,
+          captureRoot: value.captureRoot,
+          head: value.head,
+          jobId: value.jobId,
+          launcher: value.launcher,
+          projectRoot: value.projectRoot,
+          repository: value.repository,
+          runner: value.runner,
+          timeoutMs: value.timeoutMs,
+          toolBin: value.toolBin,
+        },
         controller.signal
       );
       console.log(JSON.stringify(result));

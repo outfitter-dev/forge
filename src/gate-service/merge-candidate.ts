@@ -24,15 +24,15 @@ const completeNodes = (connection: unknown): unknown[] | null => {
   return Array.from(connection.nodes, (node: unknown) => node);
 };
 
+const namedNode = (node: unknown): node is { name: string } =>
+  isRecord(node) && typeof node.name === "string";
+
 const labelsFor = (connection: unknown): string[] | null => {
   const nodes = completeNodes(connection);
-  if (
-    nodes === null ||
-    !nodes.every((node) => isRecord(node) && typeof node.name === "string")
-  ) {
+  if (nodes === null || !nodes.every(namedNode)) {
     return null;
   }
-  return nodes.map((node) => (node as { name: string }).name);
+  return nodes.map((node) => node.name);
 };
 
 interface QueueMember {

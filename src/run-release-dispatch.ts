@@ -129,10 +129,7 @@ export const runReleaseDispatch = async (
   try {
     claim = await claimAndRecordReleaseAuthorization(
       flags.get("--state") ?? "",
-      // The claim validates the decoded authorization and owns its diagnostics.
-      inputs.authorization as Parameters<
-        typeof claimAndRecordReleaseAuthorization
-      >[1],
+      inputs.authorization,
       `${runtime.now().toISOString().slice(0, 19)}Z`
     );
   } catch (error) {

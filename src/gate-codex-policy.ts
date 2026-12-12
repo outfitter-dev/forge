@@ -1,9 +1,5 @@
 import type { PullRequestCodexReviewConfig } from "./collect-pull-request-types.ts";
-import type {
-  AgentReviewPolicy,
-  ReviewerPolicy,
-  ReviewFindingLedger,
-} from "./evidence-types.ts";
+import type { ReviewerPolicy, ReviewFindingLedger } from "./evidence-types.ts";
 import {
   count,
   choice,
@@ -33,7 +29,8 @@ const eligibleReviewer = (
   evidence: GatePolicy["evidence"],
   path = "gatePolicy.codexReview.reviewer"
 ): Extract<ReviewerPolicy, { rung: "hosted" }> => {
-  const policy = evidence.agentReview as AgentReviewPolicy;
+  agentReviewPolicy(evidence.agentReview, "gatePolicy.evidence.agentReview");
+  const policy = evidence.agentReview;
   const reviewer = policy.reviewers.find((entry) => entry.reviewer === name);
   if (reviewer?.rung !== "hosted") {
     return invalid(path, "expected exactly one eligible hosted reviewer");
@@ -61,10 +58,11 @@ export const parseGateCodexReviewPolicy = (
   if (source.botAccountId === 0) {
     invalid(`${path}.botAccountId`, "expected a positive account ID");
   }
-  choice(source.findingHistory, `${path}.findingHistory`, [
+  const { findingHistory } = source;
+  choice(findingHistory, `${path}.findingHistory`, [
     "codex-only",
     "supplied-global-ledger",
-  ]);
+  ] as const);
   let independence: GateCodexReviewPolicy["independence"] = null;
   if (source.independence !== null) {
     const claim = object(source.independence, `${path}.independence`, [
@@ -88,9 +86,8 @@ export const parseGateCodexReviewPolicy = (
     };
   }
   return {
-    botAccountId: source.botAccountId as number,
-    findingHistory:
-      source.findingHistory as GateCodexReviewPolicy["findingHistory"],
+    botAccountId: source.botAccountId,
+    findingHistory,
     independence,
     reviewer,
   };
@@ -104,25 +101,26 @@ export const gateCodexCollection = (
 ): PullRequestCodexReviewConfig | undefined => {
   const configured = policy.reviewAdapters.find(
     (entry) => entry.adapter === "codex-github"
-  )?.configuration as GateCodexReviewPolicy | undefined;
+  )?.configuration;
   if (configured === undefined) {
     return undefined;
   }
-  const reviewer = eligibleReviewer(configured.reviewer, policy.evidence);
+  const parsed = parseGateCodexReviewPolicy(configured, policy.evidence);
+  const reviewer = eligibleReviewer(parsed.reviewer, policy.evidence);
   return {
     attestation:
-      configured.independence === null
+      parsed.independence === null
         ? null
         : {
-            botAccountId: configured.botAccountId,
-            id: configured.independence.id,
-            policyRevision: configured.independence.policyRevision,
+            botAccountId: parsed.botAccountId,
+            id: parsed.independence.id,
+            policyRevision: parsed.independence.policyRevision,
             repository: policy.evidence.repository,
-            reviewer: configured.reviewer,
+            reviewer: parsed.reviewer,
           },
-    botAccountId: configured.botAccountId,
+    botAccountId: parsed.botAccountId,
     findingsComplete:
-      configured.findingHistory === "codex-only" || supplied?.recorded === true,
+      parsed.findingHistory === "codex-only" || supplied?.recorded === true,
     issuer: {
       producer: reviewer.producer,
       runId,

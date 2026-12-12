@@ -1,11 +1,7 @@
 import { readFile } from "node:fs/promises";
 
 import { evaluateReleaseVersion } from "./evaluate-release-version.ts";
-import type {
-  ReleaseVersionDecision,
-  ReleaseVersionInput,
-  ReleaseVersionPolicy,
-} from "./release-version-types.ts";
+import type { ReleaseVersionDecision } from "./release-version-types.ts";
 
 export const RELEASE_VERSION_SYNOPSIS =
   "forge release version <versions.json> --policy <policy.json>";
@@ -51,8 +47,5 @@ export const runReleaseVersion = async (
     return inputError(`Unable to read or parse ${stage} JSON`);
   }
   // The evaluator validates both decoded values and owns their diagnostic.
-  return evaluateReleaseVersion(
-    input as ReleaseVersionInput,
-    policy as ReleaseVersionPolicy
-  );
+  return evaluateReleaseVersion(input, policy);
 };

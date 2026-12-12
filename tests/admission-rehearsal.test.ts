@@ -1,12 +1,11 @@
 import { expect, test } from "bun:test";
 
-import type {
-  AdmissionObservation,
-  AdmissionRehearsalInput,
-} from "../src/admission-rehearsal-types.ts";
+import type { AdmissionObservation } from "../src/admission-rehearsal-types.ts";
 import { rehearseAdmission } from "../src/admission-rehearsal.ts";
 import {
   admissionObservation,
+  fixturePush,
+  fixtureUnshift,
   rawCheck,
   rawPull,
   rawStatus,
@@ -255,7 +254,7 @@ test("a newer malformed or failing App result cannot fall back to an older green
   ]) {
     const observation = admissionObservation();
     const newer = { ...rawCheck(observation), id: 902, ...override };
-    (observation.checkRuns as unknown[]).push(newer);
+    fixturePush(observation.checkRuns, newer);
     expect(
       rehearseAdmission(rehearsal([observation]), rehearsalPolicy)
         .eligiblePrefix
@@ -281,7 +280,7 @@ test("brokered captures bracket the run and retain explicit age diagnostics", ()
 
 test("a malformed newer trusted status cannot disappear behind older green evidence", () => {
   const observation = admissionObservation();
-  (observation.statuses as unknown[]).unshift({
+  fixtureUnshift(observation.statuses, {
     ...rawStatus(observation),
     created_at: "2026-12-09T18:00:00Z",
     state: undefined,
@@ -298,7 +297,7 @@ test("same-head peers need explicit draft and complete label observations", () =
     { draft: 0, labels: [] },
   ]) {
     const observation = admissionObservation();
-    (observation.headPullRequests as unknown[]).push({
+    fixturePush(observation.headPullRequests, {
       ...rawPull(observation),
       number: 99,
       ...fields,
@@ -312,10 +311,8 @@ test("same-head peers need explicit draft and complete label observations", () =
 test.each([undefined, null, 0])(
   "unknown operator pause %p never becomes unpaused",
   (paused) => {
-    const input = {
-      ...rehearsal(),
-      paused,
-    } as unknown as AdmissionRehearsalInput;
+    const input = rehearsal();
+    Reflect.set(input, "paused", paused);
     const result = rehearseAdmission(input, rehearsalPolicy);
     expect(result.eligiblePrefix).toEqual([]);
     expect(result.reasons).toContain("operator-state-unavailable");

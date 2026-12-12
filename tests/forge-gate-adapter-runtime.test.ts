@@ -15,6 +15,7 @@ import {
   TOKEN,
   workspace,
 } from "./gate-test-harness.ts";
+import { jsonRecord } from "./json-fixtures.ts";
 import { registry } from "./review-collection-fixtures.ts";
 
 const originalFetch = globalThis.fetch;
@@ -31,7 +32,10 @@ const mockSource = (source: ScriptedPass) => {
     const url = new URL(fetchUrl(input));
     let answer: ScriptedResponse | undefined = source.pullRequest;
     if (url.pathname === "/graphql") {
-      const body = JSON.parse(textBody(init?.body)) as { query: string };
+      const body = jsonRecord(textBody(init?.body));
+      if (typeof body.query !== "string") {
+        throw new TypeError("Expected a GraphQL query");
+      }
       answer = body.query.includes("reviewThreads(")
         ? source.threads
         : source.comments;

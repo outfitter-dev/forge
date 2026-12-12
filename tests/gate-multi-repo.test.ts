@@ -22,6 +22,7 @@ import {
   multiRepoBaseEnv as baseEnv,
   signedMultiRepoWebhook as signedWebhook,
 } from "./gate-multi-repo-fixtures.ts";
+import { jsonRecord } from "./json-fixtures.ts";
 
 describe("multi-repository allowlist parsing", () => {
   test("falls back to single FORGE_REPOSITORY when FORGE_REPOSITORIES is omitted", () => {
@@ -525,9 +526,7 @@ describe("multi-repository routing and coordinator isolation", () => {
           );
         }
         postedUrls.push(input);
-        postedPayloads.push(
-          JSON.parse(textBody(init?.body ?? "{}")) as Record<string, unknown>
-        );
+        postedPayloads.push(jsonRecord(textBody(init?.body ?? "{}")));
         return Promise.resolve(Response.json({ id: 888_001 }, { status: 201 }));
       }
       // Force the re-evaluation attempt after invalidation to fail so the

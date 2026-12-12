@@ -5,14 +5,18 @@ import path from "node:path";
 import { digest } from "../src/check-config.ts";
 import { planDigest } from "../src/check-plan-profile.ts";
 import { aggregateCheckResults } from "../src/check-results.ts";
-import type { CheckReceipt } from "../src/check-types.ts";
 import {
   normalizeCheckReceipts,
   normalizeTieredCheckReceipts,
 } from "../src/normalize-check-receipts.ts";
 import { runCheck, receiptExitCode } from "../src/run-check.ts";
 import { policyV2 } from "./agent-review-fixtures.ts";
-import { fixture, gitFixture, receipt } from "./check-fixtures.ts";
+import {
+  fixture,
+  gitFixture,
+  parsedReceipt,
+  receipt,
+} from "./check-fixtures.ts";
 import {
   changeReceipt,
   checkResultsFixture,
@@ -125,9 +129,9 @@ test.each([false, true])(
         }
         observation.capture.planIdentity = input.admission.plan.identity;
         observation.capture.routeId = routeId;
-        const value = JSON.parse(
+        const value = parsedReceipt(
           new TextDecoder().decode(observation.receiptBytes ?? undefined)
-        ) as CheckReceipt;
+        );
         value.route = {
           attemptId: observation.attemptId,
           id: routeId,
