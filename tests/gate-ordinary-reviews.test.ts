@@ -9,6 +9,7 @@ import { evaluateCommit, handleRequest } from "../src/gate-service/gate.ts";
 import type { GateDeps, GateEnv } from "../src/gate-service/gate.ts";
 import { readPullRequestReviewState } from "../src/gate-service/github-app.ts";
 import { gateAppManifest } from "../src/gate-service/manifest.ts";
+import { textBody } from "./fetch-fixtures.ts";
 
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -39,7 +40,7 @@ const reviewGraphqlResponse = (
   init: RequestInit | undefined,
   reviewPages: ReviewPageResolver | undefined
 ): Response => {
-  const payload = JSON.parse(String(init?.body ?? "{}")) as {
+  const payload = JSON.parse(textBody(init?.body ?? "{}")) as {
     query?: string;
     variables?: { number?: number; after?: string | null };
   };
@@ -209,7 +210,7 @@ const createFixture = async (options: {
       );
     }
     if (input === `${repo}/check-runs` && init?.method === "POST") {
-      posted.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      posted.push(JSON.parse(textBody(init.body)) as Record<string, unknown>);
       return Response.json({ id: posted.length }, { status: 201 });
     }
     return new Response("unexpected", { status: 500 });

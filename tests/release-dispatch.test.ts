@@ -9,6 +9,7 @@ import {
   ReleaseDispatchError,
 } from "../src/release-dispatch.ts";
 import { signReleaseDigest } from "../src/release-signature.ts";
+import { fetchUrl } from "./fetch-fixtures.ts";
 
 const authorization: ReleaseAuthorization = {
   expiresAt: "2026-12-04T13:00:00Z",
@@ -44,7 +45,7 @@ const signature = signReleaseDigest(
 const respond = (status: number, body?: unknown) => {
   const calls: { url: string; init: RequestInit | undefined }[] = [];
   const fetch = ((url: string | URL | Request, init?: RequestInit) => {
-    calls.push({ init, url: String(url) });
+    calls.push({ init, url: fetchUrl(url) });
     return Promise.resolve(
       body === undefined
         ? new Response(null, { status })

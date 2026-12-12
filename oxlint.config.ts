@@ -77,7 +77,6 @@ export default defineConfig({
     // FOR-98 records each rule's findings at adoption and turns them back on
     // one rule at a time.
     "typescript/consistent-return": "off",
-    "typescript/no-base-to-string": "off",
     "typescript/no-unnecessary-boolean-literal-compare": "off",
     "typescript/no-unnecessary-type-arguments": "off",
     "typescript/no-unnecessary-type-assertion": "off",

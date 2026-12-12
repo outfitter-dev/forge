@@ -8,6 +8,7 @@ import type { ReleaseAuthorization } from "../src/index.ts";
 import { readReleaseLedger } from "../src/release-ledger-store.ts";
 import { verifyReleaseDigestSignature } from "../src/release-signature.ts";
 import { runReleaseDispatch } from "../src/run-release-dispatch.ts";
+import { textBody } from "./fetch-fixtures.ts";
 
 const authorization: ReleaseAuthorization = {
   expiresAt: "2026-12-04T13:00:00Z",
@@ -55,7 +56,7 @@ afterEach(async () => {
 const recorder = () => {
   const bodies: unknown[] = [];
   const fetch = ((_url: string | URL | Request, init?: RequestInit) => {
-    bodies.push(JSON.parse(String(init?.body)));
+    bodies.push(JSON.parse(textBody(init?.body)));
     return Promise.resolve(
       Response.json(
         {

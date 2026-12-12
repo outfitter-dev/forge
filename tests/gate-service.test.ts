@@ -13,6 +13,7 @@ import {
 } from "../src/gate-service/manifest.ts";
 import { judgeStatuses, parseStatuses } from "../src/gate-service/status.ts";
 import type { StatusPolicy } from "../src/gate-service/status.ts";
+import { textBody } from "./fetch-fixtures.ts";
 
 const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -113,7 +114,7 @@ interface Harness {
 }
 
 const graphqlResponse = (init?: RequestInit): Response => {
-  const payload = JSON.parse(String(init?.body ?? "{}")) as {
+  const payload = JSON.parse(textBody(init?.body ?? "{}")) as {
     query?: string;
     variables?: { number?: number };
   };
@@ -206,7 +207,7 @@ const harness = async (
       return graphqlResponse(init);
     }
     if (input === "https://api.github.com/app/installations/99/access_tokens") {
-      tokenBodies.push(JSON.parse(String(init?.body)));
+      tokenBodies.push(JSON.parse(textBody(init?.body)));
       return Response.json({ token: "ghs_fixture" }, { status: 201 });
     }
     if (input === `${repo}/commits/${HEAD}/statuses?per_page=100`) {
@@ -231,7 +232,7 @@ const harness = async (
       return Response.json(options.pulls ?? [pull()]);
     }
     if (input === `${repo}/check-runs` && method === "POST") {
-      posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      posted.push(JSON.parse(textBody(init?.body)) as Record<string, unknown>);
       return Response.json({ id: 5 }, { status: 201 });
     }
     return new Response("unexpected", { status: 500 });

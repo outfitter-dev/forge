@@ -4,6 +4,7 @@ import { rehearseAdmission } from "../src/admission-rehearsal.ts";
 import { admissionGitHubRequest } from "../src/authenticated-admission-observation.ts";
 import { FORGE_ADMISSION_POLICY } from "../src/forge-admission-policy.ts";
 import { admissionGitHubFixture as fixture } from "./admission-github-fixtures.ts";
+import { textBody } from "./fetch-fixtures.ts";
 import { BASE, HEAD } from "./github-fixtures.ts";
 
 test("authenticated observations collect complete live threads and refresh protected review twice", async () => {
@@ -99,9 +100,9 @@ test("enqueue is limited to the named head and base with no queue jump", async (
   expect(accepted).toEqual({ queueEntryId: "queued-12", requestId: "trial" });
   expect(success.mutations()).toBe(1);
   const mutation = success.requests.find((call) =>
-    String(call.init.body).includes("mutation ForgeAdmit")
+    textBody(call.init.body ?? "").includes("mutation ForgeAdmit")
   );
-  expect(JSON.parse(String(mutation?.init.body)).variables.input).toEqual({
+  expect(JSON.parse(textBody(mutation?.init.body)).variables.input).toEqual({
     clientMutationId: "trial",
     expectedHeadOid: HEAD,
     jump: false,

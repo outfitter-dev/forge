@@ -4,6 +4,7 @@ import type { ReviewFinding } from "../src/evidence-types.ts";
 import { gateExitCode } from "../src/gate-document.ts";
 import { runGate } from "../src/run-gate.ts";
 import { LOCAL } from "./agent-review-fixtures.ts";
+import { fetchUrl, textBody } from "./fetch-fixtures.ts";
 import {
   actor,
   findingPass,
@@ -34,10 +35,10 @@ const mockSource = (source: FindingPass) => {
     input: Parameters<typeof fetch>[0],
     init?: RequestInit
   ): Promise<Response> => {
-    const url = new URL(String(input));
+    const url = new URL(fetchUrl(input));
     let response: ScriptedResponse = source.pullRequest;
     if (url.pathname === "/graphql") {
-      const { query } = JSON.parse(String(init?.body)) as { query: string };
+      const { query } = JSON.parse(textBody(init?.body)) as { query: string };
       if (query.includes("ForgeFindingReviews")) {
         response = source.findingReviews;
       } else if (query.includes("ForgeFindingThreads")) {

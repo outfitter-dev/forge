@@ -7,6 +7,7 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 import { buildkiteHostDispatch } from "../src/buildkite-host-dispatch.ts";
 import { buildkitePipeline } from "../src/buildkite-pipeline.ts";
+import { fetchUrl } from "./fetch-fixtures.ts";
 
 const organizationId = "10000000-0000-4000-8000-000000000001";
 const pipelineId = "10000000-0000-4000-8000-000000000002";
@@ -162,7 +163,7 @@ const fixture = (
     );
   };
   const request = ((input: string | URL | Request, options?: RequestInit) => {
-    const url = input.toString();
+    const url = fetchUrl(input);
     reads.push(url);
     expect(options?.redirect).toBe("error");
     if (url === `${issuer}/.well-known/jwks`) {

@@ -17,6 +17,7 @@ import type {
   ReleaseAuthorization,
   ReleaseRunObservation,
 } from "../src/index.ts";
+import { fetchUrl } from "./fetch-fixtures.ts";
 
 const integrity = `sha512-${createHash("sha512").update("canary-0.0.2").digest("base64")}`;
 const otherIntegrity = `sha512-${createHash("sha512").update("other-tarball").digest("base64")}`;
@@ -305,7 +306,7 @@ describe("release-reconcile pure helpers", () => {
 
 const makeRunAndMissingRegistryFetch =
   (runResponse: () => Response) => (input: string | URL | Request) => {
-    const url = typeof input === "string" ? input : input.toString();
+    const url = fetchUrl(input);
     if (url.startsWith("https://api.github.com/")) {
       return Promise.resolve(runResponse());
     }
@@ -318,7 +319,7 @@ describe("reconcileRelease orchestration", () => {
   test("returns published even when Actions run failed (E403 duplicate callback / lost response)", async () => {
     const requests: { headers: Record<string, string>; url: string }[] = [];
     const fetchMock = (input: string | URL | Request, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input.toString();
+      const url = fetchUrl(input);
       const headers = new Headers(init?.headers);
       requests.push({
         headers: Object.fromEntries(headers.entries()),
@@ -384,7 +385,7 @@ describe("reconcileRelease orchestration", () => {
     let registryChecks = 0;
     const registryUrls: string[] = [];
     const fetchMock = (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input.toString();
+      const url = fetchUrl(input);
       if (url.startsWith("https://api.github.com/")) {
         runChecks += 1;
         return Promise.resolve(
@@ -591,7 +592,7 @@ describe("reconcileRelease orchestration", () => {
     let registryCalled = false;
     let current = 1_700_000_000_000;
     const fetchMock = (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input.toString();
+      const url = fetchUrl(input);
       if (url.startsWith("https://api.github.com/")) {
         current += 2500;
         return Promise.resolve(
@@ -641,7 +642,7 @@ describe("reconcileRelease orchestration", () => {
     let current = 1_700_000_000_000;
     let registryCalled = false;
     const fetchMock = (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input.toString();
+      const url = fetchUrl(input);
       if (url.startsWith("https://api.github.com/")) {
         current += 10_000;
         return Promise.resolve(
@@ -689,7 +690,7 @@ describe("reconcileRelease orchestration", () => {
   test("--no-wait clamps registry observation timeout to the remaining shared budget", async () => {
     let current = 1_700_000_000_000;
     const fetchMock = (input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input.toString();
+      const url = fetchUrl(input);
       if (url.startsWith("https://api.github.com/")) {
         current += 4000;
         return Promise.resolve(

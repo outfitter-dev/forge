@@ -5,6 +5,7 @@ import type { GateOutputDocument } from "../src/gate-output.ts";
 import type { ReviewCollectionState } from "../src/review-collection-types.ts";
 import { runGate } from "../src/run-gate.ts";
 import { HOSTED, LOCAL } from "./agent-review-fixtures.ts";
+import { fetchUrl, textBody } from "./fetch-fixtures.ts";
 import {
   findingPass,
   findingSources,
@@ -178,10 +179,10 @@ test.each([
       input: Parameters<typeof fetch>[0],
       init?: RequestInit
     ): Promise<Response> => {
-      const url = new URL(String(input));
+      const url = new URL(fetchUrl(input));
       let answer: ScriptedResponse = source.pullRequest;
       if (url.pathname === "/graphql") {
-        const { query } = JSON.parse(String(init?.body)) as { query: string };
+        const { query } = JSON.parse(textBody(init?.body)) as { query: string };
         if (query.includes("ForgeFindingReviews")) {
           answer = source.findingReviews;
         } else if (query.includes("ForgeFindingThreads")) {
