@@ -8,7 +8,7 @@ export interface MergeCandidate {
   pullSha: string;
   baseSha: string | null;
   pull: GatePullRequest;
-  invalid: boolean;
+  failedChecks: readonly string[];
   unresolved: boolean;
 }
 
@@ -35,47 +35,60 @@ const labelsFor = (connection: unknown): string[] | null => {
   return nodes.map((node) => (node as { name: string }).name);
 };
 
-const currentEntry = (
-  entry: Record<string, unknown>,
-  pull: Record<string, unknown>,
-  main: unknown,
-  fullName: string
-): boolean =>
-  entry.position === 1 &&
-  (entry.state === "AWAITING_CHECKS" ||
-    entry.state === "MERGEABLE" ||
-    entry.state === "LOCKED") &&
-  isCommitSha(main) &&
-  isRecord(entry.baseCommit) &&
-  entry.baseCommit.oid === main &&
-  pull.baseRefOid === main &&
-  pull.baseRefName === "main" &&
-  pull.state === "OPEN" &&
-  isRecord(pull.headRepository) &&
-  pull.headRepository.nameWithOwner === fullName;
+interface QueueMember {
+  base: string | null;
+  candidate: string | null;
+  head: string;
+  number: number;
+  pullBase: string | null;
+}
 
-const parseCandidate = (
-  entry: unknown,
-  main: unknown,
-  fullName: string,
-  singleton: boolean
-): MergeCandidate | null => {
-  if (
-    !isRecord(entry) ||
-    !isRecord(entry.headCommit) ||
-    !isCommitSha(entry.headCommit.oid) ||
-    !isRecord(entry.pullRequest)
-  ) {
-    return null;
+const revision = (value: unknown): string | null =>
+  isCommitSha(value) ? value : null;
+
+const parseMember = (entry: unknown) => {
+  if (!isRecord(entry)) {
+    throw new Error("The live queue candidate identity is incomplete");
   }
   const pull = entry.pullRequest;
+  const waiting = entry.headCommit === null;
+  const candidate = isRecord(entry.headCommit)
+    ? revision(entry.headCommit.oid)
+    : null;
   if (
+    (!waiting && candidate === null) ||
+    !isRecord(pull) ||
     !isCommitSha(pull.headRefOid) ||
     typeof pull.number !== "number" ||
     !Number.isSafeInteger(pull.number) ||
     pull.number < 1
   ) {
-    return null;
+    throw new Error(
+      waiting
+        ? "The waiting queue entry identity is incomplete"
+        : "The live queue candidate identity is incomplete"
+    );
+  }
+  const member: QueueMember = {
+    base: isRecord(entry.baseCommit) ? revision(entry.baseCommit.oid) : null,
+    candidate,
+    head: pull.headRefOid,
+    number: pull.number,
+    pullBase: revision(pull.baseRefOid),
+  };
+  return { entry, member, pull };
+};
+
+const parseCandidate = (
+  { entry, member, pull }: ReturnType<typeof parseMember>,
+  main: string | null,
+  fullName: string,
+  policy: MainQueuePolicy,
+  count: number
+): MergeCandidate[] => {
+  // A waiting entrant counts against the singleton limit, but cannot bind a SHA.
+  if (member.candidate === null) {
+    return [];
   }
   const labels = labelsFor(pull.labels);
   const threads = completeNodes(pull.reviewThreads);
@@ -84,72 +97,82 @@ const parseCandidate = (
     threads.every(
       (thread) => isRecord(thread) && typeof thread.isResolved === "boolean"
     );
-  return {
-    baseSha: isCommitSha(main) ? main : null,
-    invalid:
-      !singleton ||
-      !currentEntry(entry, pull, main, fullName) ||
-      labels === null ||
-      !validThreads,
-    pull: {
-      draft: pull.isDraft !== false,
-      labels: labels ?? [],
-      number: pull.number,
-    },
-    pullSha: pull.headRefOid,
-    sha: entry.headCommit.oid,
-    unresolved:
-      pull.reviewDecision === "CHANGES_REQUESTED" ||
-      (threads?.some(
-        (thread) => isRecord(thread) && thread.isResolved !== true
-      ) ??
-        true),
+  // Derive the verdict and its explanation from the same predicates.
+  const checks = {
+    "entry-base": member.base !== null && member.base === main,
+    "entry-count": count === 1,
+    labels: labels !== null,
+    main: main !== null,
+    open: pull.state === "OPEN",
+    position: entry.position === 1,
+    "pull-base": member.pullBase !== null && member.pullBase === main,
+    "queue-policy": policy.kind === "enabled" && policy.singleton,
+    repository:
+      isRecord(pull.headRepository) &&
+      pull.headRepository.nameWithOwner === fullName,
+    state:
+      entry.state === "AWAITING_CHECKS" ||
+      entry.state === "MERGEABLE" ||
+      entry.state === "LOCKED",
+    target: pull.baseRefName === "main",
+    threads: validThreads,
   };
+  const failedChecks = Object.entries(checks)
+    .filter(([, pass]) => !pass)
+    .map(([name]) => name);
+  return [
+    {
+      baseSha: main,
+      failedChecks,
+      pull: {
+        draft: pull.isDraft !== false,
+        labels: labels ?? [],
+        number: member.number,
+      },
+      pullSha: member.head,
+      sha: member.candidate,
+      unresolved:
+        pull.reviewDecision === "CHANGES_REQUESTED" ||
+        (threads?.some(
+          (thread) => isRecord(thread) && thread.isResolved !== true
+        ) ??
+          true),
+    },
+  ];
 };
 
 /**
  * The first rollout accepts one live queue entrant only. No branch-name
  * convention or commit association is treated as group membership.
  */
+export const inspectMergeQueue = (
+  repository: unknown,
+  fullName: string,
+  policy: MainQueuePolicy
+) => {
+  const main =
+    isRecord(repository) &&
+    isRecord(repository.ref) &&
+    isRecord(repository.ref.target)
+      ? revision(repository.ref.target.oid)
+      : null;
+  const entries =
+    isRecord(repository) && isRecord(repository.mergeQueue)
+      ? completeNodes(repository.mergeQueue.entries)
+      : null;
+  const parsed = (entries ?? []).map(parseMember);
+  return {
+    candidates: parsed.flatMap((entry) =>
+      parseCandidate(entry, main, fullName, policy, parsed.length)
+    ),
+    main,
+    members: parsed.map(({ member }) => member),
+  };
+};
+
 export const mergeCandidates = (
   repository: unknown,
   fullName: string,
   policy: MainQueuePolicy
-): MergeCandidate[] => {
-  if (!isRecord(repository) || !isRecord(repository.mergeQueue)) {
-    return [];
-  }
-  const queue = repository.mergeQueue;
-  const entries = completeNodes(queue.entries);
-  if (entries === null) {
-    return [];
-  }
-  const main =
-    isRecord(repository.ref) && isRecord(repository.ref.target)
-      ? repository.ref.target.oid
-      : null;
-  const singleton =
-    entries.length === 1 && policy.kind === "enabled" && policy.singleton;
-  return entries.flatMap((entry) => {
-    // An explicit null is a valid waiting entry. It still counts against the
-    // singleton policy, but cannot establish a generated commit's identity.
-    if (isRecord(entry) && entry.headCommit === null) {
-      const pull = entry.pullRequest;
-      if (
-        !isRecord(pull) ||
-        !isCommitSha(pull.headRefOid) ||
-        typeof pull.number !== "number" ||
-        !Number.isSafeInteger(pull.number) ||
-        pull.number < 1
-      ) {
-        throw new Error("The waiting queue entry identity is incomplete");
-      }
-      return [];
-    }
-    const candidate = parseCandidate(entry, main, fullName, singleton);
-    if (candidate === null) {
-      throw new Error("The live queue candidate identity is incomplete");
-    }
-    return [candidate];
-  });
-};
+): MergeCandidate[] =>
+  inspectMergeQueue(repository, fullName, policy).candidates;

@@ -165,24 +165,25 @@ export const reconcileCandidate = async (
   observedPull?: Record<string, unknown>
 ): Promise<Decided> => {
   const { decision } = known;
-  const retired = (success = false): Decided => ({
+  const retired = (failure: string | null): Decided => ({
     ...decision,
+    candidateFailures: failure === null ? [] : [failure],
     candidateReconciliation: true,
     retiredCandidate: true,
-    verdict: verdictFor(success ? [] : ["candidate-invalid"]),
+    verdict: verdictFor(failure === null ? [] : ["candidate-invalid"]),
   });
   if (
     decision.candidatePullNumber === undefined ||
     decision.candidatePullHead === undefined
   ) {
-    return retired();
+    return retired("stored-identity");
   }
   const pull = observedPull ?? (await readCandidatePull(deps, token, decision));
   if (!matchingRepositoryPull(pull, decision, deps.env.FORGE_REPOSITORY)) {
     throw new Error("Candidate merge evidence has inconsistent PR identity");
   }
   if (obsoleteUnmergedHead(pull, decision, deps.env.FORGE_REPOSITORY)) {
-    return retired();
+    return retired("superseded-head");
   }
   if (
     !candidatePullMatches(pull, decision, deps.env.FORGE_REPOSITORY) ||
@@ -195,12 +196,14 @@ export const reconcileCandidate = async (
   }
   if (pull.merged === true && pull.state === "closed") {
     return retired(
-      await verifiedLanding(deps, token, sha, known, pull, current, policy)
+      (await verifiedLanding(deps, token, sha, known, pull, current, policy))
+        ? null
+        : "landing-evidence"
     );
   }
   if (pull.merged === false && pull.state === "open") {
     if (main === decision.candidateBase) {
-      return retired();
+      return retired("removed-unmerged");
     }
     if (
       main === sha &&
@@ -212,10 +215,10 @@ export const reconcileCandidate = async (
         verdict: verdictFor(["candidate-refresh-pending"]),
       };
     }
-    return retired();
+    return retired("landing-unconfirmed");
   }
   if (pull.merged === false && pull.state === "closed") {
-    return retired();
+    return retired("closed-unmerged");
   }
   throw new Error("Candidate merge evidence is incomplete");
 };

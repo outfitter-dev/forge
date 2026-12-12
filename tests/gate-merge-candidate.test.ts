@@ -53,7 +53,7 @@ test("only a complete singleton entry binds the generated SHA to its current PR"
   ).toEqual([
     {
       baseSha: BASE,
-      invalid: false,
+      failedChecks: [],
       pull: { draft: false, labels: [], number: 12 },
       pullSha: HEAD,
       sha: CANDIDATE,
@@ -64,17 +64,17 @@ test("only a complete singleton entry binds the generated SHA to its current PR"
   multi.mergeQueue.entries.nodes.push(firstEntry(multi));
   expect(
     mergeCandidates(multi, REPO, { kind: "enabled", singleton: true }).every(
-      (entry) => entry.invalid
+      (entry) => entry.failedChecks.includes("entry-count")
     )
   ).toBe(true);
 });
 
-test.each(["base", "position", "state", "repository", "pagination"])(
+test.each(["entry-base", "position", "state", "repository", "labels"])(
   "a changed %s blocks the candidate",
   (change) => {
     const changed = queue();
     const entry = firstEntry(changed);
-    if (change === "base") {
+    if (change === "entry-base") {
       changed.ref.target.oid = HEAD;
     }
     if (change === "position") {
@@ -86,13 +86,13 @@ test.each(["base", "position", "state", "repository", "pagination"])(
     if (change === "repository") {
       entry.pullRequest.headRepository.nameWithOwner = "other/repo";
     }
-    if (change === "pagination") {
+    if (change === "labels") {
       entry.pullRequest.labels.pageInfo.hasNextPage = true;
     }
     expect(
       mergeCandidates(changed, REPO, { kind: "enabled", singleton: true })[0]
-        ?.invalid
-    ).toBe(true);
+        ?.failedChecks
+    ).toContain(change);
   }
 );
 
@@ -109,6 +109,7 @@ const harness = async (reads: unknown[] = [queue()], prState = "success") => {
   );
   const posted: Record<string, unknown>[] = [];
   const pending: Promise<unknown>[] = [];
+  const logs: Record<string, unknown>[] = [];
   let currentPrState = prState;
   let candidateState = "success";
   let read = 0;
@@ -220,7 +221,9 @@ const harness = async (reads: unknown[] = [queue()], prState = "success") => {
       }
       return Promise.resolve(new Response("unexpected", { status: 500 }));
     },
-    log: () => {},
+    log: (event) => {
+      logs.push(event);
+    },
     now: () => Date.parse("2026-12-07T15:00:05Z"),
     sleep: () => Promise.resolve(),
     waitUntil: (work) => {
@@ -229,6 +232,7 @@ const harness = async (reads: unknown[] = [queue()], prState = "success") => {
   };
   return {
     deps,
+    logs,
     pending,
     posted,
     setCandidateState: (state: string) => {
@@ -303,6 +307,11 @@ test.each(["removed", "error", "held", "thread", "new-head", "draft"])(
       "success",
       "failure",
     ]);
+    if (change === "error" || change === "new-head") {
+      expect(posted[1]).toMatchObject({
+        output: { summary: expect.stringContaining("recheck-unavailable") },
+      });
+    }
   }
 );
 
@@ -401,7 +410,7 @@ test("a null-head waiting entry counts against singleton without binding a gener
   };
   expect(
     mergeCandidates(repository, REPO, { kind: "enabled", singleton: true })
-  ).toMatchObject([{ invalid: true, sha: CANDIDATE }]);
+  ).toMatchObject([{ failedChecks: ["entry-count"], sha: CANDIDATE }]);
   repository.mergeQueue.entries.nodes = [waiting];
   expect(
     mergeCandidates(repository, REPO, { kind: "enabled", singleton: true })
@@ -442,4 +451,81 @@ test("a null-head entry with malformed PR identity stays fail closed", () => {
   expect(() =>
     mergeCandidates(repository, REPO, { kind: "enabled", singleton: true })
   ).toThrow("identity is incomplete");
+});
+
+test("a competitor appearing during the write is visible in the correcting read", async () => {
+  const changed = queue();
+  const first = firstEntry(changed);
+  const waiting = {
+    ...first,
+    headCommit: null,
+    position: 2,
+    pullRequest: {
+      ...first.pullRequest,
+      headRefOid: "d".repeat(40),
+      number: 13,
+    },
+  };
+  const { deps, logs, posted } = await harness([
+    queue(),
+    { ...changed, mergeQueue: { entries: connection([first, waiting]) } },
+  ]);
+  await evaluateCommit(deps, CANDIDATE);
+  const member = {
+    base: BASE,
+    candidate: CANDIDATE,
+    head: HEAD,
+    number: 12,
+    pullBase: BASE,
+  };
+  const reads = logs.filter((entry) => entry.event === "gate.candidate-read");
+  expect(reads).toMatchObject([
+    { failedChecks: [], members: [member] },
+    {
+      failedChecks: ["entry-count"],
+      main: BASE,
+      members: [
+        member,
+        { ...member, candidate: null, head: "d".repeat(40), number: 13 },
+      ],
+      policy: { kind: "enabled", singleton: true },
+      repository: REPO,
+      sha: CANDIDATE,
+    },
+  ]);
+  expect(posted.map((check) => check.conclusion)).toEqual([
+    "success",
+    "failure",
+  ]);
+  expect(posted[1]).toMatchObject({
+    output: { summary: expect.stringContaining("entry-count") },
+  });
+});
+
+test("policy and entry failures are distinct and do not expose untrusted text", async () => {
+  const changed = queue();
+  const entry = firstEntry(changed);
+  entry.state = "untrusted text";
+  entry.pullRequest.baseRefOid = HEAD;
+  entry.pullRequest.baseRefName = "untrusted text";
+  entry.pullRequest.state = "CLOSED";
+  entry.pullRequest.reviewThreads.pageInfo.hasNextPage = true;
+  expect(
+    mergeCandidates(changed, REPO, { kind: "enabled", singleton: false })[0]
+      ?.failedChecks
+  ).toEqual([
+    "open",
+    "pull-base",
+    "queue-policy",
+    "state",
+    "target",
+    "threads",
+  ]);
+  const { deps, logs, posted } = await harness([changed]);
+  await evaluateCommit(deps, CANDIDATE);
+  expect(logs[0]).toMatchObject({
+    failedChecks: ["open", "pull-base", "state", "target", "threads"],
+  });
+  expect(posted[0]).toMatchObject({ conclusion: "failure" });
+  expect(JSON.stringify({ logs, posted })).not.toContain("untrusted text");
 });
