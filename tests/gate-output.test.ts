@@ -9,6 +9,7 @@ import {
   run,
   seedLedger,
   workspace,
+  ledgerEntry,
   ledgerText,
 } from "./gate-test-harness.ts";
 
@@ -183,5 +184,5 @@ test("an explicitly unavailable review after a successful transport remains an e
     },
     status: "evaluated",
   });
-  expect(JSON.parse(ledgerText(ws)).reviewFindings.recorded).toBe(true);
+  expect(ledgerEntry(ws).reviewFindings.recorded).toBe(true);
 });

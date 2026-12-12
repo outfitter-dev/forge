@@ -4,7 +4,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { buildkiteBootstrap } from "../src/buildkite-bootstrap.ts";
+import { isRecord } from "../src/github-response.ts";
 import { BASE, HEAD, pullRequestResponse } from "./github-fixtures.ts";
+import { jsonRecord } from "./json-fixtures.ts";
 
 const args = [
   "--repository",
@@ -163,9 +165,14 @@ test("CLI emits the admitted graph and keeps refused admissions off stdout", () 
       );
       if (state === "open") {
         expect(child.exitCode).toBe(0);
-        expect(
-          JSON.parse(child.stdout.toString()).steps[0].env.FORGE_BASE_SHA
-        ).toBe(BASE);
+        const pipeline = jsonRecord(child.stdout.toString());
+        const [step] = Array.isArray(pipeline.steps)
+          ? Array.from(pipeline.steps, (entry: unknown) => entry)
+          : [];
+        if (!isRecord(step) || !isRecord(step.env)) {
+          throw new TypeError("Expected a Buildkite pipeline step");
+        }
+        expect(step.env.FORGE_BASE_SHA).toBe(BASE);
         expect(child.stderr.toString()).toBe("");
       } else {
         expect(child.exitCode).toBe(3);

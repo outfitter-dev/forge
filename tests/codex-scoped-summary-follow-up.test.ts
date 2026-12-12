@@ -18,7 +18,7 @@ import type { ScriptedResponse } from "./gate-fixtures.ts";
 import {
   cleanupGateWorkspace,
   gateArgs,
-  ledgerText,
+  ledgerEntry,
   run,
   seedLedger,
   TOKEN,
@@ -91,7 +91,7 @@ test.each(["same-report", "wrong-actor", "wrong-native-reference"] as const)(
       }
     );
     expect(legacy.exitCode).toBe(1);
-    const rawBefore: unknown = JSON.parse(ledgerText(ws));
+    const rawBefore: unknown = ledgerEntry(ws);
     const before: ReviewFinding[] =
       parseReviewLedgerEntry(rawBefore).reviewFindings.findings;
     expect(before).toHaveLength(1);
@@ -159,7 +159,7 @@ test.each(["same-report", "wrong-actor", "wrong-native-reference"] as const)(
     expect(gateExitCode(document), JSON.stringify(document)).toBe(
       mode === "same-report" ? 0 : 1
     );
-    const rawAfter: unknown = JSON.parse(ledgerText(ws));
+    const rawAfter: unknown = ledgerEntry(ws);
     const after: ReviewFinding[] =
       parseReviewLedgerEntry(rawAfter).reviewFindings.findings;
     const retained = after.find(({ id }) => id === original.id);

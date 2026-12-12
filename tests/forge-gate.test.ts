@@ -32,6 +32,7 @@ import {
   notCollected,
   gate,
   seedLedger,
+  ledgerEntry,
   ledgerText,
 } from "./gate-test-harness.ts";
 import type { Workspace, Ran } from "./gate-test-harness.ts";
@@ -128,7 +129,7 @@ test("a pull request that passes every gate is eligible and exits 0", () => {
     status: "evaluated",
   });
   expect(made(ran)).toEqual(READS);
-  expect(JSON.parse(ledgerText(ws))).toEqual({
+  expect(ledgerEntry(ws)).toEqual({
     observedRevision: {
       baseSha: BASE,
       headSha: HEAD,
@@ -353,7 +354,7 @@ test("an approval submitted after the first run's snapshot passes human-review o
   const ws = workspace();
   const before = run(ws, gateArgs(ws), { script: first });
   expectOnlyFailed(before, "human-review", "mergeability");
-  expect(JSON.parse(ledgerText(ws))).toMatchObject({
+  expect(ledgerEntry(ws)).toMatchObject({
     observedRevision: { observedAt: "2024-01-01T00:05:00Z" },
     requiredReviewers: [{ id: 7, kind: "user", login: "reviewer" }],
     reviewBindings: {},
@@ -361,7 +362,7 @@ test("an approval submitted after the first run's snapshot passes human-review o
   const after = run(ws, gateArgs(ws), { script: second });
   expectOnlyFailed(after);
   expect(after.exitCode).toBe(0);
-  expect(JSON.parse(ledgerText(ws))).toMatchObject({
+  expect(ledgerEntry(ws)).toMatchObject({
     observedRevision: { observedAt: "2024-01-01T00:05:00Z" },
     reviewBindings: {
       "900": { observedAt: "2024-01-01T00:05:00Z", submittedAt: APPROVED_AT },

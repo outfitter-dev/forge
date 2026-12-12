@@ -22,6 +22,7 @@ import type { ScriptedResponse } from "./gate-fixtures.ts";
 import {
   cleanupGateWorkspace,
   gateArgs,
+  ledgerEntry,
   ledgerText,
   seedLedger,
   TOKEN,
@@ -166,7 +167,7 @@ test.each([
         policy
       ).exitCode
     ).toBe(1);
-    const retainedEntry: unknown = JSON.parse(ledgerText(ws));
+    const retainedEntry: unknown = ledgerEntry(ws);
     const [retained] =
       parseReviewLedgerEntry(retainedEntry).reviewFindings.findings;
     if (retained === undefined) {
@@ -291,7 +292,7 @@ test.each([
         passing
       );
     }
-    const persistedEntry: unknown = JSON.parse(ledgerText(ws));
+    const persistedEntry: unknown = ledgerEntry(ws);
     const [persisted] =
       parseReviewLedgerEntry(persistedEntry).reviewFindings.findings;
     if (persisted === undefined) {

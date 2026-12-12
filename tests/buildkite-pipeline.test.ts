@@ -21,16 +21,24 @@ const run = (args: string[]) =>
   Bun.spawnSync([process.execPath, cli, "buildkite", ...args], { env: {} });
 const parsePipeline = (text: string) => {
   const pipeline = jsonRecord(text);
+  const steps = Array.isArray(pipeline.steps)
+    ? Array.from(pipeline.steps, (step: unknown) => step)
+    : [];
   if (
     !Array.isArray(pipeline.steps) ||
-    !pipeline.steps.every(
-      (step) =>
+    !steps.every(
+      (
+        step
+      ): step is Record<string, unknown> & {
+        command: string;
+        env: Record<string, unknown>;
+      } =>
         isRecord(step) && typeof step.command === "string" && isRecord(step.env)
     )
   ) {
     throw new TypeError("Expected a Buildkite pipeline");
   }
-  return { steps: pipeline.steps };
+  return { steps };
 };
 
 test("emits a native two-lane graph without credentials or ambient configuration", () => {

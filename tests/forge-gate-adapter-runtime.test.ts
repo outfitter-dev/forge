@@ -9,7 +9,7 @@ import type { ScriptedPass, ScriptedResponse } from "./gate-fixtures.ts";
 import {
   cleanupGateWorkspace,
   gateArgs,
-  ledgerText,
+  ledgerEntry,
   seedLedger,
   TOKEN,
   workspace,
@@ -150,7 +150,7 @@ test("a supplied empty complete ledger cannot erase a newly unreadable source on
         ?.reasons
     ).toContainEqual(expect.objectContaining({ code: "findings-unknown" }));
   }
-  expect(JSON.parse(ledgerText(ws)).reviewFindings.recorded).toBe(false);
+  expect(ledgerEntry(ws).reviewFindings.recorded).toBe(false);
   expect(JSON.stringify(document)).not.toContain("PRIVATE SOURCE ERROR");
 });
 

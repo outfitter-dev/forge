@@ -31,6 +31,7 @@ import {
   gate,
   gateArgs,
   issues,
+  ledgerEntry,
   ledgerText,
   run,
   seedLedger,
@@ -49,7 +50,7 @@ const findings = (ran: Ran) => {
   return facts.pullRequest.reviewFindings;
 };
 const storedFindings = (ws: ReturnType<typeof workspace>) => {
-  const entry: unknown = JSON.parse(ledgerText(ws));
+  const entry: unknown = ledgerEntry(ws);
   return parseReviewLedgerEntry(entry).reviewFindings;
 };
 const threadPass = (overrides: Record<string, unknown> = {}) =>
@@ -219,9 +220,7 @@ test("scoped mode rejects copied supplied clean attempts before authenticated re
 test("a competing ledger replacement refuses the complete result without evaluating", () => {
   const ws = workspace();
   seedLedger(ws);
-  const concurrent = structuredClone(
-    parseReviewLedgerEntry(JSON.parse(ledgerText(ws)))
-  );
+  const concurrent = structuredClone(parseReviewLedgerEntry(ledgerEntry(ws)));
   if (concurrent.observedRevision === null) {
     throw new Error("Expected a seeded observed revision");
   }
