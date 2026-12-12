@@ -105,11 +105,11 @@ test("with remove-temporary, a failed rename rejects with the system's error and
   expect(names(file)).toEqual([]);
 });
 
-test("the ledger publisher removes its temporary file after a failed rename", async () => {
+test("the ledger publisher removes its temporary file after a failed rename", () => {
   const directory = scratch();
   const file = path.join(directory, NAME);
   mkdirSync(file);
-  await expect(publish(file, "text\n")).rejects.toMatchObject({
+  expect(publish(file, "text\n")).rejects.toMatchObject({
     code: "ledger-unavailable",
     message: "could not write the entry: EISDIR",
   });

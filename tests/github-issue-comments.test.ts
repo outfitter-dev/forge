@@ -167,8 +167,8 @@ test("every comment page is read in order with its cursor", async () => {
   expect(fixture.cursors).toEqual([null, "next"]);
 });
 
-test("an exceeded comment page bound never returns partial comments", async () => {
-  await expect(
+test("an exceeded comment page bound never returns partial comments", () => {
+  expect(
     readIssueComments(
       reads(
         commentPageResponse([issueCommentResponse()], {
@@ -183,27 +183,27 @@ test("an exceeded comment page bound never returns partial comments", async () =
 
 test.each([0, -1, 1.5, Number.NaN])(
   "invalid page bound %s makes no read",
-  async (bound) => {
+  (bound) => {
     const fixture = reads();
-    await expect(readIssueComments(fixture, bound)).rejects.toMatchObject({
+    expect(readIssueComments(fixture, bound)).rejects.toMatchObject({
       code: "options-invalid",
     });
     expect(fixture.cursors).toEqual([]);
   }
 );
 
-test("duplicate identities across pages and repeated cursors are unreadable", async () => {
+test("duplicate identities across pages and repeated cursors are unreadable", () => {
   const first = commentPageResponse([issueCommentResponse()], {
     endCursor: "next",
     hasNextPage: true,
   });
-  await expect(
+  expect(
     readIssueComments(
       reads(first, commentPageResponse([issueCommentResponse()])),
       2
     )
   ).rejects.toBeInstanceOf(GitHubResponseError);
-  await expect(
+  expect(
     readIssueComments(
       reads(
         first,
@@ -214,16 +214,16 @@ test("duplicate identities across pages and repeated cursors are unreadable", as
   ).rejects.toBeInstanceOf(GitHubResponseError);
 });
 
-test("read failure is sanitized while structured transport failures keep their code", async () => {
+test("read failure is sanitized while structured transport failures keep their code", () => {
   const secret = "ghp_private-source-error";
-  await expect(
+  expect(
     readIssueComments(
       { issueComments: () => Promise.reject(new Error(secret)) },
       1
     )
   ).rejects.toThrow(/^request-failed$/u);
   const error = new GitHubReadError("timed-out");
-  await expect(
+  expect(
     readIssueComments({ issueComments: () => Promise.reject(error) }, 1)
   ).rejects.toBe(error);
 });

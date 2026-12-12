@@ -186,7 +186,7 @@ test("a saturated ordinary outbox retains known candidate invalidation independe
       source: "fixture:ordinary",
     });
   }
-  await expect(
+  expect(
     coordinator.receive({
       options: {},
       sha: "e".repeat(40),

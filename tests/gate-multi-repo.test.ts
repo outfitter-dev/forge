@@ -337,7 +337,7 @@ describe("multi-repository routing and coordinator isolation", () => {
 
     // 4. Bound coordinator rejects cross-repository jobs.
     const bound = makeCoordinator("outfitter-dev/climb:main", env);
-    await expect(
+    expect(
       bound.receive({
         options: {},
         repository: "outfitter-dev/ropes",
@@ -370,7 +370,7 @@ describe("multi-repository routing and coordinator isolation", () => {
       GITHUB_APP_PRIVATE_KEY: key,
     });
     const removed = makeCoordinator("outfitter-dev/climb:main", removedEnv);
-    await expect(
+    expect(
       removed.receive({
         options: {},
         repository: "outfitter-dev/climb",
@@ -787,7 +787,7 @@ describe("multi-repository routing and coordinator isolation", () => {
         }
       );
 
-    await expect(
+    expect(
       makeLegacyCoordinator(baseEnv({ GITHUB_APP_PRIVATE_KEY: key })).receive({
         options: {},
         repository: "outfitter-dev/climb",

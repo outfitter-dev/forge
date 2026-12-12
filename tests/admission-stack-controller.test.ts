@@ -785,19 +785,19 @@ describe("bounded admission poll helper", () => {
     expect(outcome.stopReason).toBe("max-polls-reached");
     expect(sleeps).toEqual([100, 100]);
 
-    await expect(
+    expect(
       pollAdmissionController(
         () => Promise.resolve({ disposition: "queued" as const }),
         { intervalMs: 100, maxPolls: 0 }
       )
     ).rejects.toThrow("admission-poll-max-polls-invalid");
-    await expect(
+    expect(
       pollAdmissionController(
         () => Promise.resolve({ disposition: "queued" as const }),
         { intervalMs: -1, maxPolls: 1 }
       )
     ).rejects.toThrow("admission-poll-interval-invalid");
-    await expect(
+    expect(
       pollAdmissionController(
         () => Promise.resolve({ disposition: "queued" as const }),
         { intervalMs: 0, maxPolls: 2, maxUncertainPolls: 0 }

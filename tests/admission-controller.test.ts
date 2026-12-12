@@ -167,9 +167,9 @@ describe("bounded admission controller", () => {
               : Promise.reject(new Error("disk lost")),
         })
       );
-    await expect(
-      runAdmissionController(policy, f.dependencies)
-    ).rejects.toThrow("disk lost");
+    expect(runAdmissionController(policy, f.dependencies)).rejects.toThrow(
+      "disk lost"
+    );
     expect(f.saved()?.phase).toBe("requesting");
     f.dependencies.withLock = originalLock;
     f.queue.queued = false;
@@ -598,16 +598,16 @@ describe("bounded admission controller", () => {
     );
   });
 
-  test("storage failure prevents request emission", async () => {
+  test("storage failure prevents request emission", () => {
     const f = fixture();
     f.dependencies.withLock = (_subject, operation) =>
       operation({
         read: () => Promise.resolve(null),
         write: () => Promise.reject(new Error("disk unavailable")),
       });
-    await expect(
-      runAdmissionController(policy, f.dependencies)
-    ).rejects.toThrow("disk unavailable");
+    expect(runAdmissionController(policy, f.dependencies)).rejects.toThrow(
+      "disk unavailable"
+    );
     expect(f.requests()).toBe(0);
   });
 });

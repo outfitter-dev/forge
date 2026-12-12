@@ -94,12 +94,12 @@ test("independent processes cannot overlap and a crashed holder requires operato
     const output = child.stdout.getReader();
     const ready = await output.read();
     expect(new TextDecoder().decode(ready.value)).toContain("persisted");
-    await expect(
+    expect(
       store.withLock(subject, () => Promise.resolve("overlap"))
     ).rejects.toMatchObject({ code: "busy" });
     child.kill("SIGKILL");
     await child.exited;
-    await expect(
+    expect(
       store.withLock(subject, () => Promise.resolve("takeover"))
     ).rejects.toMatchObject({ code: "busy" });
     // The operator has confirmed the holder exited before removing its lock.
@@ -117,40 +117,40 @@ test("independent processes cannot overlap and a crashed holder requires operato
 test("corruption, symlinks and insecure modes block recovery instead of clearing intent", async () => {
   const store = await setup();
   await writeFile(store.file, "{", { mode: 0o600 });
-  await expect(
+  expect(
     store.withLock(subject, (journal) => journal.read())
   ).rejects.toMatchObject({ code: "invalid" });
   await rm(store.file);
   const outside = path.join(store.directory, "outside");
   await writeFile(outside, JSON.stringify(initial), { mode: 0o600 });
   await symlink(outside, store.file);
-  await expect(
+  expect(
     store.withLock(subject, (journal) => journal.read())
   ).rejects.toMatchObject({ code: "unavailable" });
   await rm(store.file);
   await writeFile(store.file, JSON.stringify(initial), { mode: 0o644 });
   await chmod(store.file, 0o644);
-  await expect(
+  expect(
     store.withLock(subject, (journal) => journal.read())
   ).rejects.toMatchObject({ code: "invalid" });
 });
 
 test("the protected directory and immutable attempt scope are required", async () => {
   const store = await setup();
-  await expect(
+  expect(
     store.withLock("example/project#13", () => Promise.resolve("wrong subject"))
   ).rejects.toMatchObject({ code: "invalid" });
   await store.withLock(subject, async (journal) => {
     await journal.write(initial);
-    await expect(
+    expect(
       journal.write({ ...initial, head: "c".repeat(40) })
     ).rejects.toMatchObject({ code: "invalid" });
-    await expect(
+    expect(
       journal.write({ ...initial, phase: "landed" })
     ).rejects.toMatchObject({ code: "invalid" });
   });
   await chmod(store.directory, 0o755);
-  await expect(
+  expect(
     store.withLock(subject, () => Promise.resolve("open directory"))
   ).rejects.toMatchObject({ code: "unavailable" });
 });
@@ -159,15 +159,15 @@ test("pre-release records and unacknowledged entries fail closed", async () => {
   const store = await setup();
   const { queueEntryId: _queueEntryId, ...historical } = initial;
   await writeFile(store.file, JSON.stringify(historical), { mode: 0o600 });
-  await expect(
+  expect(
     store.withLock(subject, (journal) => journal.read())
   ).rejects.toMatchObject({ code: "invalid" });
   await rm(store.file);
   await store.withLock(subject, async (journal) => {
-    await expect(
+    expect(
       journal.write({ ...initial, phase: "acknowledged" })
     ).rejects.toMatchObject({ code: "invalid" });
-    await expect(
+    expect(
       journal.write({ ...initial, queueEntryId: "MQE_foreign" })
     ).rejects.toMatchObject({ code: "invalid" });
     const acknowledged = {
@@ -176,7 +176,7 @@ test("pre-release records and unacknowledged entries fail closed", async () => {
       queueEntryId: "MQE_receipt",
     };
     await journal.write(acknowledged);
-    await expect(
+    expect(
       journal.write({ ...acknowledged, queueEntryId: "MQE_replacement" })
     ).rejects.toMatchObject({ code: "invalid" });
     await journal.write({ ...acknowledged, phase: "queued" });
@@ -201,13 +201,13 @@ test("the generated commit binding survives restart and cannot be replaced", asy
       queueEntryId: "MQE_receipt",
     });
     await journal.write(queued);
-    await expect(
+    expect(
       journal.write({ ...queued, candidateHead: "d".repeat(40) })
     ).rejects.toMatchObject({ code: "invalid" });
-    await expect(
+    expect(
       journal.write({ ...queued, candidateHead: null })
     ).rejects.toMatchObject({ code: "invalid" });
-    await expect(
+    expect(
       journal.write({ ...queued, mergeCommit: "d".repeat(40), phase: "landed" })
     ).rejects.toMatchObject({ code: "invalid" });
   });
@@ -229,10 +229,10 @@ test("the generated commit binding survives restart and cannot be replaced", asy
 test("candidate bindings require an acknowledged entry and the current record schema", async () => {
   const store = await setup();
   await store.withLock(subject, async (journal) => {
-    await expect(
+    expect(
       journal.write({ ...initial, candidateHead: "c".repeat(40) })
     ).rejects.toMatchObject({ code: "invalid" });
-    await expect(
+    expect(
       journal.write({
         ...initial,
         candidateHead: "malformed",
@@ -240,10 +240,11 @@ test("candidate bindings require an acknowledged entry and the current record sc
         queueEntryId: "MQE_receipt",
       })
     ).rejects.toMatchObject({ code: "invalid" });
+    expect(await journal.read()).toBeNull();
   });
   const { candidateHead: _candidateHead, ...historical } = initial;
   await writeFile(store.file, JSON.stringify(historical), { mode: 0o600 });
-  await expect(
+  expect(
     store.withLock(subject, (journal) => journal.read())
   ).rejects.toMatchObject({ code: "invalid" });
 });
@@ -256,11 +257,11 @@ test("only a provably unsent attempt can be superseded by fresh requesting inten
     requestId: "11234567-0123-4123-8123-012345678901",
   };
   await store.withLock(subject, async (journal) => {
-    await expect(
+    expect(
       journal.write({ ...initial, phase: "unsent" })
     ).rejects.toMatchObject({ code: "invalid" });
     await journal.write(initial);
-    await expect(journal.write(replacement)).rejects.toMatchObject({
+    expect(journal.write(replacement)).rejects.toMatchObject({
       code: "invalid",
     });
     await journal.write({ ...initial, phase: "unsent" });
@@ -268,23 +269,23 @@ test("only a provably unsent attempt can be superseded by fresh requesting inten
   await store.withLock(subject, async (journal) => {
     const previous = await journal.read();
     expect(previous?.phase).toBe("unsent");
-    await expect(
+    expect(
       journal.write({
         ...initial,
         phase: "queued",
         queueEntryId: "MQE_replacement",
       })
     ).rejects.toMatchObject({ code: "invalid" });
-    await expect(journal.write(initial)).rejects.toMatchObject({
+    expect(journal.write(initial)).rejects.toMatchObject({
       code: "invalid",
     });
     await journal.write(replacement);
     expect(await journal.read()).toEqual(replacement);
     await journal.write({ ...replacement, phase: "uncertain" });
-    await expect(
+    expect(
       journal.write({ ...replacement, phase: "unsent" })
     ).rejects.toMatchObject({ code: "invalid" });
-    await expect(
+    expect(
       journal.write({ ...replacement, requestId: initial.requestId })
     ).rejects.toMatchObject({ code: "invalid" });
   });

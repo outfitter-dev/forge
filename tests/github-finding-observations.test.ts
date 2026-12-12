@@ -106,7 +106,7 @@ test("every review page is read and changed editor metadata survives parsing", a
 
 test.each(["duplicate", "cursor", "bound"])(
   "incomplete or duplicate review pagination fails closed: %s",
-  async (mode) => {
+  (mode) => {
     const input = reads();
     input.scopedReviews = async (cursor: string | null) =>
       page(
@@ -114,7 +114,7 @@ test.each(["duplicate", "cursor", "bound"])(
         [report(cursor === null || mode === "duplicate" ? "R_1" : "R_2")],
         mode === "cursor" ? "same" : "next"
       );
-    await expect(
+    expect(
       readFindingObservation(input, mode === "bound" ? 1 : 3)
     ).rejects.toThrow();
   }
@@ -148,7 +148,7 @@ test("nested thread pages include every reply and preserve original thread state
 
 test.each(["bound", "duplicate", "cursor", "identity", "missing"])(
   "nested thread pagination refuses incomplete evidence: %s",
-  async (mode) => {
+  (mode) => {
     const value = thread();
     value.comments.pageInfo = info("more");
     const input = reads();
@@ -166,7 +166,7 @@ test.each(["bound", "duplicate", "cursor", "identity", "missing"])(
         },
       });
     }
-    await expect(
+    expect(
       readFindingObservation(input, mode === "bound" ? 1 : 3)
     ).rejects.toThrow();
   }
@@ -183,16 +183,14 @@ test.each([
   ).toBeNull();
 });
 
-test("duplicate comment identities across different threads are rejected", async () => {
+test("duplicate comment identities across different threads are rejected", () => {
   const input = reads();
   input.scopedReviewThreads = async () =>
     page("reviewThreads", [
       thread("A"),
       { ...thread("B"), comments: thread("A").comments },
     ]);
-  await expect(readFindingObservation(input, 3)).rejects.toThrow(
-    "unique identities"
-  );
+  expect(readFindingObservation(input, 3)).rejects.toThrow("unique identities");
 });
 
 test("transport exposes separate scoped queries with variables and complete nested-page detection", async () => {

@@ -84,16 +84,16 @@ test.each([
   "x".repeat(4097),
 ])(
   "malformed or inconsistent explicit pagination cannot prove absence",
-  async (pagination) => {
-    await expect(
-      readMainQueuePolicy(() => page([], pagination))
-    ).rejects.toThrow("pagination");
+  (pagination) => {
+    expect(readMainQueuePolicy(() => page([], pagination))).rejects.toThrow(
+      "pagination"
+    );
   }
 );
 
-test("pagination has a fixed request bound", async () => {
+test("pagination has a fixed request bound", () => {
   const requested: number[] = [];
-  await expect(
+  expect(
     readMainQueuePolicy((number) => {
       requested.push(number);
       return page([], link(number + 1));
@@ -116,8 +116,8 @@ test.each([
   [rule(), rule()],
 ])(
   "malformed, missing or duplicate queue rules cannot qualify policy",
-  async (body) => {
-    await expect(readMainQueuePolicy(() => page(body))).rejects.toThrow();
+  (body) => {
+    expect(readMainQueuePolicy(() => page(body))).rejects.toThrow();
   }
 );
 
@@ -155,7 +155,7 @@ test.each([true, false])(
     const fx = await coordinatorFixture();
     fx.control.queuePresent = queuePresent;
     fx.control.queueRulePresent = !queuePresent;
-    await expect(
+    expect(
       readMergeQueue(fx.deps.fetch, "fixture-token", REPOSITORY)
     ).rejects.toThrow("disagrees");
   }
@@ -163,7 +163,7 @@ test.each([true, false])(
 
 test("an entries permission failure remains separately diagnosable", async () => {
   const fx = await coordinatorFixture();
-  await expect(
+  expect(
     readMergeQueue(
       (input, init) => {
         if (input.endsWith("/graphql")) {
@@ -230,16 +230,16 @@ test("invalid JSON from rules cannot leak response data into error logs", async 
   expect(String(error)).not.toContain("runtime-response-marker");
 });
 
-test("a duplicate queue rule on a later page cannot reuse an earlier singleton decision", async () => {
-  await expect(
+test("a duplicate queue rule on a later page cannot reuse an earlier singleton decision", () => {
+  expect(
     readMainQueuePolicy((number) =>
       number === 1 ? page([rule()], link(2)) : page([rule()])
     )
   ).rejects.toThrow("ambiguous");
 });
 
-test("an incomplete later page cannot reuse an earlier singleton decision", async () => {
-  await expect(
+test("an incomplete later page cannot reuse an earlier singleton decision", () => {
+  expect(
     readMainQueuePolicy((number) =>
       number === 1 ? page([rule()], link(2)) : page(null)
     )
@@ -283,7 +283,7 @@ test.each([undefined, {}, { oid: "invalid" }])(
       entry.headCommit = headCommit;
       return Response.json(body);
     };
-    await expect(
+    expect(
       readMergeQueue(fetcher, "fixture-token", REPOSITORY)
     ).rejects.toThrow("classification");
   }
@@ -309,7 +309,7 @@ test.each([300, 301, 302, 303, 304, 305, 306, 307, 308, 399])(
       }
       return fx.deps.fetch(input, init);
     };
-    await expect(
+    expect(
       readMergeQueue(fetcher, "fixture-token", REPOSITORY)
     ).rejects.toThrow(`main branch rules read failed with ${status}`);
     expect(requests).toEqual([

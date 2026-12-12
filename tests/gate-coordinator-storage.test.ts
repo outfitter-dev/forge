@@ -50,7 +50,7 @@ describe("GateCoordinator storage failure recovery", () => {
     const baselineReads = readCalls;
 
     shouldThrowOnRead = true;
-    await expect(coordinator.drain()).rejects.toThrow(
+    expect(coordinator.drain()).rejects.toThrow(
       "transient sqlite read failure"
     );
     expect(logs).toContainEqual(
@@ -103,7 +103,7 @@ describe("GateCoordinator storage failure recovery", () => {
     });
 
     shouldThrowOnRead = true;
-    await expect(coordinator.drain()).rejects.toThrow(
+    expect(coordinator.drain()).rejects.toThrow(
       "storage unavailable on first drain"
     );
     expect(logs).toContainEqual(
