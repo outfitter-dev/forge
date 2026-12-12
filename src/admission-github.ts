@@ -35,7 +35,7 @@ const readRules = async (request: AdmissionFetch) => {
     );
     const body = await admissionJson(response);
     if (Array.isArray(body)) {
-      rules.push(...body);
+      rules.push(...Array.from(body, (rule: unknown) => rule));
     }
     return { body, link: response.headers.get("link") };
   });

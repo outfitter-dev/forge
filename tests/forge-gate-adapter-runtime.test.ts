@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import { gateExitCode } from "../src/gate-document.ts";
 import { runGate } from "../src/run-gate.ts";
+import { hasReason } from "./assertion-fixtures.ts";
 import { fetchUrl, textBody } from "./fetch-fixtures.ts";
 import { adoption, codexPass } from "./gate-codex-fixtures.ts";
 import { gatePolicy, SERVED } from "./gate-fixtures.ts";
@@ -146,9 +147,12 @@ test("a supplied empty complete ledger cannot erase a newly unreadable source on
       state: "passed",
     });
     expect(
-      document.evaluation.gates.find((entry) => entry.name === "agent-review")
-        ?.reasons
-    ).toContainEqual(expect.objectContaining({ code: "findings-unknown" }));
+      hasReason(
+        document.evaluation.gates.find((entry) => entry.name === "agent-review")
+          ?.reasons,
+        { code: "findings-unknown" }
+      )
+    ).toBe(true);
   }
   expect(ledgerEntry(ws).reviewFindings.recorded).toBe(false);
   expect(JSON.stringify(document)).not.toContain("PRIVATE SOURCE ERROR");

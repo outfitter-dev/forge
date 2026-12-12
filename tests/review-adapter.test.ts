@@ -17,6 +17,7 @@ import {
   passingFactsV2,
   policyV2,
 } from "./agent-review-fixtures.ts";
+import { hasReason } from "./assertion-fixtures.ts";
 import { subject } from "./evidence-fixtures.ts";
 
 const input = (): ReviewAdapterInput => ({
@@ -47,8 +48,11 @@ test("a clean second adapter keeps an earlier unresolved finding blocking throug
   if (result.status === "evaluated") {
     expect(result.eligible).toBe(false);
     expect(
-      result.gates.find((gate) => gate.name === "agent-review")?.reasons
-    ).toContainEqual(expect.objectContaining({ code: "blocking-findings" }));
+      hasReason(
+        result.gates.find((gate) => gate.name === "agent-review")?.reasons,
+        { code: "blocking-findings" }
+      )
+    ).toBe(true);
   }
   expect(collected.reviewFindings).toEqual(stable.findings);
 });

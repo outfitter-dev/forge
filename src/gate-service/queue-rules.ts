@@ -128,7 +128,7 @@ export const readMainQueuePolicy = async (
     if (!Array.isArray(response.body) || response.body.length > 100) {
       throw new Error("GitHub main branch rules are incomplete");
     }
-    rules.push(...response.body);
+    rules.push(...Array.from(response.body, (rule: unknown) => rule));
     if (!nextPage(response.link, page, response.body.length)) {
       return parsePolicy(rules);
     }

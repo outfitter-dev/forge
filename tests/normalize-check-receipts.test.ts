@@ -14,6 +14,7 @@ import {
   VERIFICATION_GATES,
 } from "../src/index.ts";
 import { passingFactsV2, policyV2 } from "./agent-review-fixtures.ts";
+import { hasReason } from "./assertion-fixtures.ts";
 import { receipt, source } from "./check-fixtures.ts";
 import { at, subject } from "./evidence-fixtures.ts";
 
@@ -126,9 +127,7 @@ test.each<
     expect(result.eligible).toBe(false);
     for (const gate of result.gates) {
       expect(gate.conclusion).toBe("failure");
-      expect(gate.reasons).toContainEqual(
-        expect.objectContaining({ code: "subject-mismatch" })
-      );
+      expect(hasReason(gate.reasons, { code: "subject-mismatch" })).toBe(true);
     }
   }
 );

@@ -179,13 +179,11 @@ test("stale subject, wrong tier, non-hermetic sandbox, and incomplete state fail
   const lintCodes = result.gates
     .find((gate) => gate.name === "lint")
     ?.reasons.map((item) => item.code);
-  expect(lintCodes).toEqual(
-    expect.arrayContaining([
-      "tier-mismatch",
-      "subject-mismatch",
-      "check-not-passed",
-    ])
-  );
+  expect(
+    (["tier-mismatch", "subject-mismatch", "check-not-passed"] as const).every(
+      (code) => lintCodes?.includes(code) === true
+    )
+  ).toBe(true);
   const testCodes = result.gates
     .find((gate) => gate.name === "test")
     ?.reasons.map((item) => item.code);
@@ -214,9 +212,12 @@ test("advisory failure on PR stays observable without blocking merge eligibility
     (entry) => entry.id === "diff-mutation"
   );
   expect(mutation?.conclusion).toBe("advisory-fail");
-  expect(mutation?.reasons.map((item) => item.code)).toEqual(
-    expect.arrayContaining(["check-not-passed", "threshold-not-met"])
-  );
+  const mutationCodes = mutation?.reasons.map((item) => item.code);
+  expect(
+    (["check-not-passed", "threshold-not-met"] as const).every(
+      (code) => mutationCodes?.includes(code) === true
+    )
+  ).toBe(true);
 });
 
 test("merge_group requires merge_group adversarial tier with seed and minRuns", () => {
@@ -389,11 +390,14 @@ test("duplicate evidence, producer/runtime mismatch, member admission failure, a
       .find((gate) => gate.name === "lint")
       ?.reasons.map((item) => item.code)
   ).toContain("duplicate-evidence");
+  const duplicateCodes = dupEval.gates
+    .find((gate) => gate.name === "test")
+    ?.reasons.map((item) => item.code);
   expect(
-    dupEval.gates
-      .find((gate) => gate.name === "test")
-      ?.reasons.map((item) => item.code)
-  ).toEqual(expect.arrayContaining(["producer-mismatch", "runtime-mismatch"]));
+    (["producer-mismatch", "runtime-mismatch"] as const).every(
+      (code) => duplicateCodes?.includes(code) === true
+    )
+  ).toBe(true);
 
   const failedAdmission = passingGroupV2();
   failedAdmission.candidate.tieredChecks = [
