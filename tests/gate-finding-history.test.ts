@@ -23,6 +23,7 @@ import {
   notCollected,
   gate,
   gateArgs,
+  ledgerEntry,
   ledgerText,
   run,
   seedLedger,
@@ -52,9 +53,7 @@ test("an accepted external finding cannot vanish when its file is omitted on the
   );
   expect(second.exitCode).toBe(1);
   expect(gate(second, "agent-review").codes).toContain("blocking-findings");
-  expect(JSON.parse(ledgerText(ws)).reviewFindings.findings).toEqual([
-    reported,
-  ]);
+  expect(ledgerEntry(ws).reviewFindings.findings).toEqual([reported]);
 });
 
 const facts = (ran: ReturnType<typeof run>) => {
@@ -93,9 +92,7 @@ const resolvedFinding = () =>
   });
 const seedHistory = (ws: ReturnType<typeof workspace>, entries: unknown[]) => {
   seedLedger(ws);
-  const entry = structuredClone(
-    parseReviewLedgerEntry(JSON.parse(ledgerText(ws)))
-  );
+  const entry = structuredClone(parseReviewLedgerEntry(ledgerEntry(ws)));
   writeFileSync(
     ws.ledgerFile,
     JSON.stringify({
@@ -131,7 +128,7 @@ test.each(["reopened", "changed origin"])(
       { script: { passes: [codexPass()] } }
     );
     expect(gate(first, "agent-review").codes).toContain("blocking-findings");
-    expect(JSON.parse(ledgerText(ws)).reviewFindings.findings).toEqual([
+    expect(ledgerEntry(ws).reviewFindings.findings).toEqual([
       { ...original, resolution: null },
     ]);
     const second = run(ws, gateArgs(ws, { policy, review: null }), {
@@ -139,7 +136,7 @@ test.each(["reopened", "changed origin"])(
     });
     expect(second.exitCode).toBe(1);
     expect(gate(second, "agent-review").codes).toContain("blocking-findings");
-    expect(JSON.parse(ledgerText(ws)).reviewFindings.findings).toEqual([
+    expect(ledgerEntry(ws).reviewFindings.findings).toEqual([
       { ...original, resolution: null },
     ]);
   }
@@ -156,9 +153,7 @@ test("an external resolution cannot clear a previously accepted unresolved findi
   });
   expect(first.exitCode).toBe(1);
   expect(gate(first, "agent-review").codes).toContain("blocking-findings");
-  expect(JSON.parse(ledgerText(ws)).reviewFindings.findings).toEqual([
-    original,
-  ]);
+  expect(ledgerEntry(ws).reviewFindings.findings).toEqual([original]);
   const second = run(ws, gateArgs(ws, { policy, review: null }), {
     script: { passes: [codexPass()] },
   });
@@ -174,9 +169,7 @@ test("new accepted entries retain typed resolutions and exact repeated entries d
     script: { passes: [codexPass()] },
   });
   expect(first.exitCode).toBe(0);
-  expect(JSON.parse(ledgerText(ws)).reviewFindings.findings).toEqual([
-    reported,
-  ]);
+  expect(ledgerEntry(ws).reviewFindings.findings).toEqual([reported]);
   const repeated = run(
     ws,
     gateArgs(ws, { policy, review: history([reported]) }),
@@ -203,7 +196,7 @@ test.each([
     });
     expect(ran.exitCode).toBe(complete ? 0 : 1);
     expect(facts(ran).reviewFindings.recorded).toBe(complete);
-    expect(JSON.parse(ledgerText(ws)).reviewFindings.recorded).toBe(complete);
+    expect(ledgerEntry(ws).reviewFindings.recorded).toBe(complete);
     expect(adapterRecord(evaluated(ran))?.findingHistory).toBe(
       "supplied-global-ledger"
     );
@@ -242,7 +235,7 @@ test("malformed supplied findings remain invalid input and are not ingested", ()
   expect(ran.exitCode).toBe(2);
   expect(issues(ran)[0]?.path).toContain("reviewFindings");
   expect(ran.stdout).not.toContain(marker);
-  expect(JSON.parse(ledgerText(ws)).reviewFindings.findings).toEqual([]);
+  expect(ledgerEntry(ws).reviewFindings.findings).toEqual([]);
 });
 
 test("duplicate supplied history is non-passing and cannot attest global completeness or be ingested", () => {
@@ -258,7 +251,7 @@ test("duplicate supplied history is non-passing and cannot attest global complet
   );
   expect(ran.exitCode).toBe(1);
   expect(gate(ran, "agent-review").codes).toContain("duplicate-evidence");
-  expect(JSON.parse(ledgerText(ws)).reviewFindings).toEqual({
+  expect(ledgerEntry(ws).reviewFindings).toEqual({
     findings: [],
     recorded: false,
   });
@@ -330,5 +323,5 @@ test("a prior complete supplied-global-ledger cannot substitute for current sour
   });
   expect(missing.exitCode).toBe(1);
   expect(gate(missing, "agent-review").codes).toContain("findings-unknown");
-  expect(JSON.parse(ledgerText(ws)).reviewFindings.recorded).toBe(false);
+  expect(ledgerEntry(ws).reviewFindings.recorded).toBe(false);
 });

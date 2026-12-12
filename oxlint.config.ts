@@ -77,7 +77,6 @@ export default defineConfig({
     // FOR-98 records each rule's findings at adoption and turns them back on
     // one rule at a time.
     "typescript/no-unsafe-argument": "off",
-    "typescript/no-unsafe-member-access": "off",
     "typescript/no-unsafe-type-assertion": "off",
   },
 });

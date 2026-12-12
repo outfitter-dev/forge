@@ -13,6 +13,7 @@ import type { GateOutputDocument } from "../src/gate-output.ts";
 import { isRecord } from "../src/github-response.ts";
 import { evaluateEvidence } from "../src/index.ts";
 import type { GateName } from "../src/index.ts";
+import { parseReviewLedgerEntry } from "../src/review-ledger-entry.ts";
 import { BASE, HEAD, REPOSITORY } from "./evidence-fixtures.ts";
 import { expectUnknown } from "./expect-unknown.ts";
 import {
@@ -366,3 +367,7 @@ export const seedLedger = (
 };
 export const ledgerText = (ws: Workspace) =>
   readFileSync(ws.ledgerFile, "utf-8");
+export const ledgerEntry = (ws: Workspace) => {
+  const value: unknown = JSON.parse(ledgerText(ws));
+  return parseReviewLedgerEntry(value);
+};

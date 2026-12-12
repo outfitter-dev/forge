@@ -47,6 +47,7 @@ import {
   issues,
   gate,
   seedLedger,
+  ledgerEntry,
   ledgerText,
 } from "./gate-test-harness.ts";
 import type {
@@ -495,9 +496,7 @@ test("invalid forge check arguments still print the forge check usage", () => {
 
 const seedFindings = (ws: Workspace, findings: unknown[], recorded = true) => {
   seedLedger(ws);
-  const ledger = structuredClone(
-    parseReviewLedgerEntry(JSON.parse(ledgerText(ws)))
-  );
+  const ledger = structuredClone(parseReviewLedgerEntry(ledgerEntry(ws)));
   writeFileSync(
     ws.ledgerFile,
     JSON.stringify({ ...ledger, reviewFindings: { findings, recorded } })
@@ -523,7 +522,7 @@ test.each([
   const ran = run(ws, gateArgs(ws, { review }));
   expect(ran.exitCode).toBe(1);
   expect(gate(ran, "agent-review").codes).toContain("blocking-findings");
-  expect(JSON.parse(ledgerText(ws)).reviewFindings).toEqual({
+  expect(ledgerEntry(ws).reviewFindings).toEqual({
     findings: [finding()],
     recorded: true,
   });
@@ -563,7 +562,7 @@ test("an external unresolved report reopens the persisted finding", () => {
   const ran = run(ws, gateArgs(ws, { review }));
   expect(ran.exitCode).toBe(1);
   expect(gate(ran, "agent-review").codes).toContain("blocking-findings");
-  expect(JSON.parse(ledgerText(ws)).reviewFindings.findings).toEqual([
+  expect(ledgerEntry(ws).reviewFindings.findings).toEqual([
     { ...resolved, resolution: null },
   ]);
 });
@@ -642,7 +641,7 @@ test("accepted findings survive a changed head and absent supplied evidence", ()
   });
   expect(gate(ran, "agent-review").codes).toContain("blocking-findings");
   expect(gate(ran, "agent-review").codes).toContain("findings-unknown");
-  expect(JSON.parse(ledgerText(ws)).reviewFindings).toEqual({
+  expect(ledgerEntry(ws).reviewFindings).toEqual({
     findings: [finding()],
     recorded: false,
   });

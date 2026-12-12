@@ -6,6 +6,7 @@ import { FORGE_ADMISSION_POLICY } from "../src/forge-admission-policy.ts";
 import { admissionGitHubFixture as fixture } from "./admission-github-fixtures.ts";
 import { textBody } from "./fetch-fixtures.ts";
 import { BASE, HEAD } from "./github-fixtures.ts";
+import { jsonRecord } from "./json-fixtures.ts";
 
 test("authenticated observations collect complete live threads and refresh protected review twice", async () => {
   const fx = fixture();
@@ -102,7 +103,16 @@ test("enqueue is limited to the named head and base with no queue jump", async (
   const mutation = success.requests.find((call) =>
     textBody(call.init.body ?? "").includes("mutation ForgeAdmit")
   );
-  expect(JSON.parse(textBody(mutation?.init.body)).variables.input).toEqual({
+  const mutationBody = jsonRecord(textBody(mutation?.init.body));
+  const { variables } = mutationBody;
+  if (
+    typeof variables !== "object" ||
+    variables === null ||
+    !("input" in variables)
+  ) {
+    throw new TypeError("Expected admission mutation input");
+  }
+  expect(variables.input).toEqual({
     clientMutationId: "trial",
     expectedHeadOid: HEAD,
     jump: false,

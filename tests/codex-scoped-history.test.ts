@@ -29,7 +29,7 @@ import {
   evaluated,
   gate,
   gateArgs,
-  ledgerText,
+  ledgerEntry,
   run,
   seedLedger,
   workspace,
@@ -37,7 +37,7 @@ import {
 
 afterEach(cleanupGateWorkspace);
 const stored = (ws: ReturnType<typeof workspace>): ReviewFinding[] => {
-  const entry: unknown = JSON.parse(ledgerText(ws));
+  const entry: unknown = ledgerEntry(ws);
   return parseReviewLedgerEntry(entry).reviewFindings.findings;
 };
 const scopedThreadPass = (isResolved: boolean, accountId = BOT) =>

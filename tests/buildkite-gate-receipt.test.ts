@@ -20,6 +20,7 @@ import {
   evaluated,
   gate,
   gateArgs,
+  ledgerEntry,
   ledgerText,
   notCollected,
   run,
@@ -42,9 +43,7 @@ const gateRun = (
     `outfitter-dev+forge+${PULL_REQUEST}.json`
   );
   seedLedger(ws);
-  const initial = structuredClone(
-    parseReviewLedgerEntry(JSON.parse(ledgerText(ws)))
-  );
+  const initial = structuredClone(parseReviewLedgerEntry(ledgerEntry(ws)));
   if (initial.observedRevision === null) {
     throw new Error("Expected a seeded observed revision");
   }

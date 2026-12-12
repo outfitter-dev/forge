@@ -21,6 +21,7 @@ import {
   gate,
   gateArgs,
   issues,
+  ledgerEntry,
   ledgerText,
   notCollected,
   run,
@@ -29,9 +30,18 @@ import {
   workspace,
 } from "./gate-test-harness.ts";
 import type { Ran } from "./gate-test-harness.ts";
+import { jsonRecord } from "./json-fixtures.ts";
 
 setDefaultTimeout(30_000);
 afterEach(cleanupGateWorkspace);
+
+const firstFinding = (ws: ReturnType<typeof workspace>) => {
+  const [finding] = ledgerEntry(ws).reviewFindings.findings;
+  if (finding === undefined) {
+    throw new Error("Expected a stored finding");
+  }
+  return finding;
+};
 
 const facts = (ran: Ran) => {
   const input = evaluated(ran).evaluation.input.facts;
@@ -65,7 +75,7 @@ test("normal CLI collects a complete clean review without an external evidence f
       reviewer: HOSTED,
     }
   );
-  expect(JSON.parse(ledgerText(ws)).reviewFindings).toEqual({
+  expect(ledgerEntry(ws).reviewFindings).toEqual({
     findings: [],
     recorded: true,
   });
@@ -73,7 +83,11 @@ test("normal CLI collects a complete clean review without an external evidence f
   expect(ran.stdout).not.toContain("codex-review-state:v1");
   const reads = ran.requests.map((request) => {
     if (request.body !== null) {
-      const query = JSON.parse(request.body).query as string;
+      const body = jsonRecord(request.body);
+      if (typeof body.query !== "string") {
+        throw new TypeError("Expected a GraphQL query");
+      }
+      const { query } = body;
       return query.includes("reviewThreads(") ? "threads" : "comments";
     }
     return new URL(request.url).pathname.split("/").at(-1);
@@ -105,7 +119,7 @@ test("explicitly supplied unknown history remains a blocker alongside a clean co
   });
   expect(ran.exitCode).toBe(1);
   expect(gate(ran, "agent-review").codes).toContain("findings-unknown");
-  expect(JSON.parse(ledgerText(ws)).reviewFindings.recorded).toBe(false);
+  expect(ledgerEntry(ws).reviewFindings.recorded).toBe(false);
 });
 
 test("null attestation leaves completed hosted evidence unqualified for independence", () => {
@@ -163,7 +177,7 @@ test("a first snapshot is stored but cannot qualify an older summary", () => {
   expect(adapterRecord(evaluated(ran))?.diagnostics).toContain(
     "summary-unbound"
   );
-  expect(JSON.parse(ledgerText(ws)).observedRevision.observedAt).toBe(
+  expect(ledgerEntry(ws).observedRevision?.observedAt).toBe(
     "2024-01-01T01:00:00Z"
   );
 });
@@ -186,9 +200,7 @@ test("adverse findings persist into a later clean run and reopen after native re
     state: "completed",
     verdict: "failed",
   });
-  const originalEntry: unknown = JSON.parse(ledgerText(ws));
-  const [original] =
-    parseReviewLedgerEntry(originalEntry).reviewFindings.findings;
+  const original = firstFinding(ws);
   expect(original).toMatchObject({
     id: "T1",
     kind: "finding",
@@ -196,25 +208,19 @@ test("adverse findings persist into a later clean run and reopen after native re
   });
   const missing = run(ws, args, { script: { passes: [codexPass()] } });
   expect(gate(missing, "agent-review").codes).toContain("blocking-findings");
-  expect(JSON.parse(ledgerText(ws)).reviewFindings.findings[0]).toEqual(
-    original
-  );
+  expect(firstFinding(ws)).toEqual(original);
   const resolved = run(ws, args, {
     script: {
       passes: [codexPass({ threads: { body: threads(thread(true)) } })],
     },
   });
   expect(resolved.exitCode).toBe(0);
-  expect(
-    JSON.parse(ledgerText(ws)).reviewFindings.findings[0].resolution.kind
-  ).toBe("native");
+  expect(firstFinding(ws).resolution?.kind).toBe("native");
   const reopened = run(ws, args, {
     script: { passes: [codexPass({ threads: { body: threads(thread()) } })] },
   });
   expect(gate(reopened, "agent-review").codes).toContain("blocking-findings");
-  expect(
-    JSON.parse(ledgerText(ws)).reviewFindings.findings[0].resolution
-  ).toBeNull();
+  expect(firstFinding(ws).resolution).toBeNull();
 });
 
 test("disappeared previously native-resolved thread restores the persisted blocker", () => {
@@ -230,9 +236,7 @@ test("disappeared previously native-resolved thread restores the persisted block
   ).toBe(0);
   const next = run(ws, args, { script: { passes: [codexPass()] } });
   expect(gate(next, "agent-review").codes).toContain("blocking-findings");
-  expect(
-    JSON.parse(ledgerText(ws)).reviewFindings.findings[0].resolution
-  ).toBeNull();
+  expect(firstFinding(ws).resolution).toBeNull();
 });
 
 test("detail-less adverse summary persists even when a later summary and external review are clean", () => {
@@ -349,7 +353,7 @@ test("changing adapter comments prevents a clean review and marks history unknow
     diagnostics: ["source-changed"],
     state: "unreadable",
   });
-  expect(JSON.parse(ledgerText(ws)).reviewFindings.recorded).toBe(false);
+  expect(ledgerEntry(ws).reviewFindings.recorded).toBe(false);
 });
 
 test("a findings CAS conflict discards collected evidence and source metadata", () => {
@@ -464,7 +468,7 @@ test("resolved reported findings do not create a permanent synthetic blocker", (
     },
   });
   expect(first.exitCode).toBe(1);
-  const findingsEntry: unknown = JSON.parse(ledgerText(ws));
+  const findingsEntry: unknown = ledgerEntry(ws);
   const { findings } = parseReviewLedgerEntry(findingsEntry).reviewFindings;
   expect(findings).toHaveLength(1);
   expect(findings[0]).toMatchObject({
@@ -478,5 +482,5 @@ test("resolved reported findings do not create a permanent synthetic blocker", (
     },
   });
   expect(next.exitCode).toBe(0);
-  expect(JSON.parse(ledgerText(ws)).reviewFindings.findings).toHaveLength(1);
+  expect(ledgerEntry(ws).reviewFindings.findings).toHaveLength(1);
 });

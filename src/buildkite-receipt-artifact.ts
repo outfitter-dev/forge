@@ -28,7 +28,13 @@ export const selectReceiptArtifact = async (
     ) {
       return stop("artifact-list-invalid");
     }
-    for (const artifact of artifacts) {
+    for (const artifact of Array.from(
+      artifacts,
+      (candidate: unknown) => candidate
+    )) {
+      if (!isRecord(artifact)) {
+        return stop("artifact-list-invalid");
+      }
       if (artifact.path === artifactPath) {
         matches.push(artifact);
       }

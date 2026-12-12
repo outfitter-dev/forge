@@ -12,6 +12,7 @@ import path from "node:path";
 
 import { createFileAdmissionStore } from "../src/admission-attempt-store.ts";
 import type { AdmissionAttempt } from "../src/admission-controller-types.ts";
+import { jsonRecord } from "./json-fixtures.ts";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -68,7 +69,7 @@ test("a restarted store recovers the intent persisted before a request", async (
       queueEntryId: "MQE_receipt",
     });
   });
-  expect(JSON.parse(await readFile(store.file, "utf-8")).phase).toBe("queued");
+  expect(jsonRecord(await readFile(store.file, "utf-8")).phase).toBe("queued");
 });
 
 test("independent processes cannot overlap and a crashed holder requires operator recovery", async () => {

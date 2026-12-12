@@ -7,6 +7,7 @@ import {
   evaluated,
   gateArgs,
   issues,
+  ledgerEntry,
   ledgerText,
   notCollected,
   run,
@@ -31,7 +32,7 @@ test("a matching admitted head and base reaches evaluation and stores its collec
     baseSha: BASE,
     headSha: HEAD,
   });
-  expect(JSON.parse(ledgerText(ws)).observedRevision).toMatchObject({
+  expect(ledgerEntry(ws).observedRevision).toMatchObject({
     baseSha: BASE,
     headSha: HEAD,
   });
