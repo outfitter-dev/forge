@@ -17,11 +17,18 @@ const runtime = verifyRuntime(source.source, Bun.version);
 const entry = Bun.resolveSync("@outfitter/climb/worktrees", source.source);
 equal(entry, source.library);
 const library: unknown = await import(pathToFileURL(entry).href);
+type CreateMemberWorktree = (
+  input: { name: string; on?: string; repo: string },
+  context: { cwd: string; env: Record<string, string | undefined> }
+) => Promise<unknown>;
+const isCreateMemberWorktree = (
+  value: unknown
+): value is CreateMemberWorktree => typeof value === "function";
 if (
   typeof library !== "object" ||
   library === null ||
   !("createMemberWorktree" in library) ||
-  typeof library.createMemberWorktree !== "function"
+  !isCreateMemberWorktree(library.createMemberWorktree)
 ) {
   throw new Error("Pinned Climb library has no createMemberWorktree operation");
 }
