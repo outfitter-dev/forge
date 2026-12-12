@@ -86,7 +86,26 @@ Only `satisfied` lets X proceed to its own policy and one-time claim. This requi
 
 For `pending`, check propagation and have Y's owner investigate any failed or canceled work. For `blocked`, inspect the input diagnostic or the prerequisite receipt before recovery. Only X waits. Never dispatch Y from this check. If X spent its claim, reconcile X before retrying with a new authorization and an updated dependent digest.
 
-Run `bun test tests/release-dependency.test.ts` for the credential-free replay. Buildkite triggers, package and channel serialization, cross-pipeline permissions and live publication remain separate qualification work.
+### Rehearse with packed candidates
+
+The [qualification command](../qualification/release-dependency.ts) is specific to the published Forge canary at [a4ff946](https://github.com/outfitter-dev/forge/commit/a4ff9462adbd9e7bcfab92f9bc9a534f2be84165) and a private fixture created in a separate temporary Git repository. The command pins both digests independently of the transferred files. The two unsigned fixture authorizations use a historical clock and a dry-run identity. They identify artifacts for replay only. The command has no signing, dispatch, claim-ledger or publication step.
+
+Run from a trusted checkout with the pinned Bun, Git, Node and npm available. The offline tests use a fake registry. The packing and import case requires npm and Node. The local exercise below uses a fresh public npm read for the already published Y. It needs no token. Run it in new directories for every attempt so an old receipt cannot be mistaken for a new result.
+
+```sh
+bun test tests/release-dependency.test.ts tests/release-dependency-rehearsal.test.ts
+script="$PWD/qualification/release-dependency.ts"
+work="$(mktemp -d)"
+mkdir "$work/y" "$work/x"
+(cd "$work/y" && env -i PATH="$PATH" bun --no-env-file "$script" y)
+cp "$work/y/y.json" "$work/y/y.tgz" "$work/x/"
+(cd "$work/x" && env -i PATH="$PATH" bun --no-env-file "$script" x)
+cat "$work/x/edge.json"
+```
+
+Y repacks the canary offline with lifecycle scripts disabled. X verifies Y's bytes, builds and verifies its own tarball, installs both offline with scripts disabled and checks the consumer import. Only a successful replay with fresh npm evidence exits zero for X. `edge.json` retains X's identity, both pins, the imported value and the dependency result. A failure before evaluation can leave no receipt. Retain the run failure and start with a fresh directory. Keep `y.json` and `y.tgz` together for retries.
+
+Git file modes, manifest bytes, the synthetic commit and npm packaging affect these pins. The reference exercise uses npm 11.20.0 and Node 26.12.1. Investigate a mismatch before changing a pin. A successful dry run cannot authorize a live publication.
 
 ## What protects the publish
 

@@ -21,6 +21,7 @@
     "tests/**/*.ts",
     "*.config.ts",
     "qualification/climb-*.ts",
+    "qualification/release-dependency.ts",
     "qualification/linux-shadow/**/*.ts",
     "qualification/admission/**/*.ts"
   ],
