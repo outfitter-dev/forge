@@ -39,12 +39,12 @@ These are settings excerpts. Substitute the approved full revision and the two s
   concurrency_method: ordered
   command: |
     set -euo pipefail
-    [[ "$$BUILDKITE_SOURCE" == trigger_job ]]
-    [[ "$$BUILDKITE_TRIGGERED_FROM_BUILD_PIPELINE_SLUG" == forge-dependency-y ]]
+    [[ "$$BUILDKITE_SOURCE" == trigger_job ]] || exit 1
+    [[ "$$BUILDKITE_TRIGGERED_FROM_BUILD_PIPELINE_SLUG" == forge-dependency-y ]] || exit 1
     parent="$${BUILDKITE_TRIGGERED_FROM_BUILD_ID:?missing parent build}"
     for file in y.json y.tgz; do
       buildkite-agent artifact download "$$file" . --build "$$parent" --step pack-y
-      [[ -f "$$file" && ! -L "$$file" ]]
+      [[ -f "$$file" && ! -L "$$file" ]] || exit 1
     done
 ```
 
