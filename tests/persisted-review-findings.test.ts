@@ -258,10 +258,9 @@ test("explicit finding removal or changed origin is refused while native resolve
     entry({ findings: [], recorded: false }),
     entry({ findings: [finding({ attemptId: "changed" })], recorded: true }),
   ]) {
-    // oxlint-disable-next-line no-await-in-loop -- Each rejected update must release its lock before the next attempt.
-    await expect(
-      replaceReviewLedger(place, before, next)
-    ).rejects.toMatchObject({ code: "entry-invalid" });
+    expect(replaceReviewLedger(place, before, next)).rejects.toMatchObject({
+      code: "entry-invalid",
+    });
   }
   const resolved = entry({
     findings: [finding({ resolution: nativeResolution() })],
@@ -273,19 +272,19 @@ test("explicit finding removal or changed origin is refused while native resolve
   expect(persisted.reviewFindings.findings[0]?.resolution).toBeNull();
 });
 
-test("corrupted persisted findings stop reads and replacements without rewriting the file", async () => {
+test("corrupted persisted findings stop reads and replacements without rewriting the file", () => {
   const place = location();
   const bytes = JSON.stringify({
     ...legacy(),
     reviewFindings: { findings: [finding(), finding()], recorded: true },
   });
   writeFileSync(file(place.directory), bytes);
-  await expect(readReviewLedger({ ...place, now })).rejects.toMatchObject({
+  expect(readReviewLedger({ ...place, now })).rejects.toMatchObject({
     code: "entry-invalid",
   });
-  await expect(
-    replaceReviewLedger(place, legacy(), entry())
-  ).rejects.toMatchObject({ code: "entry-invalid" });
+  expect(replaceReviewLedger(place, legacy(), entry())).rejects.toMatchObject({
+    code: "entry-invalid",
+  });
   expect(readFileSync(file(place.directory), "utf-8")).toBe(bytes);
 });
 

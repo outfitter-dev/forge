@@ -179,39 +179,35 @@ test("a green provider job without its protected capture remains nonpassing", as
   expect(result.verdict.conclusion).toBe("failure");
 });
 
-test("rejects stale source, changed command and retried API observations", async () => {
+test("rejects stale source, changed command and retried API observations", () => {
   const stale = collection();
   (stale.buildAfter as { commit: string }).commit = "d".repeat(40);
-  await expect(collectShadowChecks(stale, RUNNER)).rejects.toThrow(
-    "build changed"
-  );
+  expect(collectShadowChecks(stale, RUNNER)).rejects.toThrow("build changed");
   const changed = collection();
   (changed.jobsAfter[0] as { command: string }).command = "exit 0";
-  await expect(collectShadowChecks(changed, RUNNER)).rejects.toThrow(
+  expect(collectShadowChecks(changed, RUNNER)).rejects.toThrow(
     "admitted command"
   );
   const retry = collection();
   (retry.jobsAfter[0] as { retried: boolean }).retried = true;
-  await expect(collectShadowChecks(retry, RUNNER)).rejects.toThrow(
+  expect(collectShadowChecks(retry, RUNNER)).rejects.toThrow(
     "admitted command"
   );
 });
 
-test("refuses duplicate artifacts and an edited pipeline", async () => {
+test("refuses duplicate artifacts and an edited pipeline", () => {
   const duplicate = collection();
   const [artifact] = duplicate.artifacts;
   if (artifact === undefined) {
     throw new Error("Missing fixture artifact");
   }
   duplicate.artifacts.push(artifact);
-  await expect(collectShadowChecks(duplicate, RUNNER)).rejects.toThrow(
-    "ambiguous"
-  );
+  expect(collectShadowChecks(duplicate, RUNNER)).rejects.toThrow("ambiguous");
   const edited = collection();
   (edited.pipeline as { configuration: string }).configuration = JSON.stringify(
     { steps: [] }
   );
-  await expect(collectShadowChecks(edited, RUNNER)).rejects.toThrow(
+  expect(collectShadowChecks(edited, RUNNER)).rejects.toThrow(
     "approved settings"
   );
 });

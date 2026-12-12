@@ -149,7 +149,7 @@ test("the regular config reader does not follow a local config link", async () =
   symlinkSync("config.json", link);
   const bytes = await readRegularConfig(file);
   expect(bytes.toString()).toBe("{}");
-  await expect(readRegularConfig(link)).rejects.toThrow();
+  expect(readRegularConfig(link)).rejects.toThrow();
 });
 
 test.each([

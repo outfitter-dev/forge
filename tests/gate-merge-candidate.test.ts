@@ -256,7 +256,7 @@ test("passing generated and PR builds report on the generated SHA", async () => 
 
 test("positive PR evaluation defers when queue classification is unavailable", async () => {
   const { deps, posted } = await harness(["error"]);
-  await expect(evaluateCommit(deps, HEAD)).rejects.toThrow("merge queue read");
+  expect(evaluateCommit(deps, HEAD)).rejects.toThrow("merge queue read");
   expect(posted).toHaveLength(0);
 });
 

@@ -74,8 +74,8 @@ test("public observation sends only bounded GETs and no ambient writer credentia
   }
 });
 
-test("incomplete public lists are refused rather than silently treated as complete", async () => {
-  await expect(
+test("incomplete public lists are refused rather than silently treated as complete", () => {
+  expect(
     publicAdmissionObservation(12, (url) =>
       Promise.resolve(
         response(
@@ -87,7 +87,7 @@ test("incomplete public lists are refused rather than silently treated as comple
       )
     )
   ).rejects.toThrow("public-read-incomplete");
-  await expect(
+  expect(
     publicAdmissionObservation(12, (url) =>
       Promise.resolve(
         response(
@@ -100,14 +100,14 @@ test("incomplete public lists are refused rather than silently treated as comple
   ).rejects.toThrow("public-observation-incomplete");
 });
 
-test("transport failures disclose fixed errors, and invalid subjects make no request", async () => {
-  await expect(
+test("transport failures disclose fixed errors, and invalid subjects make no request", () => {
+  expect(
     publicAdmissionObservation(12, () => {
       throw new Error("fixture-private-transport-detail");
     })
   ).rejects.toThrow(/^request-failed$/u);
   let calls = 0;
-  await expect(
+  expect(
     publicAdmissionObservation(0, () => {
       calls += 1;
       return Promise.resolve(response({}));

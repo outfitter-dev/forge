@@ -76,7 +76,6 @@ export default defineConfig({
     // Type-aware rules the Ropes preset turns on and Forge does not pass yet.
     // FOR-98 records each rule's findings at adoption and turns them back on
     // one rule at a time.
-    "typescript/await-thenable": "off",
     "typescript/consistent-return": "off",
     "typescript/no-base-to-string": "off",
     "typescript/no-confusing-void-expression": "off",

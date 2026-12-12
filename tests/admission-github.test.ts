@@ -22,9 +22,9 @@ test("authenticated observations collect complete live threads and refresh prote
   ).toEqual([12]);
 });
 
-test("disabled transport refuses admission before accessing GitHub", async () => {
+test("disabled transport refuses admission before accessing GitHub", () => {
   const fx = fixture();
-  await expect(
+  expect(
     fx.client().enqueue({
       beforeSend: () => Promise.resolve(),
       expectedBase: BASE,
@@ -55,9 +55,7 @@ test("readback distinguishes queue off, strict limits, wrong App and queued stat
   const queued = await fx.client().readQueue();
   expect(queued.queued).toBe(true);
   fx.setIncomplete();
-  await expect(fx.client().readQueue()).rejects.toThrow(
-    "admission-list-incomplete"
-  );
+  expect(fx.client().readQueue()).rejects.toThrow("admission-list-incomplete");
 });
 
 test("terminal readback binds authoritative checks to the actual merged SHA", async () => {
@@ -84,14 +82,14 @@ test("enqueue is limited to the named head and base with no queue jump", async (
     pullRequest: 12,
     requestId: "trial",
   };
-  await expect(
+  expect(
     fx.client(true).enqueue({ ...request, pullRequest: 13 })
   ).rejects.toThrow("admission-mutation-disabled-or-out-of-scope");
-  await expect(
+  expect(
     fx.client(true).enqueue({ ...request, expectedBase: HEAD })
   ).rejects.toThrow("admission-subject-changed");
   fx.setHeld();
-  await expect(fx.client(true).enqueue(request)).rejects.toThrow(
+  expect(fx.client(true).enqueue(request)).rejects.toThrow(
     "admission-subject-changed"
   );
   expect(fx.mutations()).toBe(0);
@@ -111,11 +109,11 @@ test("enqueue is limited to the named head and base with no queue jump", async (
   });
 });
 
-test("lost mutation responses return a fixed failure without leaking transport details", async () => {
+test("lost mutation responses return a fixed failure without leaking transport details", () => {
   const fx = fixture();
   fx.setQueue(true);
   fx.loseMutationResponse();
-  await expect(
+  expect(
     fx.client(true).enqueue({
       beforeSend: () => Promise.resolve(),
       expectedBase: BASE,
@@ -127,16 +125,16 @@ test("lost mutation responses return a fixed failure without leaking transport d
   expect(fx.mutations()).toBe(1);
 });
 
-test("authenticated request refuses out-of-scope hosts before sending the token", async () => {
+test("authenticated request refuses out-of-scope hosts before sending the token", () => {
   let calls = 0;
   const request = admissionGitHubRequest("fixture-secret", () => {
     calls += 1;
     return Promise.resolve(Response.json({}));
   });
-  await expect(
+  expect(
     request("https://example.invalid/graphql", { method: "POST" })
   ).rejects.toThrow("admission-request-out-of-scope");
-  await expect(
+  expect(
     request(
       "https://api.github.com/repos/outfitter-dev/forge/../../another/pulls/12",
       { method: "GET" }
@@ -145,10 +143,10 @@ test("authenticated request refuses out-of-scope hosts before sending the token"
   expect(calls).toBe(0);
 });
 
-test("final transport guard rechecks operator authority after network reads", async () => {
+test("final transport guard rechecks operator authority after network reads", () => {
   const fx = fixture();
   fx.setQueue(true);
-  await expect(
+  expect(
     fx.client(true).enqueue({
       beforeSend: () => {
         throw new Error("operator-paused");
@@ -163,7 +161,7 @@ test("final transport guard rechecks operator authority after network reads", as
   expect(fx.mutations()).toBe(0);
 });
 
-test("rules drift prevents transport mutation", async () => {
+test("rules drift prevents transport mutation", () => {
   const fx = fixture();
   fx.setQueue(true);
   fx.setStrict(false);
@@ -174,12 +172,12 @@ test("rules drift prevents transport mutation", async () => {
     pullRequest: 12,
     requestId: "trial",
   };
-  await expect(fx.client(true).enqueue(request)).rejects.toThrow(
+  expect(fx.client(true).enqueue(request)).rejects.toThrow(
     "admission-rules-changed"
   );
   fx.setStrict(true);
   fx.setThreadRule(false);
-  await expect(fx.client(true).enqueue(request)).rejects.toThrow(
+  expect(fx.client(true).enqueue(request)).rejects.toThrow(
     "admission-rules-changed"
   );
   expect(fx.mutations()).toBe(0);
@@ -200,7 +198,7 @@ test("unavailable protected review or incomplete authenticated threads withholds
   ).toEqual([]);
 });
 
-test("closed subject and another queued PR withhold the bounded mutation", async () => {
+test("closed subject and another queued PR withhold the bounded mutation", () => {
   const closed = fixture();
   closed.setQueue(true);
   closed.setClosed();
@@ -211,13 +209,13 @@ test("closed subject and another queued PR withhold the bounded mutation", async
     pullRequest: 12,
     requestId: "trial",
   };
-  await expect(closed.client(true).enqueue(request)).rejects.toThrow(
+  expect(closed.client(true).enqueue(request)).rejects.toThrow(
     "admission-subject-changed"
   );
   const occupied = fixture();
   occupied.setQueue(true);
   occupied.queueOther();
-  await expect(occupied.client(true).enqueue(request)).rejects.toThrow(
+  expect(occupied.client(true).enqueue(request)).rejects.toThrow(
     "admission-subject-changed"
   );
   expect(closed.mutations() + occupied.mutations()).toBe(0);
@@ -237,14 +235,14 @@ test("readback retains only the named queue entry candidate and allows a forming
   const forming = await fx.client().readQueue();
   expect(forming.candidateHead).toBeNull();
   fx.setCandidate("invalid");
-  await expect(fx.client().readQueue()).rejects.toThrow("queue.headCommit.oid");
+  expect(fx.client().readQueue()).rejects.toThrow("queue.headCommit.oid");
 });
 
-test("malformed own queue entry cannot match an absent native entry", async () => {
+test("malformed own queue entry cannot match an absent native entry", () => {
   const fx = fixture();
   fx.setQueue(true);
   fx.setMalformedOwnEntry();
-  await expect(fx.client().readQueue()).rejects.toThrow(
+  expect(fx.client().readQueue()).rejects.toThrow(
     "admission-queue-inconsistent"
   );
 });
@@ -262,7 +260,7 @@ test("candidate base readback distinguishes forming, matching and changed-base g
   const changed = await fx.client().readQueue();
   expect(changed.candidateBase).toBe("e".repeat(40));
   fx.setCandidateBase("malformed");
-  await expect(fx.client().readQueue()).rejects.toThrow("queue.baseCommit.oid");
+  expect(fx.client().readQueue()).rejects.toThrow("queue.baseCommit.oid");
 });
 
 test("known preflight rejection occurs before the durable-send callback", async () => {
@@ -280,7 +278,7 @@ test("known preflight rejection occurs before the durable-send callback", async 
     pullRequest: 12,
     requestId: "trial",
   };
-  await expect(fx.client(true).enqueue(request)).rejects.toThrow(
+  expect(fx.client(true).enqueue(request)).rejects.toThrow(
     "admission-subject-changed"
   );
   expect(durableSendCalls).toBe(0);

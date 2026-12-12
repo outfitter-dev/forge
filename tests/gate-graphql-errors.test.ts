@@ -117,8 +117,8 @@ test.each([
       },
     },
   },
-])("missing or incomplete queue data still rejects", async (body) => {
-  await expect(queueRead(body)).rejects.toBeInstanceOf(GitHubAppError);
+])("missing or incomplete queue data still rejects", (body) => {
+  expect(queueRead(body)).rejects.toBeInstanceOf(GitHubAppError);
 });
 
 test.each([

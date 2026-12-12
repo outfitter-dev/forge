@@ -12,16 +12,14 @@ afterEach(() => {
   }
 });
 
-test("the proposed and running Bun must both match the admitted base pin", async () => {
+test("the proposed and running Bun must both match the admitted base pin", () => {
   const root = mkdtempSync(path.join(tmpdir(), "forge-shadow-pin-"));
   roots.push(root);
   writeFileSync(path.join(root, ".bun-version"), `${Bun.version}\n`);
-  await expect(verifyShadowBunPin(root, Bun.version)).resolves.toBeUndefined();
-  await expect(verifyShadowBunPin(root, "0.0.0")).rejects.toThrow(
-    "admitted Bun pin"
-  );
+  expect(verifyShadowBunPin(root, Bun.version)).resolves.toBeUndefined();
+  expect(verifyShadowBunPin(root, "0.0.0")).rejects.toThrow("admitted Bun pin");
   writeFileSync(path.join(root, ".bun-version"), "0.0.0\n");
-  await expect(verifyShadowBunPin(root, Bun.version)).rejects.toThrow(
+  expect(verifyShadowBunPin(root, Bun.version)).rejects.toThrow(
     "admitted Bun pin"
   );
 });

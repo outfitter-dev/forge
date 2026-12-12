@@ -365,7 +365,7 @@ describe("ordinary pull request review enforcement", () => {
     const moved = await createFixture({
       reviewPages: () => ({ headRefOid: OTHER, threads: [] }),
     });
-    await expect(evaluateCommit(moved.deps, HEAD)).rejects.toThrow(
+    expect(evaluateCommit(moved.deps, HEAD)).rejects.toThrow(
       "pull request review state changed"
     );
     expect(moved.posted).toHaveLength(0);
@@ -373,7 +373,7 @@ describe("ordinary pull request review enforcement", () => {
     const closed = await createFixture({
       reviewPages: () => ({ state: "CLOSED", threads: [] }),
     });
-    await expect(evaluateCommit(closed.deps, HEAD)).rejects.toThrow(
+    expect(evaluateCommit(closed.deps, HEAD)).rejects.toThrow(
       "pull request review state changed"
     );
     expect(closed.posted).toHaveLength(0);
