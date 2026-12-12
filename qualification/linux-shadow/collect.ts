@@ -220,12 +220,9 @@ export const collectShadowChecks = async (
           : JSON.parse(
               new TextDecoder("utf-8", { fatal: true }).decode(captureBytes)
             );
-      if (capture !== null && !validCheckCapture(capture)) {
-        throw new Error("Shadow capture is malformed");
-      }
       const observation: CheckResultObservation = {
         attemptId: job.id,
-        capture,
+        capture: validCheckCapture(capture) ? capture : null,
         checkId,
         job: normalized,
         receiptBytes,

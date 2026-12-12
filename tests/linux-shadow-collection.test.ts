@@ -231,3 +231,26 @@ test("refuses duplicate artifacts and an edited pipeline", () => {
     "approved settings"
   );
 });
+
+test("a malformed capture blocks only its check and keeps the other result", async () => {
+  const input = collection();
+  const capture = input.artifacts.find(
+    ({ file }) => path.basename(file) === "test-capture.json"
+  );
+  if (capture === undefined) {
+    throw new Error("Missing fixture capture");
+  }
+  // Preserve the authenticated byte count so validation reaches the decoded capture.
+  writeFileSync(capture.file, "{}".padEnd(readFileSync(capture.file).length));
+  const { verdict } = await collectShadowChecks(input, RUNNER);
+  expect(verdict.conclusion).toBe("failure");
+  expect(
+    verdict.checks.find(({ checkId }) => checkId === "test")
+  ).toMatchObject({
+    reasons: ["capture-invalid"],
+    state: "blocked",
+  });
+  expect(verdict.checks.find(({ checkId }) => checkId !== "test")?.state).toBe(
+    "passed"
+  );
+});
