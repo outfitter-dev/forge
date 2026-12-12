@@ -129,6 +129,7 @@ test("corruption, symlinks and insecure modes block recovery instead of clearing
   ).rejects.toMatchObject({ code: "unavailable" });
   await rm(store.file);
   await writeFile(store.file, JSON.stringify(initial), { mode: 0o644 });
+  await chmod(store.file, 0o644);
   await expect(
     store.withLock(subject, (journal) => journal.read())
   ).rejects.toMatchObject({ code: "invalid" });
