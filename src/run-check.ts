@@ -4,6 +4,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { observeCheckChild } from "./check-child.ts";
 import {
   CheckSelectionError,
   digest,
@@ -90,82 +91,60 @@ const execute = (
   receipt: CheckReceipt,
   env?: Record<string, string>,
   launcher?: string
-): Promise<void> =>
-  // oxlint-disable-next-line promise/avoid-new -- Child process events have no native promise completion API.
-  new Promise((resolve) => {
-    const [executable, ...args] = command;
-    if (!executable) {
-      resolve();
-      return;
+): Promise<void> => {
+  const [executable, ...args] = command;
+  if (!executable) {
+    return Promise.resolve();
+  }
+  // This is project code under the caller's authority, not a sandbox. No
+  // privileged orchestration credentials may be supplied by the caller.
+  const child = spawn(
+    launcher ?? executable,
+    launcher === undefined ? args : command,
+    {
+      cwd: root,
+      detached: true,
+      ...(env === undefined ? {} : { env }),
+      stdio: ["ignore", 2, 2],
     }
-    // This is project code under the caller's authority, not a sandbox. No
-    // privileged orchestration credentials may be supplied by the caller.
-    const child = spawn(
-      launcher ?? executable,
-      launcher === undefined ? args : command,
-      {
-        cwd: root,
-        detached: true,
-        ...(env === undefined ? {} : { env }),
-        stdio: ["ignore", 2, 2],
+  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const kill = (signal: NodeJS.Signals) => {
+    if (child.pid) {
+      try {
+        process.kill(-child.pid, signal);
+      } catch {
+        // Completion below is authoritative; an already exited group is normal.
       }
-    );
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const kill = (signal: NodeJS.Signals) => {
-      if (child.pid) {
-        try {
-          process.kill(-child.pid, signal);
-        } catch {
-          // Completion below is authoritative; an already exited group is normal.
-        }
-      }
-    };
-    const cancel = (signal: "SIGINT" | "SIGTERM") => {
-      receipt.cancellation = signal;
-      kill(signal);
-      timer ??= setTimeout(() => {
-        kill("SIGKILL");
-      }, 2000);
-    };
-    const interrupt = () => {
-      cancel("SIGINT");
-    };
-    const terminate = () => {
-      cancel("SIGTERM");
-    };
-    process.on("SIGINT", interrupt);
-    process.on("SIGTERM", terminate);
-    child.once("spawn", () => {
-      receipt.admission = "started";
-    });
-    child.once("error", () => {
-      receipt.admission = "not-started";
-      receipt.outcome = "not-run";
-      receipt.diagnostic = "command-start-failed";
-    });
-    child.once("close", (code, signal) => {
-      // A leader can exit while same-group descendants ignore cancellation.
-      // Terminate those descendants before retiring the escalation timer.
-      if (receipt.cancellation) {
-        kill("SIGKILL");
-      }
-      clearTimeout(timer);
-      process.off("SIGINT", interrupt);
-      process.off("SIGTERM", terminate);
-      receipt.completion = "observed";
-      receipt.exitCode = receipt.admission === "started" ? code : null;
-      receipt.signal = signal;
-      if (receipt.cancellation) {
-        receipt.outcome = "canceled";
-        receipt.diagnostic = "command-canceled";
-      } else if (receipt.admission === "started") {
-        receipt.outcome = code === 0 ? "passed" : "failed";
-        receipt.diagnostic =
-          code === 0 ? "command-passed" : "command-failed-unclassified";
-      }
-      resolve();
-    });
+    }
+  };
+  const cancel = (signal: "SIGINT" | "SIGTERM") => {
+    receipt.cancellation = signal;
+    kill(signal);
+    timer ??= setTimeout(() => {
+      kill("SIGKILL");
+    }, 2000);
+  };
+  const interrupt = () => {
+    cancel("SIGINT");
+  };
+  const terminate = () => {
+    cancel("SIGTERM");
+  };
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", terminate);
+  child.once("close", () => {
+    // A leader can exit while same-group descendants ignore cancellation.
+    // Terminate those descendants before retiring the escalation timer.
+    if (receipt.cancellation) {
+      kill("SIGKILL");
+    }
+    clearTimeout(timer);
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", terminate);
   });
+  return observeCheckChild(child, receipt);
+};
 
 export const receiptExitCode = (receipt: CheckReceipt): number => {
   if (receipt.recording.state === "failed") {
