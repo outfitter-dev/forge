@@ -76,16 +76,16 @@ export const adapterRecord = (document: GateEvaluated) => {
   const entry = document.reviewAdapters?.adapters.find(
     (item) => item.adapter === "codex-github"
   );
-  if (entry === undefined) {
-    return;
-  }
-  const observations =
-    entry.observations as CodexReviewEvidenceResult["observations"] & {
-      findingHistory: string | null;
+  if (entry !== undefined) {
+    const observations =
+      entry.observations as CodexReviewEvidenceResult["observations"] & {
+        findingHistory: string | null;
+      };
+    return {
+      ...entry,
+      findingHistory: observations.findingHistory,
+      observations,
     };
-  return {
-    ...entry,
-    findingHistory: observations.findingHistory,
-    observations,
-  };
+  }
+  return entry;
 };

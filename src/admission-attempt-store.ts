@@ -188,7 +188,7 @@ export const createFileAdmissionStore = (options: {
                 (previous.candidateHead !== null &&
                   previous.candidateHead !== checked.candidateHead)))
           ) {
-            return fail("invalid");
+            fail("invalid");
           }
           await writePrivateFile(
             file,
