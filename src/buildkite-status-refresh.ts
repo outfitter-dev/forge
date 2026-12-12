@@ -1,4 +1,5 @@
 import { fullCommit } from "./buildkite-job.ts";
+import { isLiteralFalse } from "./evidence-validation-primitives.ts";
 import type {
   GateDocument,
   GateEvaluated,
@@ -102,7 +103,7 @@ const subjectOf = (
     !pullNumber(target.pullRequest) ||
     pull.number !== target.pullRequest ||
     pull.state !== "open" ||
-    pull.merged !== false ||
+    !isLiteralFalse(pull.merged) ||
     !sameName(target.repository, pull.base.repositoryName) ||
     pull.head.repositoryId !== pull.base.repositoryId ||
     !fullCommit(pull.head.sha) ||

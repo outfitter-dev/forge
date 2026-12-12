@@ -20,7 +20,7 @@ const parsePositiveInt = (raw: string | undefined, flag: string): number => {
 };
 
 const parseNonNegativeInt = (raw: string | undefined, flag: string): number => {
-  if (!raw || /^(?:0|[1-9][0-9]*)$/u.test(raw) === false) {
+  if (!raw || !/^(?:0|[1-9][0-9]*)$/u.test(raw)) {
     throw new TypeError(`Invalid value for ${flag}\n${USAGE}`);
   }
   const value = Number(raw);
