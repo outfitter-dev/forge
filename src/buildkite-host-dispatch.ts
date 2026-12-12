@@ -10,15 +10,13 @@ import {
   fullCommit,
 } from "./buildkite-job.ts";
 import type { BuildkiteJobPolicy } from "./buildkite-job.ts";
+import { isBuildkitePath } from "./buildkite-path.ts";
 import { isRecord } from "./github-response.ts";
 
 const TIMEOUT_MS = 45_000;
 const MAX_STDOUT = 64 * 1024;
 const safePath = (value: unknown): value is string =>
-  typeof value === "string" &&
-  path.isAbsolute(value) &&
-  !value.includes(":") &&
-  ![...value].some((character) => (character.codePointAt(0) ?? 0) < 32);
+  isBuildkitePath(value) && !value.includes(":");
 const slug = (value: unknown): value is string =>
   typeof value === "string" && /^[a-z0-9_-]+$/u.test(value);
 const queue = (value: unknown): value is string =>

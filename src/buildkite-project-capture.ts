@@ -4,6 +4,7 @@ import { mkdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { buildkiteUuid, fullCommit } from "./buildkite-job.ts";
+import { isBuildkitePath } from "./buildkite-path.ts";
 import { BUILDKITE_MAX_RECEIPT_BYTES } from "./buildkite-project-receipt.ts";
 import type { BuildkiteProjectCapture } from "./buildkite-project-receipt.ts";
 import { digest } from "./check-config.ts";
@@ -66,11 +67,7 @@ const validLaunch = (input: BuildkiteProjectLaunch): boolean =>
       input.launcher,
       input.runner,
       input.toolBin,
-    ].every(
-      (value) =>
-        path.isAbsolute(value) &&
-        ![...value].some((character) => (character.codePointAt(0) ?? 0) < 32)
-    )
+    ].every(isBuildkitePath)
   );
 
 /** Host-owned launch and stdout capture. The wrapper owns identity and isolation. */

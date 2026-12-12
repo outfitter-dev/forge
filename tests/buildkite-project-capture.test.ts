@@ -84,6 +84,16 @@ test.each([0, 17])(
   }
 );
 
+test("capture rejects control characters in paths before opening the store", async () => {
+  const args = input();
+  expect(
+    await captureBuildkiteProjectCheck({
+      ...args,
+      runner: `${args.runner}\u001F`,
+    })
+  ).toEqual({ reason: "invalid-input", status: "not-captured" });
+});
+
 test("protected capture refuses a store within the proposed checkout", async () => {
   const args = input();
   expect(
