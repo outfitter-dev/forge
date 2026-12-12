@@ -1,6 +1,7 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 
+import { parseReviewLedgerEntry } from "../src/review-ledger-entry.ts";
 import {
   actor,
   cleanComment,
@@ -47,8 +48,10 @@ const findings = (ran: Ran) => {
   }
   return facts.pullRequest.reviewFindings;
 };
-const storedFindings = (ws: ReturnType<typeof workspace>) =>
-  JSON.parse(ledgerText(ws)).reviewFindings;
+const storedFindings = (ws: ReturnType<typeof workspace>) => {
+  const entry: unknown = JSON.parse(ledgerText(ws));
+  return parseReviewLedgerEntry(entry).reviewFindings;
+};
 const threadPass = (overrides: Record<string, unknown> = {}) =>
   findingPass({
     findingThreads: {
@@ -82,6 +85,9 @@ test("native open, resolved, reopened, outdated and disappeared findings survive
   expect(opened.exitCode).toBe(1);
   expect(gate(opened, "agent-review").codes).toContain("blocking-findings");
   const [original] = storedFindings(ws).findings;
+  if (original === undefined) {
+    throw new Error("Expected the stored native finding");
+  }
   expect(original).toMatchObject({
     id: "FINDING_THREAD_1",
     resolution: null,
@@ -263,6 +269,9 @@ test.each(["review", "issue-comment"] as const)(
     const adverse = storedFindings(ws).findings.find(
       (finding: { kind: string }) => finding.kind === "adverse-review"
     );
+    if (adverse === undefined) {
+      throw new Error("Expected the stored adverse finding");
+    }
     expect(adverse).toMatchObject({
       resolution: null,
       reviewer: "reporting-bot",
@@ -314,6 +323,9 @@ test("new head and base preserve the original adverse entry", () => {
   seedLedger(ws);
   invoke(ws, [threadPass()]);
   const [original] = storedFindings(ws).findings;
+  if (original === undefined) {
+    throw new Error("Expected the stored adverse finding");
+  }
   const changed = findingPass({
     pullRequest: {
       body: pullRequest({

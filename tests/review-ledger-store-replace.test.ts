@@ -402,6 +402,7 @@ test.each(INVALID)(
 );
 
 /** What a caller that ignores the types can hand over: `JSON.parse` is untyped. */
+// oxlint-disable-next-line typescript/no-unsafe-return -- This fixture deliberately models an untyped caller crossing the public API.
 const untyped = (text: string): ReviewLedgerEntry => JSON.parse(text);
 
 test.each(["null", "5", "[]", "{}"])(

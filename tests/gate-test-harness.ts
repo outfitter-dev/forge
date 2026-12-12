@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import type { GateOutputDocument } from "../src/gate-output.ts";
+import { isRecord } from "../src/github-response.ts";
 import { evaluateEvidence } from "../src/index.ts";
 import type { GateName } from "../src/index.ts";
 import { BASE, HEAD, REPOSITORY } from "./evidence-fixtures.ts";
@@ -136,6 +137,36 @@ export interface RecordedRequest {
   url: string;
 }
 
+const parseRecordedRequest = (value: unknown): RecordedRequest => {
+  if (
+    !isRecord(value) ||
+    (value.body !== null && typeof value.body !== "string") ||
+    (value.cache !== null && typeof value.cache !== "string") ||
+    !isRecord(value.headers) ||
+    typeof value.method !== "string" ||
+    (value.redirect !== null && typeof value.redirect !== "string") ||
+    typeof value.url !== "string"
+  ) {
+    throw new TypeError("Invalid recorded request");
+  }
+  const headers = Object.fromEntries(
+    Object.entries(value.headers).map(([key, header]) => {
+      if (typeof header !== "string") {
+        throw new TypeError("Invalid recorded request header");
+      }
+      return [key, header];
+    })
+  );
+  return {
+    body: value.body,
+    cache: value.cache,
+    headers,
+    method: value.method,
+    redirect: value.redirect,
+    url: value.url,
+  };
+};
+
 export interface RunOptions {
   /** Null exercises the production default without adding an output selection. */
   outputVersion?: 1 | 2 | null;
@@ -219,7 +250,10 @@ export const run = (
   const requests: RecordedRequest[] = readFileSync(requestsFile, "utf-8")
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line));
+    .map((line) => {
+      const request: unknown = JSON.parse(line);
+      return parseRecordedRequest(request);
+    });
   expect(stdout).not.toContain(TOKEN);
   if (token) {
     expect(stdout).not.toContain(token);

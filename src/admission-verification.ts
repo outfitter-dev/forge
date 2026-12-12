@@ -81,20 +81,25 @@ const signedGate = (
     return null;
   }
   const candidates = raw.filter(
-    (c) =>
+    (c: unknown): c is Record<string, unknown> =>
       isRecord(c) &&
       isRecord(c.app) &&
       c.app.id === appId &&
       c.name === "Forge gate" &&
       c.head_sha === head
   );
+  const identified = candidates.filter(
+    (candidate): candidate is Record<string, unknown> & { id: number } =>
+      typeof candidate.id === "number"
+  );
   if (
-    candidates.some((c) => !Number.isSafeInteger(c.id) || c.id <= 0) ||
-    new Set(candidates.map((c) => c.id)).size !== candidates.length
+    identified.length !== candidates.length ||
+    identified.some((c) => !Number.isSafeInteger(c.id) || c.id <= 0) ||
+    new Set(identified.map((c) => c.id)).size !== identified.length
   ) {
     return null;
   }
-  const [check] = candidates.toSorted((a, b) => Number(b.id) - Number(a.id));
+  const [check] = identified.toSorted((a, b) => b.id - a.id);
   return check &&
     typeof target === "string" &&
     check.external_id === `status:${head}` &&

@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 
 import type { ReviewFinding } from "../src/evidence-types.ts";
+import { parseReviewLedgerEntry } from "../src/review-ledger-entry.ts";
 import { HOSTED } from "./agent-review-fixtures.ts";
 import {
   actor,
@@ -35,8 +36,10 @@ import {
 } from "./gate-test-harness.ts";
 
 afterEach(cleanupGateWorkspace);
-const stored = (ws: ReturnType<typeof workspace>): ReviewFinding[] =>
-  JSON.parse(ledgerText(ws)).reviewFindings.findings;
+const stored = (ws: ReturnType<typeof workspace>): ReviewFinding[] => {
+  const entry: unknown = JSON.parse(ledgerText(ws));
+  return parseReviewLedgerEntry(entry).reviewFindings.findings;
+};
 const scopedThreadPass = (isResolved: boolean, accountId = BOT) =>
   findingPass({
     findingThreads: {

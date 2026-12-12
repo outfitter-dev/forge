@@ -100,7 +100,7 @@ export const publicAdmissionObservation = async (
   }
   return {
     baseTip,
-    checkRuns: checkRuns.check_runs.map((c) =>
+    checkRuns: Array.from(checkRuns.check_runs, (c: unknown) =>
       isRecord(c)
         ? {
             ...pick(c, [
@@ -117,7 +117,7 @@ export const publicAdmissionObservation = async (
           }
         : c
     ),
-    headPullRequests: peers.map((p) =>
+    headPullRequests: Array.from(peers, (p: unknown) =>
       isRecord(p) ? pick(p, ["number", "state", "head", "draft", "labels"]) : p
     ),
     mergeBase: compare.merge_base_commit.sha,
@@ -140,7 +140,7 @@ export const publicAdmissionObservation = async (
       access: "public-unauthenticated-get",
       reference: `github-public-get:${digest(JSON.stringify(receipts.toSorted((a, b) => a.path.localeCompare(b.path))))}`,
     },
-    statuses: statuses.map((s) =>
+    statuses: Array.from(statuses, (s: unknown) =>
       isRecord(s)
         ? pick(s, [
             "context",

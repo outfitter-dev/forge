@@ -292,7 +292,10 @@ const documented = (): unknown[] =>
       new URL("../docs/forge-gate.md", import.meta.url),
       "utf-8"
     ).matchAll(/```json\n(?<example>.*?)```/gsu),
-  ].map((match) => JSON.parse(match.groups?.example ?? ""));
+  ].map((match) => {
+    const example: unknown = JSON.parse(match.groups?.example ?? "");
+    return example;
+  });
 
 test("the documented policy is a valid policy whose evidence the evaluator accepts", () => {
   const [example] = documented();
