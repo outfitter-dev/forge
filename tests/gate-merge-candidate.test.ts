@@ -308,9 +308,10 @@ test.each(["removed", "error", "held", "thread", "new-head", "draft"])(
       "failure",
     ]);
     if (change === "error" || change === "new-head") {
-      expect(posted[1]).toMatchObject({
-        output: { summary: expect.stringContaining("recheck-unavailable") },
-      });
+      expect(posted[1]).toHaveProperty(
+        "output.summary",
+        expect.stringContaining("recheck-unavailable")
+      );
     }
   }
 );
@@ -497,9 +498,10 @@ test("a competitor appearing during the write is visible in the correcting read"
     "success",
     "failure",
   ]);
-  expect(posted[1]).toMatchObject({
-    output: { summary: expect.stringContaining("entry-count") },
-  });
+  expect(posted[1]).toHaveProperty(
+    "output.summary",
+    expect.stringContaining("entry-count")
+  );
 });
 
 test("policy and entry failures are distinct and do not expose untrusted text", async () => {
