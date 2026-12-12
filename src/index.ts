@@ -197,3 +197,8 @@ export type {
   ReleaseRunErrorReason,
   ReleaseRunObservation,
 } from "./release-reconcile.ts";
+export { checkReleaseDependency } from "./release-dependency.ts";
+export type {
+  CheckReleaseDependencyOptions,
+  ReleaseDependencyResult,
+} from "./release-dependency.ts";
