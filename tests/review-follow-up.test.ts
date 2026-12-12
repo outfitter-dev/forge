@@ -17,6 +17,7 @@ import {
   policyV2,
 } from "./agent-review-fixtures.ts";
 import { subject } from "./evidence-fixtures.ts";
+import { expectUnknown } from "./expect-unknown.ts";
 import { fakeAdapter, secondary } from "./review-collection-fixtures.ts";
 
 test.each([
@@ -108,7 +109,7 @@ test.each([
   expect(result.findings[0]?.resolution?.kind ?? null).toBe(
     mode === "linked" ? "follow-up-review" : null
   );
-  expect<unknown>({ ...result.findings[0], resolution: null }).toEqual(finding);
+  expectUnknown({ ...result.findings[0], resolution: null }).toEqual(finding);
 });
 
 test("resolution-only evidence requires scoped policy and a non-thread adverse target", () => {
