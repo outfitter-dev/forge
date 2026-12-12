@@ -152,9 +152,13 @@ export const captureBuildkiteProjectCheck = async (
         child.stdout.destroy();
       }, 5000);
     };
-    const cancel = () => stop("canceled");
+    const cancel = () => {
+      stop("canceled");
+    };
     signal?.addEventListener("abort", cancel, { once: true });
-    const timer = setTimeout(() => stop("deadline"), input.timeoutMs);
+    const timer = setTimeout(() => {
+      stop("deadline");
+    }, input.timeoutMs);
     const cleanup = () => {
       clearTimeout(timer);
       clearTimeout(escalation);

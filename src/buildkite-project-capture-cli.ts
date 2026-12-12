@@ -31,7 +31,9 @@ const run = async () => {
       return 2;
     }
     const controller = new AbortController();
-    const cancel = () => controller.abort();
+    const cancel = () => {
+      controller.abort();
+    };
     process.on("SIGINT", cancel);
     process.on("SIGTERM", cancel);
     try {

@@ -28,7 +28,9 @@ const abortable = <T>(
   signal: AbortSignal
 ): Promise<T> => {
   const { promise, reject, resolve } = Promise.withResolvers<T>();
-  const abort = () => reject(new Error("observation aborted"));
+  const abort = () => {
+    reject(new Error("observation aborted"));
+  };
   if (signal.aborted) {
     abort();
     return promise;

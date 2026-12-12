@@ -47,10 +47,9 @@ test("a fresh check after cancellation preserves the canceled attempt at the sam
       new Response(first.stdout).text(),
       // oxlint-disable-next-line promise/avoid-new -- Explicit deadline enters finally even if signal forwarding regresses.
       new Promise<never>((_resolve, reject) => {
-        deadlineTimer = setTimeout(
-          () => reject(new Error("Check did not stop")),
-          4000
-        );
+        deadlineTimer = setTimeout(() => {
+          reject(new Error("Check did not stop"));
+        }, 4000);
       }),
     ]);
     const canceled = JSON.parse(await stopped) as CheckReceipt;

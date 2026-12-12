@@ -123,10 +123,16 @@ const execute = (
     const cancel = (signal: "SIGINT" | "SIGTERM") => {
       receipt.cancellation = signal;
       kill(signal);
-      timer ??= setTimeout(() => kill("SIGKILL"), 2000);
+      timer ??= setTimeout(() => {
+        kill("SIGKILL");
+      }, 2000);
     };
-    const interrupt = () => cancel("SIGINT");
-    const terminate = () => cancel("SIGTERM");
+    const interrupt = () => {
+      cancel("SIGINT");
+    };
+    const terminate = () => {
+      cancel("SIGTERM");
+    };
     process.on("SIGINT", interrupt);
     process.on("SIGTERM", terminate);
     child.once("spawn", () => {

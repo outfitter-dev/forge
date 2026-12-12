@@ -50,7 +50,9 @@ const stalled: Reply = (request) => {
   if (!request.signal) {
     throw new Error("no signal");
   }
-  request.signal.addEventListener("abort", () => reject(new Error(UNDERLYING)));
+  request.signal.addEventListener("abort", () => {
+    reject(new Error(UNDERLYING));
+  });
   return promise;
 };
 

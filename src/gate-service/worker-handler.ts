@@ -19,14 +19,18 @@ export const workerGateDeps = (
   env,
   fetch: (input, init) =>
     fetch(input, { ...init, signal: AbortSignal.timeout(10_000) }),
-  log: (event) => console.log(JSON.stringify(event)),
+  log: (event) => {
+    console.log(JSON.stringify(event));
+  },
   now: () => Date.now(),
   sleep: (ms) =>
     // oxlint-disable-next-line promise/avoid-new -- Workers have no promise-returning timer.
     new Promise((resolve) => {
       setTimeout(resolve, ms);
     }),
-  waitUntil: (work) => context.waitUntil(work),
+  waitUntil: (work) => {
+    context.waitUntil(work);
+  },
 });
 
 export default {

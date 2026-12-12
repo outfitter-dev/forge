@@ -39,7 +39,9 @@ writeFileSync(
     pipelineSlug: "forge",
   })
 );
-afterAll(() => rmSync(root, { force: true, recursive: true }));
+afterAll(() => {
+  rmSync(root, { force: true, recursive: true });
+});
 
 test.each([
   { args: [], env: { FORGE_BUILDKITE_READ_TOKEN: token } },

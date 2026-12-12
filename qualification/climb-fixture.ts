@@ -11,8 +11,9 @@ import path from "node:path";
 
 export const remote = "https://github.com/outfitter-dev/member.git";
 
-const write = (cwd: string, file: string, text: string) =>
+const write = (cwd: string, file: string, text: string) => {
   writeFileSync(path.join(cwd, file), text);
+};
 const bytes = (cwd: string, file: string) => readFileSync(path.join(cwd, file));
 
 /** Independent local repositories; no fixture operation uses a network remote. */
@@ -101,7 +102,9 @@ export const createFixture = () => {
       root,
       sibling,
       write,
-      [Symbol.dispose]: () => rmSync(root, { force: true, recursive: true }),
+      [Symbol.dispose]: () => {
+        rmSync(root, { force: true, recursive: true });
+      },
     };
   } catch (error) {
     rmSync(root, { force: true, recursive: true });
