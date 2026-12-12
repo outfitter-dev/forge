@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { readMergeQueue } from "../src/gate-service/github-app.ts";
 import { mergeCandidates } from "../src/gate-service/merge-candidate.ts";
 import { readMainQueuePolicy } from "../src/gate-service/queue-rules.ts";
+import { textBody } from "./fetch-fixtures.ts";
 import {
   CANDIDATE,
   coordinatorFixture,
@@ -26,7 +27,7 @@ test("effective rules replace configuration while entries are read independently
     (input, init) => {
       requests.push(input);
       if (input.endsWith("/graphql")) {
-        const printed = String(init?.body);
+        const printed = textBody(init?.body);
         expect(printed).not.toContain("configuration");
         expect(printed).not.toContain("maximumEntriesToBuild");
         expect(printed).toContain("headCommit{oid}");

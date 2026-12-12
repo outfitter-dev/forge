@@ -3,6 +3,7 @@ import { expect } from "bun:test";
 import { createForgeAdmissionGitHub } from "../src/admission-github.ts";
 import { FORGE_ADMISSION_POLICY } from "../src/forge-admission-policy.ts";
 import { admissionObservation } from "./admission-rehearsal-fixtures.ts";
+import { textBody } from "./fetch-fixtures.ts";
 import { BASE, HEAD } from "./github-fixtures.ts";
 
 const response = (body: unknown) =>
@@ -109,7 +110,7 @@ export const admissionGitHubFixture = () => {
     );
     expect(init.redirect).toBe("error");
     if (url.endsWith("/graphql")) {
-      const body = JSON.parse(String(init.body)) as {
+      const body = JSON.parse(textBody(init.body)) as {
         query: string;
         variables: { input?: { clientMutationId: string } };
       };

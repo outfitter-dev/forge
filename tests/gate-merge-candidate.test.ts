@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { evaluateCommit, handleRequest } from "../src/gate-service/gate.ts";
 import type { GateDeps } from "../src/gate-service/gate.ts";
 import { mergeCandidates } from "../src/gate-service/merge-candidate.ts";
+import { textBody } from "./fetch-fixtures.ts";
 
 const CANDIDATE = "c".repeat(40);
 const HEAD = "a".repeat(40);
@@ -154,7 +155,7 @@ const harness = async (reads: unknown[] = [queue()], prState = "success") => {
         );
       }
       if (input.endsWith("/graphql")) {
-        const payload = JSON.parse(String(init?.body ?? "{}")) as {
+        const payload = JSON.parse(textBody(init?.body ?? "{}")) as {
           query?: string;
           variables?: { number?: number };
         };
@@ -216,7 +217,9 @@ const harness = async (reads: unknown[] = [queue()], prState = "success") => {
         );
       }
       if (input.endsWith("/check-runs")) {
-        posted.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        posted.push(
+          JSON.parse(textBody(init?.body)) as Record<string, unknown>
+        );
         return Promise.resolve(Response.json({ id: posted.length }));
       }
       return Promise.resolve(new Response("unexpected", { status: 500 }));

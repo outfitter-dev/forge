@@ -11,6 +11,7 @@ import { collectBuildkiteReceipt } from "../src/collect-buildkite-receipt.ts";
 import { parseGatePolicy } from "../src/gate-policy.ts";
 import { fixture, gitFixture } from "./check-fixtures.ts";
 import { compiledProjectCheck } from "./compiled-project-check.ts";
+import { fetchUrl } from "./fetch-fixtures.ts";
 import { PULL_REQUEST } from "./gate-fixtures.ts";
 import { root } from "./gate-test-harness.ts";
 
@@ -128,7 +129,7 @@ const collectionFixture = (input: ProjectRun, downloaded = input.bytes) => {
   const request: typeof fetch = Object.assign(
     // oxlint-disable-next-line require-await -- Controlled fetch returns the same async interface without network I/O.
     async (target: string | URL | Request, init?: RequestInit) => {
-      const url = String(target);
+      const url = fetchUrl(target);
       reads.push(url);
       if (url === storage) {
         expect(new Headers(init?.headers).has("Authorization")).toBe(false);

@@ -7,6 +7,7 @@ import {
   reconcileRelease,
 } from "../src/index.ts";
 import type { ReleaseAuthorization } from "../src/index.ts";
+import { fetchUrl } from "./fetch-fixtures.ts";
 
 const integrity = `sha512-${createHash("sha512").update("canary-0.0.2").digest("base64")}`;
 
@@ -269,7 +270,7 @@ describe("release-reconcile HTTP and clock hardening", () => {
       },
       {
         fetch: (input) => {
-          const url = typeof input === "string" ? input : input.toString();
+          const url = fetchUrl(input);
           if (url.startsWith("https://api.github.com/")) {
             return Promise.resolve(
               Response.json({
@@ -375,7 +376,7 @@ describe("release-reconcile HTTP and clock hardening", () => {
       },
       {
         fetch: (input) => {
-          const url = typeof input === "string" ? input : input.toString();
+          const url = fetchUrl(input);
           if (url.startsWith("https://api.github.com/")) {
             return Promise.resolve(
               Response.json({

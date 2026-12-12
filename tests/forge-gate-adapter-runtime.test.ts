@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import { gateExitCode } from "../src/gate-document.ts";
 import { runGate } from "../src/run-gate.ts";
+import { fetchUrl, textBody } from "./fetch-fixtures.ts";
 import { adoption, codexPass } from "./gate-codex-fixtures.ts";
 import { gatePolicy, SERVED } from "./gate-fixtures.ts";
 import type { ScriptedPass, ScriptedResponse } from "./gate-fixtures.ts";
@@ -26,10 +27,10 @@ const mockSource = (source: ScriptedPass) => {
     input: Parameters<typeof fetch>[0],
     init?: RequestInit
   ): Promise<Response> => {
-    const url = new URL(String(input));
+    const url = new URL(fetchUrl(input));
     let answer: ScriptedResponse | undefined = source.pullRequest;
     if (url.pathname === "/graphql") {
-      const body = JSON.parse(String(init?.body)) as { query: string };
+      const body = JSON.parse(textBody(init?.body)) as { query: string };
       answer = body.query.includes("reviewThreads(")
         ? source.threads
         : source.comments;

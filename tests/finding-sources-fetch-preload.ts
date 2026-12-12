@@ -1,6 +1,7 @@
 /** Adds the scoped review-body GraphQL read to the existing credential-free gate fixture. */
 import { appendFileSync, readFileSync } from "node:fs";
 
+import { fetchUrl } from "./fetch-fixtures.ts";
 import type { ScriptedResponse } from "./gate-fixtures.ts";
 
 const previous = globalThis.fetch;
@@ -14,7 +15,7 @@ const record = (input: Parameters<typeof fetch>[0], init: RequestInit) => {
       headers: Object.fromEntries(new Headers(init.headers)),
       method: init.method ?? "GET",
       redirect: init.redirect ?? null,
-      url: String(input),
+      url: fetchUrl(input),
     })}\n`
   );
 };
@@ -22,7 +23,7 @@ const scopedFetch = (
   input: Parameters<typeof fetch>[0],
   init: RequestInit = {}
 ): Promise<Response> => {
-  const url = new URL(String(input));
+  const url = new URL(fetchUrl(input));
   const query =
     typeof init?.body === "string"
       ? (JSON.parse(init.body) as { query?: string }).query

@@ -4,6 +4,7 @@ import { digest } from "../src/check-config.ts";
 import { collectBuildkiteReceipt } from "../src/collect-buildkite-receipt.ts";
 import { receipt } from "./check-fixtures.ts";
 import { BASE, HEAD, REPOSITORY } from "./evidence-fixtures.ts";
+import { fetchUrl } from "./fetch-fixtures.ts";
 
 const uuid = (digit: number) => `00000000-0000-4000-8000-00000000000${digit}`;
 const observed = receipt();
@@ -101,7 +102,7 @@ const transport = (scenario: Scenario = {}) => {
   let builds = 0;
   const request = (async (url, init) => {
     await Promise.resolve();
-    const target = String(url);
+    const target = fetchUrl(url);
     calls.push({
       authorization: new Headers(init?.headers).get("Authorization"),
       redirect: init?.redirect,

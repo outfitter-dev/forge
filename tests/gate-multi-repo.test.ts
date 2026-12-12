@@ -13,6 +13,7 @@ import {
 } from "../src/gate-service/repositories.ts";
 import worker from "../src/gate-service/worker-handler.ts";
 import type { WorkerGateEnv } from "../src/gate-service/worker-handler.ts";
+import { textBody } from "./fetch-fixtures.ts";
 import {
   MULTI_REPO_BASE as BASE,
   MULTI_REPO_HEAD as HEAD,
@@ -109,7 +110,7 @@ const createRepoFetch = (options: {
         `/app/installations/${options.installationId}/access_tokens`
       )
     ) {
-      options.tokenRequests.push(JSON.parse(String(init?.body ?? "{}")));
+      options.tokenRequests.push(JSON.parse(textBody(init?.body ?? "{}")));
       return Promise.resolve(
         Response.json({ token: options.token }, { status: 201 })
       );
@@ -159,7 +160,7 @@ const createRepoFetch = (options: {
       return Promise.resolve(Response.json([]));
     }
     if (input.endsWith("/graphql")) {
-      const body = String(init?.body ?? "");
+      const body = textBody(init?.body ?? "");
       if (body.includes("mergeQueue")) {
         return Promise.resolve(
           Response.json({
@@ -193,7 +194,7 @@ const createRepoFetch = (options: {
     }
     if (input.endsWith(`/repos/${options.repository}/check-runs`)) {
       options.checkRunUrls.push(input);
-      const payload: unknown = JSON.parse(String(init?.body ?? "{}"));
+      const payload: unknown = JSON.parse(textBody(init?.body ?? "{}"));
       if (
         options.checkRunPayloads !== undefined &&
         typeof payload === "object" &&
@@ -524,7 +525,7 @@ describe("multi-repository routing and coordinator isolation", () => {
         }
         postedUrls.push(input);
         postedPayloads.push(
-          JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>
+          JSON.parse(textBody(init?.body ?? "{}")) as Record<string, unknown>
         );
         return Promise.resolve(Response.json({ id: 888_001 }, { status: 201 }));
       }

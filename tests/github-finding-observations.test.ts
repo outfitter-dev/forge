@@ -7,6 +7,7 @@ import {
 } from "../src/github-finding-observations.ts";
 import type { PullRequestFindingReads } from "../src/github-finding-observations.ts";
 import { githubPullRequestReads } from "../src/github-pull-request-reads.ts";
+import { textBody } from "./fetch-fixtures.ts";
 import {
   commentPageResponse,
   issueCommentResponse,
@@ -209,7 +210,7 @@ test("transport exposes separate scoped queries with variables and complete nest
   await input.scopedReviewThreads("cursor");
   await input.scopedReviews(null);
   await input.scopedThreadComments?.("T_1", "reply-cursor");
-  const body = JSON.parse(String(requests[0]?.init.body));
+  const body = JSON.parse(textBody(requests[0]?.init.body));
   expect(body.variables).toEqual({
     cursor: "cursor",
     name: "project",
@@ -220,10 +221,10 @@ test("transport exposes separate scoped queries with variables and complete nest
   expect(body.query).toContain("comments(first: 100)");
   expect(body.query).toContain("editor {");
   expect(body.query).toContain("isOutdated");
-  expect(JSON.parse(String(requests[1]?.init.body)).query).toContain(
+  expect(JSON.parse(textBody(requests[1]?.init.body)).query).toContain(
     "ForgeFindingReviews"
   );
-  const nested = JSON.parse(String(requests[2]?.init.body));
+  const nested = JSON.parse(textBody(requests[2]?.init.body));
   expect(nested.variables).toEqual({ cursor: "reply-cursor", threadId: "T_1" });
   expect(nested.query).toContain("ForgeFindingThreadComments");
   expect(nested.query).toContain("... on PullRequestReviewThread");
