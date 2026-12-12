@@ -8,6 +8,7 @@ import type {
   HumanReviewEvidence,
 } from "../src/index.ts";
 import { evaluateEvidence, GATE_NAMES } from "../src/index.ts";
+import { hasReason } from "./assertion-fixtures.ts";
 import { at, passingFacts, policy, subject } from "./evidence-fixtures.ts";
 
 const gate = (
@@ -62,16 +63,16 @@ test("missing and duplicate checks cannot hide a failed run", () => {
   facts.pullRequest.checks = facts.pullRequest.checks.filter(
     (item) => item.name !== "lint"
   );
-  expect(gate(facts, "lint")?.reasons).toContainEqual(
-    expect.objectContaining({ code: "missing-evidence" })
-  );
+  expect(
+    hasReason(gate(facts, "lint")?.reasons, { code: "missing-evidence" })
+  ).toBe(true);
   facts.pullRequest.checks.push(
     { ...at(passingFacts().pullRequest.checks), state: "failed" },
     at(passingFacts().pullRequest.checks)
   );
-  expect(gate(facts, "lint")?.reasons).toContainEqual(
-    expect.objectContaining({ code: "duplicate-evidence" })
-  );
+  expect(
+    hasReason(gate(facts, "lint")?.reasons, { code: "duplicate-evidence" })
+  ).toBe(true);
 });
 
 test.each(["headSha", "baseSha", "repository"] as const)(
@@ -80,9 +81,9 @@ test.each(["headSha", "baseSha", "repository"] as const)(
     const facts = passingFacts();
     at(facts.pullRequest.checks, 0).subject[key] =
       key === "repository" ? "other/project" : "e".repeat(40);
-    expect(gate(facts, "lint")?.reasons).toContainEqual(
-      expect.objectContaining({ code: "subject-mismatch" })
-    );
+    expect(
+      hasReason(gate(facts, "lint")?.reasons, { code: "subject-mismatch" })
+    ).toBe(true);
     expect(evaluateEvidence(facts, policy()).eligible).toBe(false);
   }
 );
@@ -149,13 +150,17 @@ test("missing and duplicate required agent review are blocked", () => {
   facts.pullRequest.agentReviews.push(
     structuredClone(at(facts.pullRequest.agentReviews, 0))
   );
-  expect(gate(facts, "agent-review")?.reasons).toContainEqual(
-    expect.objectContaining({ code: "duplicate-evidence" })
-  );
+  expect(
+    hasReason(gate(facts, "agent-review")?.reasons, {
+      code: "duplicate-evidence",
+    })
+  ).toBe(true);
   facts.pullRequest.agentReviews = [];
-  expect(gate(facts, "agent-review")?.reasons).toContainEqual(
-    expect.objectContaining({ code: "missing-evidence" })
-  );
+  expect(
+    hasReason(gate(facts, "agent-review")?.reasons, {
+      code: "missing-evidence",
+    })
+  ).toBe(true);
 });
 
 test("Devin is required only by explicit policy and needs findings, not a green status alone", () => {
@@ -184,9 +189,11 @@ test("Devin is required only by explicit policy and needs findings, not a green 
 test("assignment ledger remains required after current review requests disappear", () => {
   const facts = passingFacts();
   facts.pullRequest.assignments.recorded = false;
-  expect(gate(facts, "human-review")?.reasons).toContainEqual(
-    expect.objectContaining({ code: "assignments-unknown" })
-  );
+  expect(
+    hasReason(gate(facts, "human-review")?.reasons, {
+      code: "assignments-unknown",
+    })
+  ).toBe(true);
   facts.pullRequest.assignments = {
     recorded: true,
     requiredReviewers: ["reviewer"],
@@ -239,9 +246,11 @@ test("voluntary outstanding objections survive source changes and missing bindin
     facts.pullRequest.humanReviews = [
       { reviewer: "volunteer", state: "changes_requested", subject: binding },
     ];
-    expect(gate(facts, "human-review")?.reasons).toContainEqual(
-      expect.objectContaining({ code: "changes-requested" })
-    );
+    expect(
+      hasReason(gate(facts, "human-review")?.reasons, {
+        code: "changes-requested",
+      })
+    ).toBe(true);
     expect(evaluateEvidence(facts, policy()).eligible).toBe(false);
   }
 });
@@ -263,9 +272,11 @@ test("duplicate effective human reviews cannot hide an objection or approval req
     { reviewer: "volunteer", state: "approved", subject: subject() },
     { reviewer: "volunteer", state: "dismissed", subject: subject() },
   ];
-  expect(gate(facts, "human-review")?.reasons).toContainEqual(
-    expect.objectContaining({ code: "duplicate-evidence" })
-  );
+  expect(
+    hasReason(gate(facts, "human-review")?.reasons, {
+      code: "duplicate-evidence",
+    })
+  ).toBe(true);
 });
 
 test("unknown and failed deterministic landing facts block", () => {

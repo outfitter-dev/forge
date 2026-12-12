@@ -2,6 +2,7 @@ import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 
 import { parseReviewLedgerEntry } from "../src/review-ledger-entry.ts";
+import { hasFinding } from "./assertion-fixtures.ts";
 import {
   actor,
   cleanComment,
@@ -317,9 +318,12 @@ test("changing valid observations retain adverse evidence while completeness sta
   expect(ran.exitCode).toBe(1);
   expect(findings(ran).recorded).toBe(false);
   expect(gate(ran, "agent-review").codes).toContain("findings-unknown");
-  expect(storedFindings(ws).findings).toContainEqual(
-    expect.objectContaining({ id: "FINDING_THREAD_1", resolution: null })
-  );
+  expect(
+    hasFinding(storedFindings(ws).findings, {
+      id: "FINDING_THREAD_1",
+      resolution: null,
+    })
+  ).toBe(true);
 });
 
 test("new head and base preserve the original adverse entry", () => {

@@ -23,6 +23,7 @@ import {
   passingPrV2,
   policyV2,
 } from "./agent-review-fixtures.ts";
+import { hasReason } from "./assertion-fixtures.ts";
 import { at, provenance, subject } from "./evidence-fixtures.ts";
 
 const NEW_HEAD = "d".repeat(40);
@@ -158,12 +159,12 @@ const exhaustedFacts = () => {
 test("an exhausted ladder is a distinct blocked result needing outside disposition", () => {
   const result = blocked(exhaustedFacts(), "ladder-exhausted");
   expect(at(result.outcomes).disposition).toBe("needs_human");
-  expect(result.reasons).toContainEqual(
-    expect.objectContaining({
+  expect(
+    hasReason(result.reasons, {
       code: "ladder-exhausted",
       path: "facts.pullRequest.reviewLadder",
     })
-  );
+  ).toBe(true);
 });
 
 test("an ordinary human approval does not satisfy an exhausted ladder", () => {
@@ -295,11 +296,11 @@ test("a clean review does not clear another reviewer's unresolved finding", () =
     finding({ attemptId: "ladder-1/1", id: "T1", reviewer: HOSTED }),
   ];
   const result = blocked(facts, "blocking-findings");
-  expect(result.reasons).toEqual([
-    expect.objectContaining({
+  expect(result.reasons.map(({ code, path }) => ({ code, path }))).toEqual([
+    {
       code: "blocking-findings",
       path: "facts.pullRequest.reviewFindings.findings[0]",
-    }),
+    },
   ]);
   expect(at(result.outcomes)).toEqual({
     disposition: "blocked",
@@ -486,11 +487,11 @@ test("a reported finding missing from the ledger blocks", () => {
     withAttempts(localAttempt({ findingIds: ["F9"] })),
     "missing-evidence"
   );
-  expect(result.reasons).toContainEqual(
-    expect.objectContaining({
+  expect(
+    hasReason(result.reasons, {
       path: "facts.pullRequest.agentReviews[0].findingIds[0]",
     })
-  );
+  ).toBe(true);
 });
 
 test("an independent follow-up review explicitly resolves an earlier finding", () => {
@@ -512,11 +513,13 @@ test("a failed follow-up can resolve one finding while raising another", () => {
   ];
   const result = blocked(facts, "blocking-findings");
   expect(
-    result.reasons.filter((item) => item.path.includes("reviewFindings"))
+    result.reasons
+      .filter((item) => item.path.includes("reviewFindings"))
+      .map(({ path }) => ({ path }))
   ).toEqual([
-    expect.objectContaining({
+    {
       path: "facts.pullRequest.reviewFindings.findings[1]",
-    }),
+    },
   ]);
 });
 
@@ -635,12 +638,12 @@ test.each<[string, (facts: PullRequestFactsV2) => void]>([
   ];
   mutate(facts);
   const result = blocked(facts, "blocking-findings");
-  expect(result.reasons).toContainEqual(
-    expect.objectContaining({
+  expect(
+    hasReason(result.reasons, {
       code: "blocking-findings",
       path: "facts.pullRequest.reviewFindings.findings[0]",
     })
-  );
+  ).toBe(true);
 });
 
 test("a resolution goes stale when the head moves", () => {
@@ -682,10 +685,10 @@ test("the same native ID under two reviewers is two findings", () => {
     finding({ id: "1" }),
   ];
   const result = blocked(facts, "blocking-findings");
-  expect(result.reasons).toEqual([
-    expect.objectContaining({
+  expect(result.reasons.map(({ path }) => ({ path }))).toEqual([
+    {
       path: "facts.pullRequest.reviewFindings.findings[1]",
-    }),
+    },
   ]);
   // A follow-up by another reviewer may report its own unrelated "1".
   const unrelated = withAttempts(localAttempt({ findingIds: ["1"] }));

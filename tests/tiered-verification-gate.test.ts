@@ -12,6 +12,7 @@ import type {
   VerificationTierPolicy,
 } from "../src/index.ts";
 import { passingGroupV2, policyV2 } from "./agent-review-fixtures.ts";
+import { hasReason } from "./assertion-fixtures.ts";
 import { BASE, REPOSITORY } from "./evidence-fixtures.ts";
 import { gatePolicy, receipt, source } from "./gate-fixtures.ts";
 import {
@@ -92,12 +93,11 @@ test("forge gate blocks when a required PR tier receipt is missing", () => {
   const document = evaluated(ran);
   expect(document.eligible).toBe(false);
   expect(
-    document.evaluation.gates.find((g) => g.name === "test")?.reasons
-  ).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ code: "missing-evidence" }),
-    ])
-  );
+    hasReason(
+      document.evaluation.gates.find((g) => g.name === "test")?.reasons,
+      { code: "missing-evidence" }
+    )
+  ).toBe(true);
 });
 
 test("forge gate blocks when a required hermetic tier receives a non-hermetic receipt", () => {
@@ -123,12 +123,11 @@ test("forge gate blocks when a required hermetic tier receives a non-hermetic re
   const document = evaluated(ran);
   expect(document.eligible).toBe(false);
   expect(
-    document.evaluation.gates.find((g) => g.name === "test")?.reasons
-  ).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ code: "sandbox-not-hermetic" }),
-    ])
-  );
+    hasReason(
+      document.evaluation.gates.find((g) => g.name === "test")?.reasons,
+      { code: "sandbox-not-hermetic" }
+    )
+  ).toBe(true);
 });
 
 test("schemaVersion 1 gate policy rejects tieredChecks", () => {
@@ -145,11 +144,9 @@ test("schemaVersion 1 gate policy rejects tieredChecks", () => {
     })
   );
   expect(ran.exitCode).toBe(2);
-  expect(issues(ran)).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ path: "gatePolicy.tieredChecks" }),
-    ])
-  );
+  expect(
+    issues(ran).some((issue) => issue.path === "gatePolicy.tieredChecks")
+  ).toBe(true);
 });
 
 test("normalizeTieredCheckReceipts supports merge_group candidate evaluation and blocks revision mismatches", () => {
@@ -219,11 +216,11 @@ test("normalizeTieredCheckReceipts supports merge_group candidate evaluation and
   expect(staleResult.status).toBe("evaluated");
   if (staleResult.status === "evaluated") {
     expect(staleResult.eligible).toBe(false);
-    expect(staleResult.gates.find((g) => g.name === "test")?.reasons).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ code: "subject-mismatch" }),
-      ])
-    );
+    expect(
+      hasReason(staleResult.gates.find((g) => g.name === "test")?.reasons, {
+        code: "subject-mismatch",
+      })
+    ).toBe(true);
   }
 });
 

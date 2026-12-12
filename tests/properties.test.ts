@@ -13,6 +13,7 @@ import {
   readReviewLedger,
   replaceReviewLedger,
 } from "../src/index.ts";
+import { hasReason } from "./assertion-fixtures.ts";
 import { at, passingFacts, policy } from "./evidence-fixtures.ts";
 
 const NON_PASSING_STATES: readonly CheckState[] = [
@@ -97,8 +98,8 @@ describe("pure evidence evaluator properties", () => {
           expect(result.eligible).toBe(false);
           const gate = result.gates.find((item) => item.name === target.name);
           expect(gate?.conclusion).toBe("failure");
-          expect(gate?.reasons).toContainEqual(
-            expect.objectContaining({ code: "subject-mismatch" })
+          expect(hasReason(gate?.reasons, { code: "subject-mismatch" })).toBe(
+            true
           );
         }
       ),

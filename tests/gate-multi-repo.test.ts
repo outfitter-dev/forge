@@ -13,6 +13,7 @@ import {
 } from "../src/gate-service/repositories.ts";
 import worker from "../src/gate-service/worker-handler.ts";
 import type { WorkerGateEnv } from "../src/gate-service/worker-handler.ts";
+import { hasLog } from "./assertion-fixtures.ts";
 import { textBody } from "./fetch-fixtures.ts";
 import {
   MULTI_REPO_BASE as BASE,
@@ -733,12 +734,12 @@ describe("multi-repository routing and coordinator isolation", () => {
     await coordinator.drain();
     expect(alarmAt).toBe(NOW + 5000);
     expect(fetchCalls).toBe(0);
-    expect(coordLogs).toContainEqual(
-      expect.objectContaining({
+    expect(
+      hasLog(coordLogs, {
         event: "gate.coordinator-retry",
         repository: "outfitter-dev/climb",
       })
-    );
+    ).toBe(true);
   });
 
   test("legacy state (repository undefined, generation > 0) rejects cross-repo receive and honors explicit disablement", async () => {

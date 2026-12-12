@@ -11,6 +11,7 @@ import {
   passingPrV2,
   policyV2,
 } from "./agent-review-fixtures.ts";
+import { hasReason } from "./assertion-fixtures.ts";
 import { receipt, source } from "./check-fixtures.ts";
 import {
   at,
@@ -66,12 +67,12 @@ test("fresh integration checks cannot refresh old-base independent PR admissions
       const decision = result.gates.find((gate) => gate.name === name);
       expect(decision?.conclusion).toBe("failure");
       for (const index of [0, 1]) {
-        expect(decision?.reasons).toContainEqual(
-          expect.objectContaining({
+        expect(
+          hasReason(decision?.reasons, {
             code: "subject-mismatch",
             path: `facts.admissions[${index}].subject.baseSha`,
           })
-        );
+        ).toBe(true);
       }
     }
   }
@@ -104,8 +105,11 @@ test("a voluntary objection remains blocking in a freshly qualified candidate", 
   expect(result.eligible).toBe(false);
   if (result.status === "evaluated") {
     expect(
-      result.gates.find((gate) => gate.name === "human-review")?.reasons
-    ).toContainEqual(expect.objectContaining({ code: "changes-requested" }));
+      hasReason(
+        result.gates.find((gate) => gate.name === "human-review")?.reasons,
+        { code: "changes-requested" }
+      )
+    ).toBe(true);
   }
 });
 
@@ -209,12 +213,12 @@ test("a lower-only candidate qualifies while a failing upper admission blocks th
   const fullStack = stackCandidate(STACK_CANDIDATE, BASE, lower, upper);
 
   expect(evaluateEvidence(lowerOnly, stackPolicy).eligible).toBe(true);
-  expect(expectBlockedDespitePassingIntegration(fullStack)).toContainEqual(
-    expect.objectContaining({
+  expect(
+    hasReason(expectBlockedDespitePassingIntegration(fullStack), {
       code: "check-not-passed",
       path: "facts.admissions[1].checks[1].state",
     })
-  );
+  ).toBe(true);
 });
 
 test.each([
@@ -243,19 +247,19 @@ test.each([
       admissions: [{ ...currentUpper, checks: oldUpper.checks }],
     };
     const mismatches = expectBlockedDespitePassingIntegration(stale);
-    expect(mismatches).toContainEqual(
-      expect.objectContaining({
+    expect(
+      hasReason(mismatches, {
         code: "subject-mismatch",
         path: "facts.admissions[0].checks[1].subject.baseSha",
       })
-    );
+    ).toBe(true);
     if (headSha !== UPPER_HEAD) {
-      expect(mismatches).toContainEqual(
-        expect.objectContaining({
+      expect(
+        hasReason(mismatches, {
           code: "subject-mismatch",
           path: "facts.admissions[0].checks[1].subject.headSha",
         })
-      );
+      ).toBe(true);
     }
     expect(evaluateEvidence(refreshed, stackPolicy).eligible).toBe(true);
   }

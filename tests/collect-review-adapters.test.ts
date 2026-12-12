@@ -4,6 +4,7 @@ import { collectPullRequest } from "../src/collect-pull-request.ts";
 import { evaluateEvidence } from "../src/evaluate-evidence.ts";
 import { gateReviewEvidence } from "../src/gate-review-evidence.ts";
 import { passingFactsV2, policyV2 } from "./agent-review-fixtures.ts";
+import { hasFinding, hasReason } from "./assertion-fixtures.ts";
 import {
   comment,
   pass,
@@ -80,17 +81,20 @@ test("a later adverse verdict with no detailed findings blocks an earlier clean 
     ["passed", true],
     ["failed", false],
   ]);
-  expect(result.reviewFindings.findings).toContainEqual(
-    expect.objectContaining({
+  expect(
+    hasFinding(result.reviewFindings.findings, {
       kind: "adverse-review",
       resolution: null,
       reviewer: "local-cli",
     })
-  );
+  ).toBe(true);
   expect(evaluation.eligible).toBe(false);
   expect(
-    evaluation.gates.find((item) => item.name === "agent-review")?.reasons
-  ).toContainEqual(expect.objectContaining({ code: "blocking-findings" }));
+    hasReason(
+      evaluation.gates.find((item) => item.name === "agent-review")?.reasons,
+      { code: "blocking-findings" }
+    )
+  ).toBe(true);
 });
 
 test("a later unreadable source leaves global history unknown even after a clean review", async () => {
@@ -214,13 +218,13 @@ test("stable native thread findings persist even when the adapter's extra source
   );
   expect(result.status).toBe("collected");
   if (result.status === "collected") {
-    expect(result.ledger.reviewFindings.findings).toContainEqual(
-      expect.objectContaining({
+    expect(
+      hasFinding(result.ledger.reviewFindings.findings, {
         id: "T1",
         resolution: null,
         reviewer: "hosted-bot",
       })
-    );
+    ).toBe(true);
     expect(result.ledger.reviewFindings.recorded).toBe(false);
   }
 });
@@ -245,13 +249,13 @@ test("an adverse report from either changed source pass survives a later stable 
   if (initial.status !== "collected") {
     return;
   }
-  expect(initial.ledger.reviewFindings.findings).toContainEqual(
-    expect.objectContaining({
+  expect(
+    hasFinding(initial.ledger.reviewFindings.findings, {
       kind: "adverse-review",
       resolution: null,
       reviewer: "hosted-bot",
     })
-  );
+  ).toBe(true);
   const next = await collectPullRequest(
     { ...configuredRequest(), ledger: initial.ledger },
     scripted().reads,

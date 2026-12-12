@@ -3,6 +3,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { GateCoordinator } from "../src/gate-service/coordinator.ts";
 import type { CoordinatorState } from "../src/gate-service/coordinator.ts";
 import worker from "../src/gate-service/worker-handler.ts";
+import { hasLog } from "./assertion-fixtures.ts";
 import {
   MULTI_REPO_HEAD as HEAD,
   MULTI_REPO_NOW as NOW,
@@ -53,12 +54,12 @@ describe("GateCoordinator storage failure recovery", () => {
     expect(coordinator.drain()).rejects.toThrow(
       "transient sqlite read failure"
     );
-    expect(logs).toContainEqual(
-      expect.objectContaining({
+    expect(
+      hasLog(logs, {
         event: "gate.coordinator-storage-failed",
         repository: "outfitter-dev/climb",
       })
-    );
+    ).toBe(true);
 
     // Next drain recovers cleanly instead of short-circuiting on a rejected tail.
     shouldThrowOnRead = false;
@@ -106,12 +107,12 @@ describe("GateCoordinator storage failure recovery", () => {
     expect(coordinator.drain()).rejects.toThrow(
       "storage unavailable on first drain"
     );
-    expect(logs).toContainEqual(
-      expect.objectContaining({
+    expect(
+      hasLog(logs, {
         event: "gate.coordinator-storage-failed",
         repository: "outfitter-dev/climb",
       })
-    );
+    ).toBe(true);
   });
 
   test("logs dispatched repository on gate.dispatch-failed in worker.fetch", async () => {
@@ -146,12 +147,12 @@ describe("GateCoordinator storage failure recovery", () => {
       const parsed = captured.map(
         (entry) => JSON.parse(entry) as Record<string, unknown>
       );
-      expect(parsed).toContainEqual(
-        expect.objectContaining({
+      expect(
+        hasLog(parsed, {
           event: "gate.dispatch-failed",
           repository: "outfitter-dev/climb",
         })
-      );
+      ).toBe(true);
     } finally {
       logSpy.mockRestore();
     }

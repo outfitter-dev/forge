@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { evaluateEvidence } from "../src/index.ts";
+import { hasReason } from "./assertion-fixtures.ts";
 import {
   at,
   passingGroup,
@@ -20,13 +21,14 @@ test("merge group requires both candidate integration and member admission evide
       "success"
     );
     expect(
-      result.gates.find((item) => item.name === "mergeability")?.reasons
-    ).toContainEqual(
-      expect.objectContaining({
-        code: "check-not-passed",
-        path: "facts.admissions[0].checks[1].state",
-      })
-    );
+      hasReason(
+        result.gates.find((item) => item.name === "mergeability")?.reasons,
+        {
+          code: "check-not-passed",
+          path: "facts.admissions[0].checks[1].state",
+        }
+      )
+    ).toBe(true);
   }
 });
 
@@ -48,13 +50,11 @@ test("PR checks cannot substitute for candidate checks, even at identical head/b
   expect(result.eligible).toBe(false);
   if (result.status === "evaluated") {
     expect(
-      result.gates.find((item) => item.name === "lint")?.reasons
-    ).toContainEqual(
-      expect.objectContaining({
+      hasReason(result.gates.find((item) => item.name === "lint")?.reasons, {
         code: "subject-mismatch",
         path: "facts.candidate.checks[0].subject.kind",
       })
-    );
+    ).toBe(true);
   }
 });
 
@@ -89,10 +89,10 @@ test("missing, extra, and duplicate membership cannot be accepted", () => {
     if (result.status === "evaluated") {
       for (const name of ["agent-review", "human-review", "mergeability"]) {
         expect(
-          result.gates.find((item) => item.name === name)?.reasons
-        ).toContainEqual(
-          expect.objectContaining({ code: "membership-mismatch" })
-        );
+          hasReason(result.gates.find((item) => item.name === name)?.reasons, {
+            code: "membership-mismatch",
+          })
+        ).toBe(true);
       }
     }
   }
@@ -115,12 +115,12 @@ test.each(["headSha", "baseSha", "repository"] as const)(
       for (const name of ["agent-review", "human-review", "mergeability"]) {
         const decision = result.gates.find((item) => item.name === name);
         expect(decision?.conclusion).toBe("failure");
-        expect(decision?.reasons).toContainEqual(
-          expect.objectContaining({
+        expect(
+          hasReason(decision?.reasons, {
             code: "subject-mismatch",
             path: `facts.admissions[0].subject.${key}`,
           })
-        );
+        ).toBe(true);
       }
       for (const name of ["lint", "test", "build"]) {
         expect(
