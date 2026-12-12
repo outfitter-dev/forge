@@ -200,8 +200,8 @@ describe("strict release version/channel assessment", () => {
   });
 });
 
-const sparse = Array.from({ length: 1 });
-delete sparse[0];
+const sparse: unknown[] = [];
+sparse.length = 1;
 test.each([
   null,
   {},

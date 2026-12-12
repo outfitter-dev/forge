@@ -20,8 +20,8 @@ const unsafeEvidence = (value: unknown) =>
   value as GeneratedReleaseDiffEvidence;
 
 const sparseList = () => {
-  const values = Array.from({ length: 1 });
-  delete values[0];
+  const values: unknown[] = [];
+  values.length = 1;
   return values;
 };
 

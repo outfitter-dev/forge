@@ -157,8 +157,8 @@ test.each(["checks", "command", "toolchains"])(
     if (first === undefined) {
       throw new Error("Missing fixture check");
     }
-    const sparse = Array.from({ length: 1 });
-    delete sparse[0];
+    const sparse: unknown[] = [];
+    sparse.length = 1;
     const input =
       field === "checks"
         ? { ...value, checks: sparse }
