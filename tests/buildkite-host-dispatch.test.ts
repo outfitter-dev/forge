@@ -93,7 +93,7 @@ beforeAll(async () => {
   host = path.join(root, "host");
   install = path.join(root, "install");
   await Promise.all([mkdir(host), mkdir(install)]);
-  config = path.join(host, "config.json");
+  config = path.join(host, "config 🛠️.json");
   const [agent, bun, verifier] = ["buildkite-agent", "bun", "verify"].map(
     (name) => path.join(host, name)
   ) as [string, string, string];
@@ -434,6 +434,15 @@ test("refuses verbose fetch before invoking any command", async () => {
   ).toBe("Forge host job inputs are invalid.");
   expect(calls).toEqual([]);
 });
+
+test.each(["\0", "\n", "\u001F", ":"])(
+  "refuses %j in the host configuration path before reading it",
+  async (suffix) => {
+    expect(
+      await buildkiteHostDispatch([`${config}${suffix}`], jobEnvironment)
+    ).toBe("Forge requires an absolute host configuration path.");
+  }
+);
 
 test("refuses a protected verifier path that resolves into the install", async () => {
   const verifier = path.join(host, "linked-verifier");

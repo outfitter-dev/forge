@@ -81,7 +81,6 @@ export default defineConfig({
     "typescript/no-array-delete": "off",
     "typescript/no-base-to-string": "off",
     "typescript/no-confusing-void-expression": "off",
-    "typescript/no-misused-spread": "off",
     "typescript/no-unnecessary-boolean-literal-compare": "off",
     "typescript/no-unnecessary-type-arguments": "off",
     "typescript/no-unnecessary-type-assertion": "off",
