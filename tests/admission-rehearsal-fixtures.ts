@@ -119,10 +119,21 @@ export const rehearsal = (
 
 export const rawPull = (o: AdmissionObservation) =>
   o.pullRequest as Record<string, unknown>;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const firstRecord = (value: unknown, name: string): Record<string, unknown> => {
+  const first: unknown = Array.isArray(value) ? value[0] : undefined;
+  if (!isRecord(first)) {
+    throw new Error(`fixture ${name} capture absent`);
+  }
+  return first;
+};
+
 export const rawCheck = (o: AdmissionObservation) =>
-  (o.checkRuns as Record<string, unknown>[])[0] as Record<string, unknown>;
+  firstRecord(o.checkRuns, "check run");
 export const rawStatus = (o: AdmissionObservation) =>
-  (o.statuses as Record<string, unknown>[])[0] as Record<string, unknown>;
+  firstRecord(o.statuses, "status");
 export const threadPull = (o: AdmissionObservation) => {
   if (o.threads === null) {
     throw new Error("fixture thread capture absent");
