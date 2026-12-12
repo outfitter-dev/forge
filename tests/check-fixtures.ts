@@ -90,10 +90,13 @@ const getDefaultTemplate = (): string => {
   writeFileSync(path.join(root, "input.txt"), "original\n");
   configure(root, [process.execPath, "-e", "process.exit(0)"]);
   gitFixture(root, "add", ".");
+  // Detached maintenance can remove its lock while cpSync copies the template.
   gitFixture(
     root,
     "-c",
     "core.hooksPath=/dev/null",
+    "-c",
+    "maintenance.auto=false",
     "commit",
     "-qm",
     "fixture"
