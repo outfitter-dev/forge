@@ -3,7 +3,7 @@ import { realpathSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { qualifyBuildkiteGateReceipt } from "../src/buildkite-gate-receipt.ts";
-import { VERIFICATION_GATES } from "../src/index.ts";
+import { parseReviewLedgerEntry, VERIFICATION_GATES } from "../src/index.ts";
 import {
   collectCapturedGateReceipt,
   collectCapturedProject,
@@ -42,7 +42,12 @@ const gateRun = (
     `outfitter-dev+forge+${PULL_REQUEST}.json`
   );
   seedLedger(ws);
-  const initial = JSON.parse(ledgerText(ws));
+  const initial = structuredClone(
+    parseReviewLedgerEntry(JSON.parse(ledgerText(ws)))
+  );
+  if (initial.observedRevision === null) {
+    throw new Error("Expected a seeded observed revision");
+  }
   initial.observedRevision = {
     ...initial.observedRevision,
     baseSha: input.admission.base,

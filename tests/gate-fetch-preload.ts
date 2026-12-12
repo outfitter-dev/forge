@@ -17,16 +17,47 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { isRecord } from "../src/github-response.ts";
 import type { GateScript, ScriptedPass } from "./gate-fixtures.ts";
+import { jsonRecord, jsonValue } from "./json-fixtures.ts";
 
 const ORIGIN = "https://api.github.com";
+
+const isScriptedResponse = (
+  value: unknown
+): value is ScriptedPass["pullRequest"] =>
+  isRecord(value) &&
+  "body" in value &&
+  (value.date === undefined || typeof value.date === "string") &&
+  (value.redirected === undefined || typeof value.redirected === "boolean") &&
+  (value.status === undefined || typeof value.status === "number");
+
+const isGateScript = (value: unknown): value is GateScript =>
+  isRecord(value) &&
+  Array.isArray(value.passes) &&
+  value.passes.every(
+    (pass: unknown) =>
+      isRecord(pass) &&
+      (pass.comments === undefined || isScriptedResponse(pass.comments)) &&
+      isScriptedResponse(pass.pullRequest) &&
+      isScriptedResponse(pass.reviews) &&
+      isScriptedResponse(pass.threads) &&
+      isScriptedResponse(pass.timeline)
+  ) &&
+  (value.interference === undefined ||
+    (isRecord(value.interference) &&
+      typeof value.interference.file === "string" &&
+      typeof value.interference.text === "string"));
 
 const script = (): GateScript => {
   const file = process.env.FORGE_GATE_TEST_SCRIPT;
   if (file === undefined || file === "") {
     throw new TypeError("no script");
   }
-  const parsed: GateScript = JSON.parse(readFileSync(file, "utf-8"));
+  const parsed = jsonValue(readFileSync(file, "utf-8"));
+  if (!isGateScript(parsed)) {
+    throw new TypeError("invalid script");
+  }
   return parsed;
 };
 
@@ -39,8 +70,9 @@ const readOf = (url: URL, init: RequestInit): keyof ScriptedPass | null => {
     if (init.method !== "POST" || typeof init.body !== "string") {
       return null;
     }
-    const body: { query?: string } = JSON.parse(init.body);
-    return body.query?.includes("reviewThreads(") === true
+    const body = jsonRecord(init.body);
+    return typeof body.query === "string" &&
+      body.query.includes("reviewThreads(")
       ? "threads"
       : "comments";
   }

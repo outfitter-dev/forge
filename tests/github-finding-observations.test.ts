@@ -7,11 +7,22 @@ import {
 } from "../src/github-finding-observations.ts";
 import type { PullRequestFindingReads } from "../src/github-finding-observations.ts";
 import { githubPullRequestReads } from "../src/github-pull-request-reads.ts";
-import { textBody } from "./fetch-fixtures.ts";
 import {
   commentPageResponse,
   issueCommentResponse,
 } from "./github-fixtures.ts";
+import { jsonRecord } from "./json-fixtures.ts";
+
+const graphQLBody = (body: RequestInit["body"]) => {
+  if (typeof body !== "string") {
+    throw new TypeError("Expected a GraphQL request body");
+  }
+  const value = jsonRecord(body);
+  if (typeof value.query !== "string") {
+    throw new TypeError("Expected a GraphQL query");
+  }
+  return value;
+};
 
 const actor = { __typename: "Bot", databaseId: 42, login: "renamed-bot" };
 const report = (id = "R_1") => ({
@@ -210,7 +221,7 @@ test("transport exposes separate scoped queries with variables and complete nest
   await input.scopedReviewThreads("cursor");
   await input.scopedReviews(null);
   await input.scopedThreadComments?.("T_1", "reply-cursor");
-  const body = JSON.parse(textBody(requests[0]?.init.body));
+  const body = graphQLBody(requests[0]?.init.body);
   expect(body.variables).toEqual({
     cursor: "cursor",
     name: "project",
@@ -221,10 +232,10 @@ test("transport exposes separate scoped queries with variables and complete nest
   expect(body.query).toContain("comments(first: 100)");
   expect(body.query).toContain("editor {");
   expect(body.query).toContain("isOutdated");
-  expect(JSON.parse(textBody(requests[1]?.init.body)).query).toContain(
+  expect(graphQLBody(requests[1]?.init.body).query).toContain(
     "ForgeFindingReviews"
   );
-  const nested = JSON.parse(textBody(requests[2]?.init.body));
+  const nested = graphQLBody(requests[2]?.init.body);
   expect(nested.variables).toEqual({ cursor: "reply-cursor", threadId: "T_1" });
   expect(nested.query).toContain("ForgeFindingThreadComments");
   expect(nested.query).toContain("... on PullRequestReviewThread");

@@ -167,12 +167,13 @@ test("collects one current job's artifact, rereads the attempt and qualifies exa
     throw new Error("collection failed");
   }
   expect(output.receipt).toEqual(bytes);
-  expect(output.verification).toMatchObject({
-    checks: expect.arrayContaining([
-      expect.objectContaining({ state: "passed" }),
-    ]),
-    verified: true,
-  });
+  expect(output.verification.verified).toBe(true);
+  if (!output.verification.verified) {
+    throw new Error("Expected verified project evidence");
+  }
+  expect(
+    output.verification.checks.some((check) => check.state === "passed")
+  ).toBe(true);
   expect(calls.filter((call) => call.url.endsWith("/builds/42"))).toHaveLength(
     2
   );

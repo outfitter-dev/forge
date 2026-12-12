@@ -591,12 +591,16 @@ test("forge check --hermetic scrubs caller secrets, isolates TMPDIR/HOME, record
   expect(result.code).toBe(0);
   expect(result.receipt.outcome).toBe("passed");
   expect(result.receipt.durationMs).toBeGreaterThanOrEqual(0);
+  if (result.receipt.sandbox === undefined) {
+    throw new Error("Expected a hermetic sandbox receipt");
+  }
   expect(result.receipt.sandbox).toEqual({
-    envKeysDigest: expect.stringMatching(/^[\da-f]{64}$/u),
+    envKeysDigest: result.receipt.sandbox.envKeysDigest,
     isolatedTempRoot: true,
     mode: "hermetic",
     scrubbedEnv: true,
   });
+  expect(result.receipt.sandbox.envKeysDigest).toMatch(/^[\da-f]{64}$/u);
   expect(result.stdout).not.toContain("environment-secret-marker");
   const match = /SANDBOX_TMP=(?<tmpPath>[^\n]+)/u.exec(result.stderr);
   expect(match?.groups?.tmpPath).toBeTruthy();

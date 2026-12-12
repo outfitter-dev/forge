@@ -36,8 +36,8 @@ export const packageFile = (value: unknown): value is string =>
 export const uniqueStrings = (value: unknown): value is string[] =>
   Array.isArray(value) &&
   value.length <= 1000 &&
-  [...value].every(boundedText) &&
-  new Set(value).size === value.length;
+  Array.from(value, (item: unknown) => item).every(boundedText) &&
+  new Set(Array.from(value, (item: unknown) => item)).size === value.length;
 
 export const sha512Integrity = (value: unknown): value is string =>
   typeof value === "string" &&

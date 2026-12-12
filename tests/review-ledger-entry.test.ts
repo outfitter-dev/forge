@@ -23,6 +23,11 @@ import {
   teamResponse,
 } from "./github-fixtures.ts";
 
+const inherited = (prototype: object): unknown => {
+  const value: unknown = Object.create(prototype);
+  return value;
+};
+
 const SNAPSHOT_AT = "2026-01-01T00:00:00Z";
 const SUBMITTED_AT = "2026-01-01T00:10:00Z";
 /** Stands for content that must never reach an error message. It is one token. */
@@ -231,7 +236,7 @@ test.each([
   {
     name: "an object that only inherits its fields",
     path: "entry",
-    value: Object.create(entry()),
+    value: inherited(entry()),
   },
   {
     name: "an entry missing a field",

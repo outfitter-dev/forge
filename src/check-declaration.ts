@@ -29,7 +29,7 @@ const command = (value: unknown): string[] => {
   if (!Array.isArray(value) || value.length === 0 || value.length > 128) {
     return invalid();
   }
-  const args: unknown[] = [...value];
+  const args = Array.from(value, (arg: unknown) => arg);
   if (
     !args.every(
       (arg): arg is string =>
@@ -54,7 +54,7 @@ const requirements = (value: unknown): CheckRequirements => {
   ) {
     return invalid();
   }
-  const selected: unknown[] = [...names];
+  const selected = Array.from(names, (entry: unknown) => entry);
   if (
     selected.length > TOOLCHAIN_NAMES.length ||
     !selected.every(toolchain) ||

@@ -25,8 +25,13 @@ const branchRef = (value: unknown): value is string =>
   value.length > "refs/heads/".length;
 const sha = (value: unknown): value is string =>
   typeof value === "string" && /^[a-f0-9]{40}$/u.test(value);
-const list = <T>(value: unknown, valid: (item: T) => boolean): value is T[] =>
-  Array.isArray(value) && value.length <= 100 && [...value].every(valid);
+const list = <T>(
+  value: unknown,
+  valid: (item: unknown) => item is T
+): value is T[] =>
+  Array.isArray(value) &&
+  value.length <= 100 &&
+  Array.from(value, (item: unknown) => item).every(valid);
 const texts = (value: unknown): value is string[] =>
   list(value, text) && new Set(value).size === value.length;
 const state = (value: unknown) =>
@@ -70,7 +75,9 @@ export const validReleaseSubject = (value: ReleaseSubject): boolean =>
   sha(value.validatorSha) &&
   sri(value.artifactIntegrity);
 
-const validChannel = (value: ReleasePolicy["channels"][number]) =>
+const validChannel = (
+  value: unknown
+): value is ReleasePolicy["channels"][number] =>
   record(value) &&
   only(value, ["label", "tag", "autoAllowed"]) &&
   text(value.label) &&
@@ -86,7 +93,9 @@ const checkName = (value: unknown): value is string =>
   !value.includes("\n") &&
   !value.includes("\r") &&
   !value.includes(String.fromCodePoint(0));
-const ciIdentity = (value: ReleasePolicy["ciChecks"][number]) =>
+const ciIdentity = (
+  value: unknown
+): value is ReleasePolicy["ciChecks"][number] =>
   record(value) && checkName(value.name) && text(value.producer);
 const validPolicyChecks = (policy: ReleasePolicy) =>
   texts(policy.requiredChecks) &&
@@ -159,8 +168,12 @@ const validCi = (ci: ReleasePolicyEvidence["ci"]): boolean =>
     sha(ci.testedSha) &&
     list(
       ci.checks,
-      (check: NonNullable<ReleasePolicyEvidence["ci"]>["checks"][number]) =>
-        ciIdentity(check) &&
+      (
+        check: unknown
+      ): check is NonNullable<ReleasePolicyEvidence["ci"]>["checks"][number] =>
+        record(check) &&
+        checkName(check.name) &&
+        text(check.producer) &&
         only(check, ["name", "producer", "runId", "state"]) &&
         text(check.runId) &&
         state(check.state)
@@ -191,7 +204,7 @@ export const validReleaseEvidence = (value: ReleasePolicyEvidence): boolean =>
   ) &&
   list(
     value.checks,
-    (check: ReleasePolicyEvidence["checks"][number]) =>
+    (check: unknown): check is ReleasePolicyEvidence["checks"][number] =>
       record(check) &&
       only(check, ["id", "state"]) &&
       text(check.id) &&

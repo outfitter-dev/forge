@@ -21,10 +21,22 @@ export const boundedBytes = async (response: Response, limit: number) => {
   try {
     for (;;) {
       // oxlint-disable-next-line no-await-in-loop -- Stream bounds must be checked before reading the next chunk.
-      const { done, value } = await reader.read();
-      if (done) {
+      const result: unknown = await reader.read();
+      if (
+        typeof result !== "object" ||
+        result === null ||
+        !("done" in result) ||
+        !("value" in result)
+      ) {
+        return stop("read-unavailable");
+      }
+      if (result.done === true) {
         break;
       }
+      if (result.done !== false || !(result.value instanceof Uint8Array)) {
+        return stop("read-unavailable");
+      }
+      const { value } = result;
       length += value.byteLength;
       if (length > limit) {
         return stop("read-too-large");

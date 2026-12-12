@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 import path from "node:path";
 
+import { isRecord } from "../src/github-response.ts";
+import { jsonRecord } from "./json-fixtures.ts";
+
 const cli = path.resolve(import.meta.dir, "../src/forge-cli.ts");
 const head = "a".repeat(40);
 const base = "b".repeat(40);
@@ -16,12 +19,25 @@ const queues = [
 ];
 const run = (args: string[]) =>
   Bun.spawnSync([process.execPath, cli, "buildkite", ...args], { env: {} });
+const parsePipeline = (text: string) => {
+  const pipeline = jsonRecord(text);
+  if (
+    !Array.isArray(pipeline.steps) ||
+    !pipeline.steps.every(
+      (step) =>
+        isRecord(step) && typeof step.command === "string" && isRecord(step.env)
+    )
+  ) {
+    throw new TypeError("Expected a Buildkite pipeline");
+  }
+  return { steps: pipeline.steps };
+};
 
 test("emits a native two-lane graph without credentials or ambient configuration", () => {
   const child = run(["pipeline", ...queues]);
   expect(child.exitCode).toBe(0);
   expect(child.stderr.toString()).toBe("");
-  const pipeline = JSON.parse(child.stdout.toString());
+  const pipeline = parsePipeline(child.stdout.toString());
   expect(pipeline.steps).toHaveLength(2);
   expect(pipeline.steps[0]).toMatchObject({
     agents: { queue: "ci-project", role: "project" },
@@ -58,7 +74,9 @@ test("emits a native two-lane graph without credentials or ambient configuration
 });
 
 test("each command fails when the worker has no command hook", () => {
-  const pipeline = JSON.parse(run(["pipeline", ...queues]).stdout.toString());
+  const pipeline = parsePipeline(
+    run(["pipeline", ...queues]).stdout.toString()
+  );
   for (const step of pipeline.steps) {
     const child = Bun.spawnSync(["/bin/sh", "-c", step.command], { env: {} });
     expect(child.exitCode).toBe(1);

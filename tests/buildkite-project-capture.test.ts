@@ -17,6 +17,7 @@ import { digest } from "../src/check-config.ts";
 import { isRecord } from "../src/github-response.ts";
 import { configure, fixture, gitFixture } from "./check-fixtures.ts";
 import { compiledProjectCheck } from "./compiled-project-check.ts";
+import { jsonRecord } from "./json-fixtures.ts";
 
 const roots: string[] = [];
 const directory = () => {
@@ -160,7 +161,14 @@ test("operator CLI captures the fixed runner invocation and returns its record",
     { cwd: path.resolve(import.meta.dir, ".."), env: {} }
   );
   expect(child.exitCode).toBe(0);
-  const result = JSON.parse(child.stdout.toString());
+  const result = jsonRecord(child.stdout.toString());
+  if (
+    !isRecord(result.capture) ||
+    typeof result.capture.receiptSha256 !== "string" ||
+    typeof result.receiptFile !== "string"
+  ) {
+    throw new TypeError("Expected a captured project receipt");
+  }
   expect(result).toMatchObject({
     capture: { jobId, runnerExitCode: 0 },
     status: "captured",

@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import { VERIFICATION_GATES } from "../src/index.ts";
+import { parseReviewLedgerEntry, VERIFICATION_GATES } from "../src/index.ts";
 import { RELEASE_START_SYNOPSIS } from "../src/run-release-dispatch.ts";
 import { RELEASE_ISSUE_SYNOPSIS } from "../src/run-release-issue.ts";
 import { RELEASE_PUBLISH_CHECK_SYNOPSIS } from "../src/run-release-publish-check.ts";
@@ -495,7 +495,9 @@ test("invalid forge check arguments still print the forge check usage", () => {
 
 const seedFindings = (ws: Workspace, findings: unknown[], recorded = true) => {
   seedLedger(ws);
-  const ledger = JSON.parse(ledgerText(ws));
+  const ledger = structuredClone(
+    parseReviewLedgerEntry(JSON.parse(ledgerText(ws)))
+  );
   writeFileSync(
     ws.ledgerFile,
     JSON.stringify({ ...ledger, reviewFindings: { findings, recorded } })
