@@ -41,15 +41,15 @@ bun install --frozen-lockfile
 bun run forge check
 ```
 
-The check runs `rope check` over the whole repository (Oxlint with the Ropes lint preset, formatting, a type check, and rumdl and Lychee for Markdown), then strict types with `bun check --no-script`, then Bun tests. Lint and formatting use the [Ropes](https://github.com/outfitter-dev/ropes) 0.3.1 presets, which build on Ultracite with Markdown prose wrapping disabled. [Tooling qualification and editor guidance](docs/tooling.md) records the accepted Ranger reference, strict/config-file checks, and the decision to omit a separate editor TypeScript pin. Run `bun run format` to apply formatting. [Forge check](docs/forge-check.md) invokes the existing `bun run check` aggregate from explicit `forge.json` configuration and records local execution observations. CLI, direct hook qualification and CI use that same operation; receipts do not authenticate a producer or skip CI. [Verification evidence](docs/verification-evidence.md) is a separate pure operation that derives lint, test and build gate evidence from those receipts under a check mapping the trusted caller supplies. Hooks are configured without installation during dependency setup; activation requires checkout-owner coordination. No secrets or global machine setup are needed.
+The check runs `rope check` over the whole repository (Oxlint with the Ropes lint preset, formatting, a type check, and rumdl and Lychee for Markdown), then strict types with `bun check --no-script`, then Bun tests. Lint and formatting use the [Ropes](https://github.com/outfitter-dev/ropes) 0.3.1 presets, which build on Ultracite with Markdown prose wrapping disabled. [Tooling qualification and editor guidance](docs/tooling.md) records the accepted Ranger reference, strict/config-file checks, and the decision to omit a separate editor TypeScript pin. Run `bun run format` to apply formatting. [Forge check](docs/forge-check.md) invokes the existing `bun run check` aggregate from explicit `forge.json` configuration and records local execution observations. CLI, direct hook qualification and CI use that same operation; receipts do not authenticate a producer or skip CI. [Verification evidence](docs/verification-evidence.md) is a separate pure operation that derives lint, test and build gate evidence from those receipts under a check mapping the trusted caller supplies. Hooks are configured without installation during dependency setup; activation requires checkout-owner coordination. No secrets are needed; install the pinned Bun version and [Markdown tools](#markdown-tools) before running checks.
 
 ## Markdown tools
 
-Forge pins `@ropes/cli@0.3.1`. The blocking check includes Markdown, so it needs the rumdl and Lychee versions pinned in `mise.toml` and locked in `mise.lock`. Install them once per machine, and run the check with them on `PATH`:
+Forge pins `@ropes/cli@0.3.1`. The blocking check includes Markdown, so it needs the rumdl and Lychee versions pinned in `mise.toml` and locked in `mise.lock`. Install them once per machine with `mise install`; `bun run rope:check` (and therefore `bun run check`, `bun run forge check`, the pre-push hook, and Climb) resolves the mise-installed binaries onto `PATH` when they are not already present:
 
 ```sh
 mise install
-mise exec -- bun run check
+bun run check
 mise exec -- bun run rope explain docs/session-closeout.md
 ```
 
