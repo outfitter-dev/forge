@@ -1,5 +1,3 @@
-import path from "node:path";
-
 import { exitCodeOf } from "@ropes/core";
 import { renderHuman } from "@ropes/core/render";
 
@@ -18,21 +16,3 @@ export const markdownReport = (stdout: string, exitCode: number): string => {
   }
   return renderHuman(result, { verbose: true });
 };
-
-if (import.meta.main) {
-  try {
-    const child = Bun.spawnSync(
-      [process.execPath, "run", "ropes:markdown", "--json"],
-      {
-        cwd: path.join(import.meta.dir, ".."),
-        stderr: "inherit",
-        stdout: "pipe",
-      }
-    );
-    console.log(markdownReport(child.stdout.toString(), child.exitCode));
-    process.exitCode = child.exitCode;
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exitCode = 2;
-  }
-}

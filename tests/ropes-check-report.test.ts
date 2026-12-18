@@ -143,3 +143,43 @@ test("runs the original scan once with unchanged path arguments and JSON transpo
     rmSync(root, { force: true, recursive: true });
   }
 });
+
+test("resolves mise-installed rumdl and lychee onto PATH when missing", () => {
+  const root = mkdtempSync(path.join(tmpdir(), "forge-ropes-mise-"));
+  const miseBin = path.join(root, "mise-tools");
+  try {
+    symlinkSync(process.execPath, path.join(root, "bun"));
+    writeFileSync(
+      path.join(root, "mise"),
+      `#!/bin/bash\nprintf '%s\\n' "$@" >> "$MISE_ARGS"\nprintf '%s\\n' "${miseBin}"\n`
+    );
+    chmodSync(path.join(root, "mise"), 0o755);
+    writeFileSync(
+      path.join(root, "rope"),
+      `#!/bin/bash\nprintf '%s' "$PATH" > "$ROPE_PATH"\nprintf '%s' '${JSON.stringify(result())}'\n`
+    );
+    chmodSync(path.join(root, "rope"), 0o755);
+    const miseArgs = path.join(root, "mise-args");
+    const ropePath = path.join(root, "rope-path");
+    const child = Bun.spawnSync(
+      ["/bin/bash", path.join(import.meta.dir, "../scripts/rope-check.sh")],
+      {
+        env: {
+          ...process.env,
+          MISE_ARGS: miseArgs,
+          PATH: `${root}:/usr/bin:/bin`,
+          ROPE_PATH: ropePath,
+        },
+        stderr: "pipe",
+        stdout: "pipe",
+      }
+    );
+    expect(child.exitCode).toBe(0);
+    expect(readFileSync(miseArgs, "utf-8")).toBe(
+      `-C\n${path.resolve(import.meta.dir, "..")}\nbin-paths\nrumdl\nlychee\n`
+    );
+    expect(readFileSync(ropePath, "utf-8").split(":")).toContain(miseBin);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});

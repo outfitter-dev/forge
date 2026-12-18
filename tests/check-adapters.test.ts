@@ -98,7 +98,7 @@ test("package and the Buildkite check invoke the same CLI while retaining evalua
   expect(manifest.scripts.forge).toBe("bun src/forge-cli.ts");
   const step = readFileSync(path.join(source, "docs/gate-service.md"), "utf-8");
   expect(step).toContain(
-    "bun install --frozen-lockfile && bun run forge check && bun test tests/cli.test.ts"
+    "mise install --locked && bun install --frozen-lockfile && mise exec -- bun run forge check && bun test tests/cli.test.ts"
   );
   const workflow: unknown = Bun.YAML.parse(
     readFileSync(path.join(source, ".github/workflows/ci.yml"), "utf-8")
@@ -140,40 +140,33 @@ test("package and the Buildkite check invoke the same CLI while retaining evalua
   });
 });
 
-test("Markdown advice stays an advisory Actions job", () => {
+test("the blocking check covers Markdown and CI installs its tools", () => {
   const workflow: unknown = Bun.YAML.parse(
     readFileSync(path.join(source, ".github/workflows/ci.yml"), "utf-8")
   );
-  expect(manifest.scripts.check).not.toContain("ropes");
-  const blocking = manifest.scripts["rope:check"]?.split(" ") ?? [];
-  expect(blocking.slice(0, 2)).toEqual(["bash", "scripts/rope-check.sh"]);
-  expect(blocking.filter((entry) => /\.md$|^docs\b|^\.$/u.test(entry))).toEqual(
-    []
-  );
-  expect(manifest.scripts["ropes:markdown"]).toBe("rope check --strict");
-  expect(manifest.scripts["ropes:markdown:report"]).toBe(
-    "bun src/ropes-markdown-report.ts"
-  );
-  if (
-    !isRecord(workflow) ||
-    !isRecord(workflow.jobs) ||
-    !isRecord(workflow.jobs["ropes-markdown"])
-  ) {
-    throw new TypeError("Expected the Ropes Markdown workflow");
+  expect(manifest.scripts.check).toBe("bun run rope:check && bun run test");
+  expect(manifest.scripts["rope:check"]).toBe("bash scripts/rope-check.sh");
+  expect(manifest.scripts["ropes:markdown"]).toBeUndefined();
+  if (!isRecord(workflow) || !isRecord(workflow.jobs)) {
+    throw new TypeError("Expected the CI workflow jobs");
   }
-  const markdown = workflow.jobs["ropes-markdown"];
-  expect(markdown["continue-on-error"]).toBe(true);
-  expect(markdown.needs).toBeUndefined();
-  expect(
-    Array.isArray(markdown.steps) &&
-      markdown.steps.some(
-        (step: unknown) =>
-          isRecord(step) &&
-          step["continue-on-error"] === true &&
-          step.id === "markdown" &&
-          step.run === "bun run ropes:markdown:report"
-      )
-  ).toBe(true);
+  expect(workflow.jobs["ropes-markdown"]).toBeUndefined();
+  const forkCheck = workflow.jobs["fork-check"];
+  if (!isRecord(forkCheck) || !Array.isArray(forkCheck.steps)) {
+    throw new TypeError("Expected the fork check job");
+  }
+  const steps: unknown[] = forkCheck.steps;
+  const mise = steps.findIndex(
+    (step) =>
+      isRecord(step) &&
+      typeof step.uses === "string" &&
+      step.uses.startsWith("jdx/mise-action@")
+  );
+  const check = steps.findIndex(
+    (step) => isRecord(step) && step.run === "bun run forge check"
+  );
+  expect(mise).toBeGreaterThanOrEqual(0);
+  expect(check).toBeGreaterThan(mise);
 });
 
 test("Ropes keeps local link checks on the dated session closeout", () => {
@@ -281,19 +274,14 @@ test.each([
   }
 );
 
-test("the blocking Ropes check plans the shipped canary, workflows and root configs", () => {
-  const selected = (manifest.scripts["rope:check"] ?? "").split(" ").slice(2);
+test("the blocking Ropes check plans the shipped canary, workflows, root configs and Markdown", () => {
   const representative = [
     "canary/index.js",
     ".github/workflows/ci.yml",
     "climb.toml",
     "lefthook.yml",
+    "README.md",
   ];
-  for (const file of representative) {
-    expect(
-      selected.some((entry) => file === entry || file.startsWith(`${entry}/`))
-    ).toBe(true);
-  }
   const explained = Bun.spawnSync(
     ["bunx", "--no-install", "rope", "explain", "--json", ...representative],
     { cwd: source }

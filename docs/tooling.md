@@ -11,13 +11,13 @@ bun run check
 
 | Command | Responsibility |
 | --- | --- |
-| `bun run rope:check` | `rope check` over the code, JSON and config paths: Oxlint with the Ropes lint preset, Bun's formatter and Bun's type check. Any finding or incomplete step fails the gate. |
+| `bun run rope:check` | `rope check` over the whole repository: Oxlint with the Ropes lint preset, Bun's formatter, Bun's type check, and rumdl and Lychee for Markdown. Any finding or incomplete step fails the gate. |
 | `bun run typecheck` | `bun check --no-script`; native checking of the whole tsconfig project. |
 | `bun run test` | Offline Bun tests; an empty suite is not allowed. |
 | `bun run check` | `rope:check`, native typechecking, then tests. |
-| `bun run format` | `rope fix` over the same paths. |
+| `bun run format` | `rope fix` over the whole repository. |
 
-`rope:check` names its paths and leaves Markdown out. Markdown needs rumdl and Lychee, which the CI `check` job and the Buildkite project lane do not install, so it stays in the [advisory Markdown job](../README.md#advisory-markdown-check), which runs `rope check --strict` over everything, Markdown formatting included.
+Markdown is part of the blocking check ([FOR-99](https://linear.app/outfitter/issue/FOR-99)). It needs rumdl and Lychee from `mise.toml`, locked with checksums in `mise.lock`; see [Markdown tools](../README.md#markdown-tools). A missing tool makes `rope check` exit 2, so the gate fails as incomplete rather than skipping Markdown. The Buildkite `forge-check` step and the fork-only Actions job install them with mise.
 
 `--no-script` explicitly selects Bun's typechecker even though `package.json` also defines an aggregate `check` script. Use the explicit typecheck command for typechecking alone; do not replace it with an ambiguous bare `bun check`. See [Bun's check-script behavior](https://github.com/oven-sh/bun/blob/main/docs/runtime/check.mdx#if-packagejson-has-a-check-script).
 

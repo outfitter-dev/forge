@@ -9,16 +9,14 @@
     "bootstrap": "bash scripts/bootstrap.sh",
     "precheck": "test -d node_modules || ./scripts/bootstrap.sh",
     "check": "bun run rope:check && bun run test",
-    "rope:check": "bash scripts/rope-check.sh src tests qualification scripts release examples canary/index.js canary/package.json .github .codex .ropes forge.json forge-gate.json knip.json package.json tsconfig.json oxlint.config.ts oxfmt.config.ts lefthook.yml climb.toml ropes.toml mise.toml vite.config.ts cloudflare.config.ts",
+    "rope:check": "bash scripts/rope-check.sh",
     "evaluate": "bun src/cli.ts",
-    "format": "rope fix src tests qualification scripts release examples canary/index.js canary/package.json .github .codex .ropes forge.json forge-gate.json knip.json package.json tsconfig.json oxlint.config.ts oxfmt.config.ts lefthook.yml climb.toml ropes.toml mise.toml vite.config.ts cloudflare.config.ts",
+    "format": "rope fix",
     "typecheck": "bun check --no-script",
     "test": "bun scripts/run-tests.ts",
     "forge": "bun src/forge-cli.ts",
     "check:hook": "lefthook run pre-push --no-auto-install --force",
-    "qualify:climb": "bun qualification/climb-consumer.ts",
-    "ropes:markdown": "rope check --strict",
-    "ropes:markdown:report": "bun src/ropes-markdown-report.ts"
+    "qualify:climb": "bun qualification/climb-consumer.ts"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.0-rc.10",
