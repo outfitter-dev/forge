@@ -23,7 +23,8 @@
     "qualification/climb-*.ts",
     "qualification/release-dependency.ts",
     "qualification/linux-shadow/**/*.ts",
-    "qualification/admission/**/*.ts"
+    "qualification/admission/**/*.ts",
+    "qualification/parks-release/**/*.ts"
   ],
   "exclude": ["node_modules", "dist"]
 }
