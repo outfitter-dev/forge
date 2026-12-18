@@ -51,12 +51,13 @@ Each step below needs an owner's sign-in. Do them in this order, because the Wor
          set -euo pipefail
          export BUN_INSTALL=/opt/bun
          curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
+         curl -fsSL https://mise.run | MISE_INSTALL_PATH=/usr/local/bin/mise MISE_VERSION=v2026.11.10 sh
          id forge >/dev/null 2>&1 || useradd --create-home --shell /bin/bash forge
          chown -R forge:forge .
-         runuser -u forge -- env HOME=/home/forge PATH="/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash -euo pipefail -c 'bun install --frozen-lockfile && bun run forge check && bun test tests/cli.test.ts'
+         runuser -u forge -- env HOME=/home/forge PATH="/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash -euo pipefail -c 'mise trust --yes && mise install --locked && bun install --frozen-lockfile && mise exec -- bun run forge check && bun test tests/cli.test.ts'
    ```
 
-   Hosted agents run jobs as root, and Forge's project-check tests refuse root, so the step installs Bun to a shared path and runs the check as an unprivileged `forge` user, as GitHub Actions does. Buildkite interpolates `$VAR` and `${VAR}` in pipeline settings before the job runs, so keep run-time variables out of the step or escape them as `$$VAR`.
+   Hosted agents run jobs as root, and Forge's project-check tests refuse root, so the step installs Bun to a shared path and runs the check as an unprivileged `forge` user, as GitHub Actions does. mise installs the rumdl and Lychee versions locked in `mise.lock` (URLs and checksums), which the check needs for Markdown ([FOR-99](https://linear.app/outfitter/issue/FOR-99)). Buildkite interpolates `$VAR` and `${VAR}` in pipeline settings before the job runs, so keep run-time variables out of the step or escape them as `$$VAR`.
 
    The pipeline is `forge-check` (`01a24d62-94ab-4322-9b4c-73ac54809449`) in cluster `forge-pr`. Its status context, `buildkite/forge-check`, is `BUILDKITE_STATUS_CONTEXT` in [`cloudflare.config.ts`](../cloudflare.config.ts). Keep commit status publishing on, with one status per build, and keep "prevent custom statuses from using the buildkite prefix" on.
 
