@@ -152,6 +152,30 @@ describe("the recorded Parks history", () => {
     expect(run(today).decision.reasons).toEqual(["artifact-digest-mismatch"]);
   });
 
+  test("a failed packed consumer check stops for Parks engineering instead of waiting", () => {
+    const failed: CandidateObservation = {
+      ...merged(),
+      consumer: {
+        [commits.merged0170]: { integrity: TESTED, state: "failed" },
+      },
+    };
+    const { decision } = run(failed);
+    expect([decision.outcome, decision.owner, decision.reasons]).toEqual([
+      "stop",
+      "parks-engineering",
+      [`consumer-check-failed@${commits.merged0170}`],
+    ]);
+  });
+
+  test("a missing packed consumer check waits on Forge", () => {
+    const { decision } = run({ ...merged(), consumer: {} });
+    expect([decision.outcome, decision.owner, decision.reasons]).toEqual([
+      "wait",
+      "forge",
+      ["consumer-check-missing"],
+    ]);
+  });
+
   test("package changes on a moved main wait for the next cut", () => {
     const today = withDigest(
       mergedAt(atCut(), commits.mainToday, ["packages/parks/src/a.ts"], "e")

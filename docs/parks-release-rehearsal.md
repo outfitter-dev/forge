@@ -58,6 +58,7 @@ Each is an offline test over the same evaluator.
 
 - **Lockfile.** A version-only edit to the Parks workspace passes. A dependency change, or a version moved in another workspace, stops for Parks engineering. An unknown `lockfileVersion` or unparseable text is a repair owned by Parks engineering; corrected evidence on a new event earns a fresh decision. No result becomes a manual approval.
 - **Late CI.** Missing CI waits on Forge; a later passing result advances.
+- **Consumer check.** A missing packed consumer check waits on Forge; a failed one stops for Parks engineering.
 - **Stale head.** A version PR whose base is no longer main waits for the Changesets writer; older CI never counts.
 - **New hold.** `forge:hold` stops an otherwise eligible candidate until its owner clears it.
 - **Incomplete package set.** A partly published set holds its line and is never completed by inference.

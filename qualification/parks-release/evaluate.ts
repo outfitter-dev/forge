@@ -311,6 +311,18 @@ const qualifyDecision = (
   }
   const tested = observation.consumer[mergedSha];
   const current = observation.consumer[tip];
+  const failedConsumer = [...new Set([mergedSha, tip])].filter(
+    (sha) => observation.consumer[sha]?.state === "failed"
+  );
+  if (failedConsumer.length > 0) {
+    return decide(
+      "qualify",
+      "stop",
+      "parks-engineering",
+      "Fix the failing packed consumer check.",
+      failedConsumer.map((sha) => `consumer-check-failed@${sha}`)
+    );
+  }
   if (tested?.state !== "passed" || current?.state !== "passed") {
     return decide(
       "qualify",
