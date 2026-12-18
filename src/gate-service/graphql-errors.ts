@@ -16,7 +16,6 @@ const ERROR_CODES = new Set([
 const QUERY_FIELDS = new Set([
   "baseCommit",
   "baseRefName",
-  "baseRefOid",
   "endCursor",
   "entries",
   "hasNextPage",

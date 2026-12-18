@@ -156,7 +156,7 @@ export const readMergeQueue = async (
   const [owner, name] = repository.split("/");
   const response = await request(fetcher, "/graphql", token, {
     body: JSON.stringify({
-      query: `query ForgeMergeQueue($owner:String!,$name:String!){repository(owner:$owner,name:$name){ref(qualifiedName:"refs/heads/main"){target{oid}} mergeQueue(branch:"main"){entries(first:100){pageInfo{hasNextPage} nodes{id position state headCommit{oid} baseCommit{oid} pullRequest{number state isDraft headRefOid baseRefOid baseRefName reviewDecision headRepository{nameWithOwner} labels(first:100){pageInfo{hasNextPage} nodes{name}} reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}}}}}}}`,
+      query: `query ForgeMergeQueue($owner:String!,$name:String!){repository(owner:$owner,name:$name){ref(qualifiedName:"refs/heads/main"){target{oid}} mergeQueue(branch:"main"){entries(first:100){pageInfo{hasNextPage} nodes{id position state headCommit{oid} baseCommit{oid} pullRequest{number state isDraft headRefOid baseRefName reviewDecision headRepository{nameWithOwner} labels(first:100){pageInfo{hasNextPage} nodes{name}} reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved}}}}}}}}`,
       variables: { name, owner },
     }),
     method: "POST",

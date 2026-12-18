@@ -98,6 +98,15 @@ test.each(["entry-base", "position", "state", "repository", "labels"])(
   }
 );
 
+test("a pull request whose recorded base trails main still binds its candidate", () => {
+  const stale = queue();
+  firstEntry(stale).pullRequest.baseRefOid = "d".repeat(40);
+  expect(
+    mergeCandidates(stale, REPO, { kind: "enabled", singleton: true })[0]
+      ?.failedChecks
+  ).toEqual([]);
+});
+
 const harness = async (reads: unknown[] = [queue()], prState = "success") => {
   const key = await crypto.subtle.generateKey(
     {
@@ -360,6 +369,22 @@ test.each(["failure", "pending"])(
   }
 );
 
+test("a pending generated build on a candidate whose PR base trails main waits", async () => {
+  const stale = queue();
+  firstEntry(stale).pullRequest.baseRefOid = "d".repeat(40);
+  const { deps, logs, posted, setCandidateState } = await harness([stale]);
+  setCandidateState("pending");
+  await evaluateCommit(deps, CANDIDATE);
+  const read = logs.find((entry) => entry.event === "gate.candidate-read");
+  expect(read).toMatchObject({ failedChecks: [] });
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({
+    head_sha: CANDIDATE,
+    status: "in_progress",
+  });
+  expect(posted[0]).not.toHaveProperty("conclusion");
+});
+
 test("a pending generated build invalidates its previous gate pass", async () => {
   const { deps, pending, posted, setCandidateState } = await harness();
   await evaluateCommit(deps, CANDIDATE);
@@ -476,7 +501,6 @@ test("a competitor appearing during the write is visible in the correcting read"
     candidate: CANDIDATE,
     head: HEAD,
     number: 12,
-    pullBase: BASE,
   };
   const reads = logs.filter((entry) => entry.event === "gate.candidate-read");
   expect(reads).toMatchObject([
@@ -507,25 +531,17 @@ test("policy and entry failures are distinct and do not expose untrusted text", 
   const changed = queue();
   const entry = firstEntry(changed);
   entry.state = "untrusted text";
-  entry.pullRequest.baseRefOid = HEAD;
   entry.pullRequest.baseRefName = "untrusted text";
   entry.pullRequest.state = "CLOSED";
   entry.pullRequest.reviewThreads.pageInfo.hasNextPage = true;
   expect(
     mergeCandidates(changed, REPO, { kind: "enabled", singleton: false })[0]
       ?.failedChecks
-  ).toEqual([
-    "open",
-    "pull-base",
-    "queue-policy",
-    "state",
-    "target",
-    "threads",
-  ]);
+  ).toEqual(["open", "queue-policy", "state", "target", "threads"]);
   const { deps, logs, posted } = await harness([changed]);
   await evaluateCommit(deps, CANDIDATE);
   expect(logs[0]).toMatchObject({
-    failedChecks: ["open", "pull-base", "state", "target", "threads"],
+    failedChecks: ["open", "state", "target", "threads"],
   });
   expect(posted[0]).toMatchObject({ conclusion: "failure" });
   expect(JSON.stringify({ logs, posted })).not.toContain("untrusted text");

@@ -40,7 +40,6 @@ interface QueueMember {
   candidate: string | null;
   head: string;
   number: number;
-  pullBase: string | null;
 }
 
 const revision = (value: unknown): string | null =>
@@ -74,7 +73,6 @@ const parseMember = (entry: unknown) => {
     candidate,
     head: pull.headRefOid,
     number: pull.number,
-    pullBase: revision(pull.baseRefOid),
   };
   return { entry, member, pull };
 };
@@ -105,7 +103,6 @@ const parseCandidate = (
     main: main !== null,
     open: pull.state === "OPEN",
     position: entry.position === 1,
-    "pull-base": member.pullBase !== null && member.pullBase === main,
     "queue-policy": policy.kind === "enabled" && policy.singleton,
     repository:
       isRecord(pull.headRepository) &&
