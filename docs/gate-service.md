@@ -54,7 +54,7 @@ Each step below needs an owner's sign-in. Do them in this order, because the Wor
          curl -fsSL https://mise.run | MISE_INSTALL_PATH=/usr/local/bin/mise MISE_VERSION=v2026.11.10 sh
          id forge >/dev/null 2>&1 || useradd --create-home --shell /bin/bash forge
          chown -R forge:forge .
-         runuser -u forge -- env HOME=/home/forge PATH="/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash -euo pipefail -c 'mise trust --yes && mise install --locked && bun install --frozen-lockfile && mise exec -- bun run forge check && bun test tests/cli.test.ts'
+         runuser -u forge -- env HOME=/home/forge PATH="/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" MISE_DATA_DIR=/home/forge/.local/share/mise MISE_CACHE_DIR=/home/forge/.cache/mise MISE_STATE_DIR=/home/forge/.local/state/mise MISE_CONFIG_DIR=/home/forge/.config/mise TMPDIR=/tmp bash -euo pipefail -c 'mise trust --yes && mise install --locked && bun install --frozen-lockfile && mise exec -- bun run forge check && bun test tests/cli.test.ts'
    ```
 
    Hosted agents run jobs as root, and Forge's project-check tests refuse root, so the step installs Bun to a shared path and runs the check as an unprivileged `forge` user, as GitHub Actions does. mise installs the rumdl and Lychee versions locked in `mise.lock` (URLs and checksums), which the check needs for Markdown ([FOR-99](https://linear.app/outfitter/issue/FOR-99)). Buildkite interpolates `$VAR` and `${VAR}` in pipeline settings before the job runs, so keep run-time variables out of the step or escape them as `$$VAR`.
