@@ -377,6 +377,13 @@ const qualifyDecision = (
   );
 };
 
+const holdsLine = (reason: string): boolean =>
+  reason.startsWith("missing-from-registry:") ||
+  reason === "registry-integrity-mismatch";
+
+const claimedIntegrity = (observation: CandidateObservation): string =>
+  observation.consumer[observation.versionPr.mergedSha ?? ""]?.integrity ?? "";
+
 export const evaluateCandidate = (
   policy: TrialPolicy,
   observation: CandidateObservation,
@@ -397,6 +404,20 @@ export const evaluateCandidate = (
         Object.entries(next.pending).filter(([key]) => key !== line)
       );
     } else if (decision.stage === "deliver" && decision.outcome === "advance") {
+      next.pending[line] = identity;
+      // Record the claim before the dispatch instruction, so a fresh event for the
+      // same release reconciles instead of dispatching again.
+      next.attempts.push({
+        integrity: claimedIntegrity(observation),
+        sourceSha: observation.mainTip,
+        status: "dispatched",
+        version: observation.version,
+      });
+    } else if (
+      decision.stage === "deliver" &&
+      decision.reasons.some((reason) => holdsLine(reason))
+    ) {
+      // A partial or mismatched publication holds the line until someone resolves it.
       next.pending[line] = identity;
     }
     return { decision, ledger: next };

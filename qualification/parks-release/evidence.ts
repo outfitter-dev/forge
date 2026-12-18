@@ -49,6 +49,14 @@ export const commits = {
 export const integrity0160 =
   "sha512-+cAvKOuLqMz6tQuGcIn793MgWM19JqRPTI8s7QrC13IEpOGOvw2M0mvwPr+cBvmXIN7F7zgUE4Opk15nHFVrLQ==";
 
+/**
+ * The integrity Forge signed for 0.16.0, read from the AUTHORIZATION input logged by
+ * publish run 49551399680 (jobs 152566393678 and 152566609615), recorded separately
+ * from npm so the readback compares two independent sources.
+ */
+export const authorizedIntegrity0160 =
+  "sha512-+cAvKOuLqMz6tQuGcIn793MgWM19JqRPTI8s7QrC13IEpOGOvw2M0mvwPr+cBvmXIN7F7zgUE4Opk15nHFVrLQ==";
+
 /** Every PR merged between the 0.16.0 tag and the version PR's base, oldest first. */
 export const sourcePullRequests: SourcePullRequest[] = [
   {

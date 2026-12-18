@@ -237,6 +237,15 @@ describe("the product-owned lockfile comparison", () => {
     expect(corrected.decision.outcome).toBe("advance");
   });
 
+  test("an empty member or element is not erased into valid text", () => {
+    for (const broken of [
+      lock("0.17.0", '\n        "x": {,},'),
+      lock("0.17.0", '\n        "x": [,],'),
+    ]) {
+      expect(compare(lock("0.16.0"), broken).result).toBe("unknown-format");
+    }
+  });
+
   test("unparseable text is a repair, never a pass", () => {
     expect(compare("not json", lock("0.17.0")).result).toBe("unknown-format");
   });
@@ -269,11 +278,29 @@ describe("replayed events", () => {
   });
 
   test("an incomplete package set holds its line", () => {
-    const { decision } = run(merged(), {
+    const { decision, ledger } = run(merged(), {
       missing: ["@outfitter/parks-icons"],
       state: "partial",
     });
     expect([decision.outcome, decision.stage]).toEqual(["stop", "deliver"]);
+    const later = run(
+      { ...merged("e-next"), version: "0.18.0" },
+      absent,
+      ledger,
+      { ...parksTrialPolicy, grant: true }
+    );
+    expect(later.decision.reasons).toEqual(["line-has-pending-release"]);
+  });
+
+  test("a second event for a dispatched release reconciles instead of dispatching again", () => {
+    const granted = { ...parksTrialPolicy, grant: true };
+    const first = run(merged("e-first"), absent, emptyLedger(), granted);
+    expect(first.decision.outcome).toBe("advance");
+    const second = run(merged("e-second"), absent, first.ledger, granted);
+    expect([second.decision.outcome, second.decision.reasons]).toEqual([
+      "reconcile",
+      ["attempt-dispatched"],
+    ]);
   });
 
   test("a duplicate event takes no action", () => {

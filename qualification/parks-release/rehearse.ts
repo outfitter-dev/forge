@@ -11,6 +11,7 @@ import {
   changesets,
   commits,
   emptyLedger,
+  authorizedIntegrity0160,
   integrity0160,
   parksTrialPolicy,
   recordedCi,
@@ -151,7 +152,7 @@ export const recordedCases = (
           ...emptyLedger(),
           attempts: [
             {
-              integrity: integrity0160,
+              integrity: authorizedIntegrity0160,
               sourceSha: commits.release0160,
               status: "succeeded",
               version: "0.16.0",

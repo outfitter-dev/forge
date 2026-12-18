@@ -31,6 +31,7 @@ Collected read-only on December 18, 2026.
 | Packed consumer check | `check:consumer` passed in CI and in the [release run](https://github.com/outfitter-dev/parks/actions/runs/49620278047). Neither records the digest of the archive it tested. | Job steps |
 | GitHub release | `@outfitter/parks@0.17.0` published 18:53:38 UTC, tag at f5c14c1 | Releases API |
 | npm | 0.17.0 is still absent; latest is 0.16.0 | `npm view` |
+| 0.16.0 authorization | The integrity Forge signed for 0.16.0 matches npm's `dist.integrity`, read from two sources | `AUTHORIZATION` in the [pack](https://github.com/outfitter-dev/parks/actions/runs/49551399680/job/152566393678) and [publish](https://github.com/outfitter-dev/parks/actions/runs/49551399680/job/152566609615) job logs; npm |
 | Main today | [5b73328](https://github.com/outfitter-dev/parks/commit/5b73328be983384f53470144f2271ce9ba1ecc7b) ([parks#155](https://github.com/outfitter-dev/parks/pull/155)), which changed only `release.yml` and `version-pr.yml`. CI passed ([49625879029](https://github.com/outfitter-dev/parks/actions/runs/49625879029), [49626538784](https://github.com/outfitter-dev/parks/actions/runs/49626538784)). | Actions |
 | Policy revision | The proposed `parksTrialPolicy` in this commit's `evidence.ts`; Forge's generated-diff contract at the running commit | This file |
 
@@ -61,9 +62,9 @@ Each is an offline test over the same evaluator.
 - **Consumer check.** A missing packed consumer check waits on Forge; a failed one stops for Parks engineering.
 - **Stale head.** A version PR whose base is no longer main waits for the Changesets writer; older CI never counts.
 - **New hold.** `forge:hold` stops an otherwise eligible candidate until its owner clears it.
-- **Incomplete package set.** A partly published set holds its line and is never completed by inference.
+- **Incomplete package set.** A partly published set reserves its line, so a later version waits, and is never completed by inference.
 - **Duplicate event.** A repeated event changes nothing.
-- **Uncertain dispatch.** A dispatched or uncertain attempt reconciles by reading the original run and the registry; it never dispatches again.
+- **Uncertain dispatch.** A dispatch decision records its claim in the ledger first. A later event for a dispatched or uncertain attempt reconciles by reading the original run and the registry; it never dispatches again.
 - **Registry readback.** Matching bytes end the release with no write, even with a grant, and clear the line. Different bytes stop. An unavailable read waits; it is not absence.
 - **One pending release.** A second release waits while another holds the package and channel.
 - **Authority.** A major release goes to the release owner. A source change to a shipped input without a changeset is a repair.

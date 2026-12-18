@@ -29,7 +29,15 @@ const stripTrailingCommas = (text: string): string => {
       inString = true;
     } else if (char === ",") {
       const rest = text.slice(index + 1).trimStart();
-      if (rest.startsWith("}") || rest.startsWith("]")) {
+      const before = output.trimEnd().at(-1);
+      // Drop a trailing comma only after a real member or element, so `{,}` and
+      // `[,]` stay invalid and fail to parse.
+      const afterValue =
+        before !== undefined &&
+        before !== "{" &&
+        before !== "[" &&
+        before !== ",";
+      if (afterValue && (rest.startsWith("}") || rest.startsWith("]"))) {
         continue;
       }
     }
