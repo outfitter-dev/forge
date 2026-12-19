@@ -406,3 +406,19 @@ test("a waiting entry retains candidate revocation across restart and recovers w
   expect(fx.store.read()?.candidates[CANDIDATE]).toBeDefined();
   expect(fx.alarmAt()).toBeNull();
 });
+
+test("a waiting entrant behind the live candidate keeps its pass (FOR-149)", async () => {
+  const fx = await coordinatorFixture();
+  await fx.deliver(candidateJob());
+  fx.control.secondEntrant = "waiting";
+  await fx.deliver({
+    options: {},
+    sha: "d".repeat(40),
+    source: "fixture:unrelated",
+  });
+  await fx.deliver(candidateJob());
+  expect(candidateWrites(fx.posted).at(-1)).toMatchObject({
+    conclusion: "success",
+  });
+  expect(fx.store.read()?.candidates[CANDIDATE]?.dirty).toBe(false);
+});

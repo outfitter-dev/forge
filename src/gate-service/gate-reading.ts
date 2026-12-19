@@ -94,12 +94,17 @@ const readGateQueue = async (
       snapshot.policy
     );
     if (
-      snapshot.waitingEntries > 0 ||
       snapshot.policy.kind === "disabled" ||
       !snapshot.policy.singleton ||
       observed.candidates.some((candidate) => candidate.failedChecks.length > 0)
     ) {
       await deps.invalidateCandidates?.();
+    } else if (snapshot.waitingEntries > 0) {
+      // A waiting entrant cannot prove that an older stored candidate is gone,
+      // so revoke every stored pass except the live entrant this read qualified.
+      await deps.invalidateCandidates?.(
+        new Set(observed.candidates.map((candidate) => candidate.sha))
+      );
     }
     return { ...snapshot, ...observed };
   } catch (error) {
