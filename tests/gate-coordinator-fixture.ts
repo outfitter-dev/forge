@@ -52,7 +52,8 @@ export const coordinatorFixture = async () => {
     queueSourceHead: string;
     queuePullNumber: number;
     pullNumber: number;
-    secondEntrant: boolean;
+    /** `waiting` adds an entrant without a generated commit. */
+    secondEntrant: boolean | "waiting";
     queueState: string;
     sourceState: string;
     writesAvailable: boolean;
@@ -133,11 +134,15 @@ export const coordinatorFixture = async () => {
                     },
                     state: control.queueState,
                   },
-                  ...(control.secondEntrant
-                    ? [
+                  ...(control.secondEntrant === false
+                    ? []
+                    : [
                         {
                           baseCommit: { oid: BASE },
-                          headCommit: { oid: "d".repeat(40) },
+                          headCommit:
+                            control.secondEntrant === "waiting"
+                              ? null
+                              : { oid: "d".repeat(40) },
                           id: "second",
                           position: 2,
                           pullRequest: {
@@ -154,8 +159,7 @@ export const coordinatorFixture = async () => {
                           },
                           state: "QUEUED",
                         },
-                      ]
-                    : []),
+                      ]),
                 ]),
               }
             : null,

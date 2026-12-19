@@ -265,7 +265,7 @@ export class GateCoordinator {
   private evaluationDeps(generation: number): GateDeps {
     return {
       ...this.scopedDeps(),
-      invalidateCandidates: () => this.invalidateCandidatePolicy(),
+      invalidateCandidates: (keep) => this.invalidateCandidatePolicy(keep),
       knownCandidate: (sha) => {
         const candidate = this.read().candidates[sha];
         return candidate === undefined
@@ -283,14 +283,19 @@ export class GateCoordinator {
     };
   }
 
-  private async invalidateCandidatePolicy(): Promise<void> {
+  private async invalidateCandidatePolicy(
+    keep?: ReadonlySet<string>
+  ): Promise<void> {
     const state = this.read();
-    const candidates = Object.values(state.candidates).filter(
-      (candidate) =>
-        !candidate.retired &&
-        !candidate.dirty &&
-        candidate.decision.verdict.conclusion === "success"
-    );
+    const candidates = Object.entries(state.candidates)
+      .filter(([sha]) => keep?.has(sha) !== true)
+      .map(([, candidate]) => candidate)
+      .filter(
+        (candidate) =>
+          !candidate.retired &&
+          !candidate.dirty &&
+          candidate.decision.verdict.conclusion === "success"
+      );
     if (candidates.length > 0) {
       for (const candidate of candidates) {
         candidate.dirty = true;

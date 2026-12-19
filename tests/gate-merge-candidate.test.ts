@@ -426,7 +426,7 @@ test("a live entry advancing to MERGEABLE preserves its passing gate", async () 
   expect(posted[0]).toMatchObject({ conclusion: "success" });
 });
 
-test("a null-head waiting entry counts against singleton without binding a generated SHA", () => {
+test("a null-head waiting entry queues behind the live entrant without binding a generated SHA (FOR-149)", () => {
   const built = queue();
   const waiting = { ...firstEntry(built), headCommit: null, position: 2 };
   const repository = {
@@ -435,7 +435,7 @@ test("a null-head waiting entry counts against singleton without binding a gener
   };
   expect(
     mergeCandidates(repository, REPO, { kind: "enabled", singleton: true })
-  ).toMatchObject([{ failedChecks: ["entry-count"], sha: CANDIDATE }]);
+  ).toMatchObject([{ failedChecks: [], sha: CANDIDATE }]);
   repository.mergeQueue.entries.nodes = [waiting];
   expect(
     mergeCandidates(repository, REPO, { kind: "enabled", singleton: true })
@@ -478,7 +478,7 @@ test("a null-head entry with malformed PR identity stays fail closed", () => {
   ).toThrow("identity is incomplete");
 });
 
-test("a competitor appearing during the write is visible in the correcting read", async () => {
+test("a waiting competitor appearing during the write keeps the live pass (FOR-149)", async () => {
   const changed = queue();
   const first = firstEntry(changed);
   const waiting = {
@@ -506,7 +506,7 @@ test("a competitor appearing during the write is visible in the correcting read"
   expect(reads).toMatchObject([
     { failedChecks: [], members: [member] },
     {
-      failedChecks: ["entry-count"],
+      failedChecks: [],
       main: BASE,
       members: [
         member,
@@ -517,6 +517,27 @@ test("a competitor appearing during the write is visible in the correcting read"
       sha: CANDIDATE,
     },
   ]);
+  expect(posted.map((check) => check.conclusion)).toEqual(["success"]);
+});
+
+test("a second built competitor appearing during the write is corrected", async () => {
+  const changed = queue();
+  const first = firstEntry(changed);
+  const built = {
+    ...first,
+    headCommit: { oid: "e".repeat(40) },
+    position: 2,
+    pullRequest: {
+      ...first.pullRequest,
+      headRefOid: "d".repeat(40),
+      number: 13,
+    },
+  };
+  const { deps, posted } = await harness([
+    queue(),
+    { ...changed, mergeQueue: { entries: connection([first, built]) } },
+  ]);
+  await evaluateCommit(deps, CANDIDATE);
   expect(posted.map((check) => check.conclusion)).toEqual([
     "success",
     "failure",

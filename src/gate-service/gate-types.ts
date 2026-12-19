@@ -22,8 +22,11 @@ export interface GateEnv {
 }
 
 export interface GateDeps {
-  /** Retains revocation work when current queue eligibility becomes unsafe. */
-  invalidateCandidates?: () => Promise<void>;
+  /**
+   * Retains revocation work when current queue eligibility becomes unsafe.
+   * `keep` names generated SHAs that the same read qualified as live entrants.
+   */
+  invalidateCandidates?: (keep?: ReadonlySet<string>) => Promise<void>;
   knownCandidate?: (sha: string) => KnownCandidate | undefined;
   publish?: (
     sha: string,

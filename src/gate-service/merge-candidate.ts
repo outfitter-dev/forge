@@ -82,9 +82,10 @@ const parseCandidate = (
   main: string | null,
   fullName: string,
   policy: MainQueuePolicy,
-  count: number
+  live: number
 ): MergeCandidate[] => {
-  // A waiting entrant counts against the singleton limit, but cannot bind a SHA.
+  // A waiting entrant has no generated commit and cannot bind a SHA. Under a
+  // singleton policy it does not change what the live entrant builds.
   if (member.candidate === null) {
     return [];
   }
@@ -98,7 +99,7 @@ const parseCandidate = (
   // Derive the verdict and its explanation from the same predicates.
   const checks = {
     "entry-base": member.base !== null && member.base === main,
-    "entry-count": count === 1,
+    "entry-count": live === 1,
     labels: labels !== null,
     main: main !== null,
     open: pull.state === "OPEN",
@@ -139,7 +140,8 @@ const parseCandidate = (
 };
 
 /**
- * The first rollout accepts one live queue entrant only. No branch-name
+ * The gate accepts one live (built) queue entrant at position one. Waiting
+ * entrants without a generated commit may queue behind it. No branch-name
  * convention or commit association is treated as group membership.
  */
 export const inspectMergeQueue = (
@@ -158,9 +160,10 @@ export const inspectMergeQueue = (
       ? completeNodes(repository.mergeQueue.entries)
       : null;
   const parsed = (entries ?? []).map(parseMember);
+  const live = parsed.filter(({ member }) => member.candidate !== null).length;
   return {
     candidates: parsed.flatMap((entry) =>
-      parseCandidate(entry, main, fullName, policy, parsed.length)
+      parseCandidate(entry, main, fullName, policy, live)
     ),
     main,
     members: parsed.map(({ member }) => member),
