@@ -58,6 +58,8 @@ const readCandidate = async (
   const blockers = [...verdict.blockers];
   if (candidate.failedChecks.length > 0) {
     blockers.push("candidate-invalid");
+  } else if (candidate.behind) {
+    blockers.push("candidate-queued");
   }
   if (candidate.unresolved) {
     blockers.push("review-unresolved");
@@ -93,17 +95,22 @@ const readGateQueue = async (
       deps.env.FORGE_REPOSITORY,
       snapshot.policy
     );
-    if (
-      snapshot.policy.kind === "disabled" ||
-      !snapshot.policy.singleton ||
+    if (snapshot.policy.kind === "disabled" || !snapshot.policy.singleton) {
+      await deps.invalidateCandidates?.();
+    } else if (
+      snapshot.waitingEntries > 0 ||
       observed.candidates.some((candidate) => candidate.failedChecks.length > 0)
     ) {
-      await deps.invalidateCandidates?.();
-    } else if (snapshot.waitingEntries > 0) {
       // A waiting entrant cannot prove that an older stored candidate is gone,
-      // so revoke every stored pass except the live entrant this read qualified.
+      // and a failing entry says nothing good about the others. Revoke every
+      // stored pass except the built entries this same read qualified: a lower
+      // stack layer does not depend on the layers above it (FOR-150).
       await deps.invalidateCandidates?.(
-        new Set(observed.candidates.map((candidate) => candidate.sha))
+        new Set(
+          observed.candidates
+            .filter((candidate) => candidate.failedChecks.length === 0)
+            .map((candidate) => candidate.sha)
+        )
       );
     }
     return { ...snapshot, ...observed };

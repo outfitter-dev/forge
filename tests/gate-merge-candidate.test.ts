@@ -25,6 +25,7 @@ const queue = () => ({
         pullRequest: {
           baseRefName: "main",
           baseRefOid: BASE,
+          headRefName: "layer-one",
           headRefOid: HEAD,
           headRepository: { nameWithOwner: REPO },
           isDraft: false,
@@ -55,6 +56,7 @@ test("only a complete singleton entry binds the generated SHA to its current PR"
   ).toEqual([
     {
       baseSha: BASE,
+      behind: false,
       failedChecks: [],
       pull: { draft: false, labels: [], number: 12 },
       pullSha: HEAD,
@@ -66,7 +68,7 @@ test("only a complete singleton entry binds the generated SHA to its current PR"
   multi.mergeQueue.entries.nodes.push(firstEntry(multi));
   expect(
     mergeCandidates(multi, REPO, { kind: "enabled", singleton: true }).every(
-      (entry) => entry.failedChecks.includes("entry-count")
+      (entry) => entry.failedChecks.includes("entry-chain")
     )
   ).toBe(true);
 });
@@ -105,6 +107,78 @@ test("a pull request whose recorded base trails main still binds its candidate",
     mergeCandidates(stale, REPO, { kind: "enabled", singleton: true })[0]
       ?.failedChecks
   ).toEqual([]);
+});
+
+const UPPER = "e".repeat(40);
+const stack = (upper: { base?: string; target?: string } = {}) => {
+  const value = queue();
+  const first = firstEntry(value);
+  value.mergeQueue.entries.nodes.push({
+    ...first,
+    baseCommit: { oid: upper.base ?? CANDIDATE },
+    headCommit: { oid: UPPER },
+    id: "upper",
+    position: 2,
+    pullRequest: {
+      ...first.pullRequest,
+      baseRefName: upper.target ?? "layer-one",
+      headRefName: "layer-two",
+      headRefOid: "d".repeat(40),
+      number: 13,
+    },
+  });
+  return value;
+};
+const policy = { kind: "enabled", singleton: true } as const;
+
+test("a queued stack lands its first layer and holds the next behind it (FOR-150)", () => {
+  expect(
+    mergeCandidates(stack(), REPO, policy).map(
+      ({ behind, failedChecks, sha }) => ({ behind, failedChecks, sha })
+    )
+  ).toEqual([
+    { behind: false, failedChecks: [], sha: CANDIDATE },
+    { behind: true, failedChecks: [], sha: UPPER },
+  ]);
+});
+
+test("a stacked layer built on anything but the candidate below fails the chain", () => {
+  for (const candidate of mergeCandidates(
+    stack({ base: BASE }),
+    REPO,
+    policy
+  )) {
+    expect(candidate.failedChecks).toContain("entry-chain");
+  }
+});
+
+test("a stacked layer targeting a branch other than the layer below fails", () => {
+  const [lower, upper] = mergeCandidates(
+    stack({ target: "elsewhere" }),
+    REPO,
+    policy
+  );
+  expect(lower?.failedChecks).toEqual([]);
+  expect(upper?.failedChecks).toEqual(["target"]);
+});
+
+test("a first entry still targeting its merged layer's branch waits for the retarget", () => {
+  const value = queue();
+  firstEntry(value).pullRequest.baseRefName = "layer-zero";
+  expect(mergeCandidates(value, REPO, policy)).toMatchObject([
+    { behind: true, failedChecks: [], sha: CANDIDATE },
+  ]);
+});
+
+test("a built entry with a gap in queue positions fails closed", () => {
+  const value = stack();
+  const [, upper] = value.mergeQueue.entries.nodes;
+  if (upper !== undefined) {
+    upper.position = 3;
+  }
+  for (const candidate of mergeCandidates(value, REPO, policy)) {
+    expect(candidate.failedChecks).toContain("entry-chain");
+  }
 });
 
 const harness = async (reads: unknown[] = [queue()], prState = "success") => {
@@ -520,7 +594,7 @@ test("a waiting competitor appearing during the write keeps the live pass (FOR-1
   expect(posted.map((check) => check.conclusion)).toEqual(["success"]);
 });
 
-test("a second built competitor appearing during the write is corrected", async () => {
+test("a second built entry that does not chain is corrected", async () => {
   const changed = queue();
   const first = firstEntry(changed);
   const built = {
@@ -544,7 +618,7 @@ test("a second built competitor appearing during the write is corrected", async 
   ]);
   expect(posted[1]).toHaveProperty(
     "output.summary",
-    expect.stringContaining("entry-count")
+    expect.stringContaining("entry-chain")
   );
 });
 
@@ -558,12 +632,26 @@ test("policy and entry failures are distinct and do not expose untrusted text", 
   expect(
     mergeCandidates(changed, REPO, { kind: "enabled", singleton: false })[0]
       ?.failedChecks
-  ).toEqual(["open", "queue-policy", "state", "target", "threads"]);
+  ).toEqual(["open", "queue-policy", "state", "threads"]);
   const { deps, logs, posted } = await harness([changed]);
   await evaluateCommit(deps, CANDIDATE);
   expect(logs[0]).toMatchObject({
-    failedChecks: ["open", "state", "target", "threads"],
+    failedChecks: ["open", "state", "threads"],
   });
   expect(posted[0]).toMatchObject({ conclusion: "failure" });
   expect(JSON.stringify({ logs, posted })).not.toContain("untrusted text");
+});
+
+test("a candidate waiting on its stack retarget publishes a pending check (FOR-150)", async () => {
+  const waiting = queue();
+  firstEntry(waiting).pullRequest.baseRefName = "layer-zero";
+  const { deps, posted } = await harness([waiting, waiting]);
+  await evaluateCommit(deps, CANDIDATE);
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({
+    output: {
+      title: "Waiting: the merge candidate is queued behind the layer below it",
+    },
+    status: "in_progress",
+  });
 });

@@ -6,6 +6,7 @@ export const REEVALUATE = "reevaluate";
 
 const BLOCKERS: Record<Blocker, string> = {
   "candidate-invalid": "the live merge candidate could not be qualified",
+  "candidate-queued": "the merge candidate is queued behind the layer below it",
   "candidate-refresh-pending": "the merge candidate awaits a fresh evaluation",
   "checks-errored": "the checks errored or were canceled",
   "checks-failed": "the checks failed",
