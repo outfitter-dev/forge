@@ -186,6 +186,8 @@ const positionOf = (entry: unknown): number =>
  * Built entries form one chain: the first is built on `main` and each later
  * one on the candidate before it, as GitHub builds a queued stack. Any gap or
  * break leaves the whole chain invalid, so every built entry fails closed.
+ * While a landed layer is still listed, main is that layer's candidate: the
+ * chain is anchored there and the layers above it keep waiting behind it.
  */
 const chainLinks = (
   parsed: readonly ReturnType<typeof parseMember>[],
@@ -196,9 +198,13 @@ const chainLinks = (
     .toSorted(
       (left, right) => positionOf(left.entry) - positionOf(right.entry)
     );
-  const expected = built.map((_, index) =>
-    index === 0 ? main : (built[index - 1]?.member.candidate ?? null)
-  );
+  const landed = built.some(({ member }) => member.candidate === main);
+  const expected = built.map((item, index) => {
+    if (index > 0) {
+      return built[index - 1]?.member.candidate ?? null;
+    }
+    return landed ? item.member.base : main;
+  });
   const whole =
     main !== null &&
     built.every(

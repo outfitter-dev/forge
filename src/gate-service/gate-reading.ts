@@ -1,3 +1,4 @@
+import { isRecord } from "../github-response.ts";
 import {
   candidatePullMatches,
   exactMergedPull,
@@ -179,7 +180,17 @@ const readListedCandidate = async (
       verdict: verdictFor(["candidate-invalid"]),
     };
   }
-  return await readCandidate(deps, token, candidate, status, outcome, policy);
+  // The queue and the exact PR read must both name main before the front
+  // entry can pass; while a stack retarget is in flight they can disagree.
+  const retargeting = !(isRecord(pull.base) && pull.base.ref === "main");
+  return await readCandidate(
+    deps,
+    token,
+    retargeting ? { ...candidate, behind: true } : candidate,
+    status,
+    outcome,
+    policy
+  );
 };
 
 const readOrdinaryHeads = async (

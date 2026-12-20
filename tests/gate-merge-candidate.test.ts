@@ -170,6 +170,27 @@ test("a first entry still targeting its merged layer's branch waits for the reta
   ]);
 });
 
+test("a landed layer still listed keeps the layer above it waiting", () => {
+  const value = stack();
+  value.ref.target.oid = CANDIDATE;
+  expect(
+    mergeCandidates(value, REPO, policy).map(
+      ({ behind, failedChecks, sha }) => ({ behind, failedChecks, sha })
+    )
+  ).toEqual([
+    { behind: false, failedChecks: [], sha: CANDIDATE },
+    { behind: true, failedChecks: [], sha: UPPER },
+  ]);
+});
+
+test("a landed prefix does not excuse an upper layer built elsewhere", () => {
+  const value = stack({ base: BASE });
+  value.ref.target.oid = CANDIDATE;
+  for (const candidate of mergeCandidates(value, REPO, policy)) {
+    expect(candidate.failedChecks).toContain("entry-chain");
+  }
+});
+
 test("a built entry with a gap in queue positions fails closed", () => {
   const value = stack();
   const [, upper] = value.mergeQueue.entries.nodes;
@@ -181,7 +202,11 @@ test("a built entry with a gap in queue positions fails closed", () => {
   }
 });
 
-const harness = async (reads: unknown[] = [queue()], prState = "success") => {
+const harness = async (
+  reads: unknown[] = [queue()],
+  prState = "success",
+  pullTarget = "main"
+) => {
   const key = await crypto.subtle.generateKey(
     {
       hash: "SHA-256",
@@ -214,7 +239,7 @@ const harness = async (reads: unknown[] = [queue()], prState = "success") => {
       if (input.endsWith("/pulls/12")) {
         return Promise.resolve(
           Response.json({
-            base: { ref: "main", repo: { full_name: REPO } },
+            base: { ref: pullTarget, repo: { full_name: REPO } },
             head: { repo: { full_name: REPO }, sha: HEAD },
             merged: false,
             number: 12,
@@ -646,6 +671,22 @@ test("a candidate waiting on its stack retarget publishes a pending check (FOR-1
   const waiting = queue();
   firstEntry(waiting).pullRequest.baseRefName = "layer-zero";
   const { deps, posted } = await harness([waiting, waiting]);
+  await evaluateCommit(deps, CANDIDATE);
+  expect(posted).toHaveLength(1);
+  expect(posted[0]).toMatchObject({
+    output: {
+      title: "Waiting: the merge candidate is queued behind the layer below it",
+    },
+    status: "in_progress",
+  });
+});
+
+test("a front entry the exact PR read still shows off main waits (FOR-150)", async () => {
+  const { deps, posted } = await harness(
+    [queue(), queue()],
+    "success",
+    "layer-zero"
+  );
   await evaluateCommit(deps, CANDIDATE);
   expect(posted).toHaveLength(1);
   expect(posted[0]).toMatchObject({
