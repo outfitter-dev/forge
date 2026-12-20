@@ -422,3 +422,19 @@ test("a waiting entrant behind the live candidate keeps its pass (FOR-149)", asy
   });
   expect(fx.store.read()?.candidates[CANDIDATE]?.dirty).toBe(false);
 });
+
+test("a stacked layer built behind the live candidate keeps its pass (FOR-150)", async () => {
+  const fx = await coordinatorFixture();
+  await fx.deliver(candidateJob());
+  fx.control.secondEntrant = "stacked";
+  const response = await fx.send("pull_request", {
+    action: "enqueued",
+    pull_request: { head: { sha: "e".repeat(40) }, number: 99 },
+  });
+  expect(response.status).toBe(202);
+  await Promise.all(fx.waiting);
+  expect(candidateWrites(fx.posted).at(-1)).toMatchObject({
+    conclusion: "success",
+  });
+  expect(fx.store.read()?.candidates[CANDIDATE]?.dirty).toBe(false);
+});

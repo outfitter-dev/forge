@@ -10,6 +10,12 @@ export interface MergeCandidate {
   pull: GatePullRequest;
   failedChecks: readonly string[];
   unresolved: boolean;
+  /**
+   * A valid stacked entry that cannot land yet: it is built behind the live
+   * entrant, or it is first but its pull request still targets the merged
+   * layer's branch. It waits rather than fails (FOR-150).
+   */
+  behind: boolean;
 }
 
 const completeNodes = (connection: unknown): unknown[] | null => {
@@ -40,6 +46,17 @@ interface QueueMember {
   candidate: string | null;
   head: string;
   number: number;
+}
+
+/** Where a built entry sits in the chain of generated commits. */
+interface ChainLink {
+  /** The base this entry must be built on: `main` first, then the prior candidate. */
+  expectedBase: string | null;
+  index: number;
+  /** The head branch of the prior layer's pull request, for stacked targets. */
+  priorHeadRef: string | null;
+  /** Every built entry is contiguous from position one and chained. */
+  whole: boolean;
 }
 
 const revision = (value: unknown): string | null =>
@@ -77,18 +94,36 @@ const parseMember = (entry: unknown) => {
   return { entry, member, pull };
 };
 
+/**
+ * A stacked layer targets the branch of the layer below it. Once that layer
+ * lands, GitHub retargets it to main; until then a first entry waits.
+ */
+const targetFor = (baseRefName: unknown, link: ChainLink) => {
+  const target = typeof baseRefName === "string" ? baseRefName : null;
+  const awaitingRetarget =
+    link.index === 0 && target !== null && target !== "main";
+  return {
+    awaitingRetarget,
+    targetOk:
+      target === "main" ||
+      awaitingRetarget ||
+      (target !== null && target === link.priorHeadRef),
+  };
+};
+
 const parseCandidate = (
   { entry, member, pull }: ReturnType<typeof parseMember>,
   main: string | null,
   fullName: string,
   policy: MainQueuePolicy,
-  live: number
+  link: ChainLink | undefined
 ): MergeCandidate[] => {
   // A waiting entrant has no generated commit and cannot bind a SHA. Under a
-  // singleton policy it does not change what the live entrant builds.
-  if (member.candidate === null) {
+  // singleton policy it does not change what the built entries contain.
+  if (member.candidate === null || link === undefined) {
     return [];
   }
+  const { awaitingRetarget, targetOk } = targetFor(pull.baseRefName, link);
   const labels = labelsFor(pull.labels);
   const threads = completeNodes(pull.reviewThreads);
   const validThreads =
@@ -98,12 +133,12 @@ const parseCandidate = (
     );
   // Derive the verdict and its explanation from the same predicates.
   const checks = {
-    "entry-base": member.base !== null && member.base === main,
-    "entry-count": live === 1,
+    "entry-base": member.base !== null && member.base === link.expectedBase,
+    "entry-chain": link.whole,
     labels: labels !== null,
     main: main !== null,
     open: pull.state === "OPEN",
-    position: entry.position === 1,
+    position: entry.position === link.index + 1,
     "queue-policy": policy.kind === "enabled" && policy.singleton,
     repository:
       isRecord(pull.headRepository) &&
@@ -112,7 +147,7 @@ const parseCandidate = (
       entry.state === "AWAITING_CHECKS" ||
       entry.state === "MERGEABLE" ||
       entry.state === "LOCKED",
-    target: pull.baseRefName === "main",
+    target: targetOk,
     threads: validThreads,
   };
   const failedChecks = Object.entries(checks)
@@ -121,6 +156,7 @@ const parseCandidate = (
   return [
     {
       baseSha: main,
+      behind: link.index > 0 || awaitingRetarget,
       failedChecks,
       pull: {
         draft: pull.isDraft !== false,
@@ -139,10 +175,68 @@ const parseCandidate = (
   ];
 };
 
+const positionOf = (entry: unknown): number =>
+  isRecord(entry) &&
+  typeof entry.position === "number" &&
+  Number.isSafeInteger(entry.position)
+    ? entry.position
+    : Number.NaN;
+
 /**
- * The gate accepts one live (built) queue entrant at position one. Waiting
- * entrants without a generated commit may queue behind it. No branch-name
- * convention or commit association is treated as group membership.
+ * Built entries form one chain: the first is built on `main` and each later
+ * one on the candidate before it, as GitHub builds a queued stack. Any gap or
+ * break leaves the whole chain invalid, so every built entry fails closed.
+ * While a landed layer is still listed, main is that layer's candidate: the
+ * chain is anchored there and the layers above it keep waiting behind it.
+ */
+const chainLinks = (
+  parsed: readonly ReturnType<typeof parseMember>[],
+  main: string | null
+): Map<ReturnType<typeof parseMember>, ChainLink> => {
+  const built = parsed
+    .filter(({ member }) => member.candidate !== null)
+    .toSorted(
+      (left, right) => positionOf(left.entry) - positionOf(right.entry)
+    );
+  const landed = built.some(({ member }) => member.candidate === main);
+  const expected = built.map((item, index) => {
+    if (index > 0) {
+      return built[index - 1]?.member.candidate ?? null;
+    }
+    return landed ? item.member.base : main;
+  });
+  const whole =
+    main !== null &&
+    built.every(
+      ({ entry, member }, index) =>
+        positionOf(entry) === index + 1 &&
+        member.base !== null &&
+        member.base === expected[index]
+    );
+  return new Map(
+    built.map((item, index) => {
+      const prior = built[index - 1]?.pull;
+      return [
+        item,
+        {
+          expectedBase: expected[index] ?? null,
+          index,
+          priorHeadRef:
+            isRecord(prior) && typeof prior.headRefName === "string"
+              ? prior.headRefName
+              : null,
+          whole,
+        },
+      ];
+    })
+  );
+};
+
+/**
+ * The gate lands the first built entry. Later built entries of a queued stack,
+ * and waiting entrants without a generated commit, queue behind it. No
+ * branch-name convention or commit association is treated as group
+ * membership: only GitHub's queue order and generated bases are.
  */
 export const inspectMergeQueue = (
   repository: unknown,
@@ -160,10 +254,10 @@ export const inspectMergeQueue = (
       ? completeNodes(repository.mergeQueue.entries)
       : null;
   const parsed = (entries ?? []).map(parseMember);
-  const live = parsed.filter(({ member }) => member.candidate !== null).length;
+  const links = chainLinks(parsed, main);
   return {
     candidates: parsed.flatMap((entry) =>
-      parseCandidate(entry, main, fullName, policy, live)
+      parseCandidate(entry, main, fullName, policy, links.get(entry))
     ),
     main,
     members: parsed.map(({ member }) => member),

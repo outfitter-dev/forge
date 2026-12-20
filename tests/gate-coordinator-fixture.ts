@@ -52,8 +52,11 @@ export const coordinatorFixture = async () => {
     queueSourceHead: string;
     queuePullNumber: number;
     pullNumber: number;
-    /** `waiting` adds an entrant without a generated commit. */
-    secondEntrant: boolean | "waiting";
+    /**
+     * `waiting` adds an entrant without a generated commit; `stacked` adds a
+     * layer built on the first candidate that targets the first PR's branch.
+     */
+    secondEntrant: boolean | "waiting" | "stacked";
     queueState: string;
     sourceState: string;
     writesAvailable: boolean;
@@ -121,6 +124,7 @@ export const coordinatorFixture = async () => {
                     pullRequest: {
                       baseRefName: "main",
                       baseRefOid: BASE,
+                      headRefName: "layer-one",
                       headRefOid: control.queueSourceHead,
                       headRepository: { nameWithOwner: REPOSITORY },
                       isDraft: false,
@@ -138,7 +142,13 @@ export const coordinatorFixture = async () => {
                     ? []
                     : [
                         {
-                          baseCommit: { oid: BASE },
+                          baseCommit: {
+                            oid:
+                              control.secondEntrant === "stacked" &&
+                              control.queueHead !== null
+                                ? control.queueHead
+                                : BASE,
+                          },
                           headCommit:
                             control.secondEntrant === "waiting"
                               ? null
@@ -146,8 +156,12 @@ export const coordinatorFixture = async () => {
                           id: "second",
                           position: 2,
                           pullRequest: {
-                            baseRefName: "main",
+                            baseRefName:
+                              control.secondEntrant === "stacked"
+                                ? "layer-one"
+                                : "main",
                             baseRefOid: BASE,
+                            headRefName: "layer-two",
                             headRefOid: "e".repeat(40),
                             headRepository: { nameWithOwner: REPOSITORY },
                             isDraft: false,

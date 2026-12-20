@@ -29,7 +29,10 @@ const matchingRepositoryPull = (
   isRecord(pull) &&
   pull.number === known.candidatePullNumber &&
   isRecord(pull.base) &&
-  pull.base.ref === "main" &&
+  // An open stacked layer targets the branch below it until GitHub retargets
+  // it (FOR-150). Merge evidence always requires main.
+  (pull.base.ref === "main" ||
+    (pull.merged === false && typeof pull.base.ref === "string")) &&
   isRecord(pull.base.repo) &&
   pull.base.repo.full_name === repository &&
   isRecord(pull.head) &&

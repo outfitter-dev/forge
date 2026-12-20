@@ -20,6 +20,7 @@ const QUERY_FIELDS = new Set([
   "entries",
   "hasNextPage",
   "headCommit",
+  "headRefName",
   "headRefOid",
   "headRepository",
   "id",
