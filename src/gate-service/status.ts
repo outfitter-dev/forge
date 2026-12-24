@@ -48,11 +48,29 @@ const parseStatus = (value: unknown): CommitStatus | null => {
   };
 };
 
-/** Whether a commit-status list entry has the fields the gate reads. */
-export const readableStatus = (value: unknown): boolean =>
-  parseStatus(value) !== null;
+/**
+ * Whether a commit-status list entry has the fields the gate reads: its
+ * context and state, a time that orders it, and an author with an id.
+ * GitHub sends no author for a deleted account; such a status is readable
+ * and never trusted.
+ */
+export const readableStatus = (value: unknown): boolean => {
+  const status = parseStatus(value);
+  if (status === null || Number.isNaN(Date.parse(status.createdAt))) {
+    return false;
+  }
+  const creator = isRecord(value) ? value.creator : undefined;
+  return (
+    creator === null ||
+    creator === undefined ||
+    (isRecord(creator) && typeof creator.id === "number")
+  );
+};
 
-/** Parses GitHub's list of statuses for a commit. Malformed entries drop out. */
+/**
+ * Parses GitHub's list of statuses for a commit. Malformed entries drop out;
+ * the list read reports a list that holds one as incomplete.
+ */
 export const parseStatuses = (value: unknown): CommitStatus[] =>
   Array.isArray(value)
     ? value

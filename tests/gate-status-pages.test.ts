@@ -290,38 +290,51 @@ test.each([
   }
 );
 
-test("a malformed status or pull request entry makes the list incomplete", async () => {
-  const statuses = await readCommitStatuses(
-    () =>
-      Promise.resolve(
-        Response.json([
-          statusEntry(),
-          { context: "buildkite/forge-check", state: "failure" },
-        ])
-      ),
-    "token",
-    REPOSITORY,
-    HEAD
-  );
-  expect(statuses.complete).toBe(false);
+const pullEntry = () => ({
+  draft: false,
+  head: { repo: { full_name: REPOSITORY }, sha: HEAD },
+  labels: [{ name: "forge:hold" }],
+  number: 12,
+  state: "open",
+});
+const one = (entry: unknown) => () => Promise.resolve(Response.json([entry]));
 
-  const pulls = await readCommitPullRequests(
-    () =>
-      Promise.resolve(
-        Response.json([
-          {
-            draft: false,
-            head: { repo: { full_name: REPOSITORY }, sha: HEAD },
-            labels: [],
-            number: 12,
-            state: "open",
-          },
-          { number: 13, state: "open" },
-        ])
-      ),
+test.each([
+  ["a status without its fields", { context: "ci/other", state: "failure" }],
+  ["a status whose time is no date", { ...statusEntry(), created_at: "soon" }],
+  ["a status whose author has no id", { ...statusEntry(), creator: {} }],
+])("%s makes the status list incomplete", async (_name, entry) => {
+  const read = await readCommitStatuses(one(entry), "token", REPOSITORY, HEAD);
+  expect(read).toMatchObject({ complete: false });
+});
+
+test.each([
+  ["a pull request without its fields", { number: 13, state: "open" }],
+  ["a pull request without a draft flag", { ...pullEntry(), draft: null }],
+  ["a head without a commit", { ...pullEntry(), head: { repo: null } }],
+])("%s makes the pull request list incomplete", async (_name, entry) => {
+  const read = await readCommitPullRequests(
+    one(entry),
     "token",
     REPOSITORY,
     HEAD
   );
-  expect(pulls.complete).toBe(false);
+  expect(read).toMatchObject({ complete: false });
+});
+
+test("entries GitHub can send without an author or a head repository are complete", async () => {
+  const statuses = await readCommitStatuses(
+    one({ ...statusEntry(), creator: null }),
+    "token",
+    REPOSITORY,
+    HEAD
+  );
+  expect(statuses).toMatchObject({ complete: true });
+  const pulls = await readCommitPullRequests(
+    one({ ...pullEntry(), head: { repo: null, sha: HEAD } }),
+    "token",
+    REPOSITORY,
+    HEAD
+  );
+  expect(pulls).toMatchObject({ complete: true });
 });

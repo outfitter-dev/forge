@@ -395,8 +395,9 @@ const MAX_LIST_PAGES = 10;
 /**
  * Reads a 100-per-page REST list to its end, within a fixed number of
  * requests. A failed request throws, so the caller can retry. A list that is
- * longer than the bound, malformed, or whose paging cannot be followed is
- * returned as incomplete, so the caller can block on it instead of waiting.
+ * longer than the bound, malformed, holds an entry that is not `readable`,
+ * or whose paging cannot be followed is returned as incomplete, so the
+ * caller can block on it instead of waiting.
  */
 const readList = async (
   fetcher: Fetch,
@@ -441,7 +442,8 @@ const readList = async (
 /**
  * Whether a commit pull-request list entry can be classified as an open
  * same-repository head. A discarded malformed entry could hide a hold, draft
- * or blocking head.
+ * or blocking head. A label that is not an object with a name is not a hold
+ * label and leaves the entry readable, as `headPullRequests` reads it.
  */
 const readableCommitPull = (value: unknown): boolean => {
   if (
