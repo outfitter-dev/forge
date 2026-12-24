@@ -16,7 +16,7 @@ const writesFor = (posted: Record<string, unknown>[], sha: string) =>
 const INCOMPLETE = "the commit's statuses could not be read completely";
 
 test.each([99, 100, 250])(
-  "a hold is published when %i newer statuses precede Buildkite's",
+  "a hold is published on a commit that also has %i other statuses",
   async (foreign) => {
     const fx = await coordinatorFixture();
     fx.control.queuePresent = false;
@@ -229,3 +229,49 @@ test("status pages are followed to the end, and an unreadable page link is incom
     ])
   ).rejects.toThrow("commit statuses read");
 });
+
+// The relations GitHub sends for this list, as read from its API: `next` and
+// `last` on every page but the last, `prev` and `first` on every page but the
+// first, and `prev` and `last` naming the last page on a page past the end.
+const githubTarget = (to: number, rel: string) =>
+  `<https://api.github.com/repositories/1453062496/statuses/${HEAD}?per_page=100&page=${to}>; rel="${rel}"`;
+const githubLink = (at: number, last: number): string | undefined => {
+  const relations = [
+    ...(at > 1 ? [githubTarget(Math.min(at - 1, last), "prev")] : []),
+    ...(at < last ? [githubTarget(at + 1, "next")] : []),
+    ...(at === last ? [] : [githubTarget(last, "last")]),
+    ...(at > 1 ? [githubTarget(1, "first")] : []),
+  ];
+  return last === 1 && at === 1 ? undefined : relations.join(", ");
+};
+
+test.each([
+  [0, 1, true],
+  [100, 2, true],
+  [101, 2, true],
+  [200, 3, true],
+  [250, 3, true],
+  [999, 10, true],
+  [1000, 10, false],
+  [1001, 10, false],
+])(
+  "a list of %i statuses with GitHub's page links takes %i reads",
+  async (total, reads, complete) => {
+    const last = Math.max(1, Math.ceil(total / 100));
+    let requests = 0;
+    const result = await readCommitStatuses(
+      (input: string) => {
+        requests += 1;
+        const at = Number(new URL(input).searchParams.get("page") ?? "1");
+        const count = Math.max(0, Math.min(100, total - (at - 1) * 100));
+        return Promise.resolve(page(count, githubLink(at, last)));
+      },
+      "token",
+      REPOSITORY,
+      HEAD
+    );
+    expect(requests).toBe(reads);
+    expect(result.complete).toBe(complete);
+    expect(result.items).toHaveLength(Math.min(total, 1000));
+  }
+);
