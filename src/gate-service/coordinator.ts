@@ -7,7 +7,6 @@ import {
   finishSelected,
   MAX_REMEMBERED_WAITS,
   pendingDecision,
-  receivedWork,
   recordPublishedWork,
   retainedWork,
   shownWhileWaiting,
@@ -167,13 +166,20 @@ export class GateCoordinator {
     // Known candidate invalidations have a separate durable slot and cannot
     // be crowded out by unrelated ordinary PR refreshes.
     if (!full) {
-      state.work[job.sha] = receivedWork(
-        state.work[job.sha],
-        job,
-        state.generation
-      );
+      const previous = state.work[job.sha]?.job;
+      state.work[job.sha] = {
+        generation: state.generation,
+        job: { ...job, options: { ...previous?.options, ...job.options } },
+      };
     }
     await this.save(state);
+    if (job.source.startsWith("github:check_run.")) {
+      // A person asked for the check again, so the next evaluation of the
+      // commit writes it again, once, whichever run reads the commit. The
+      // record of the last waiting check is in memory only, so the request
+      // needs no stored state.
+      this.waiting.delete(job.sha);
+    }
   }
 
   /**
@@ -395,13 +401,8 @@ export class GateCoordinator {
   private async evaluate(
     sha: string,
     generation: number,
-    job?: GateJob,
-    rewrite = false
+    job?: GateJob
   ): Promise<void> {
-    if (rewrite) {
-      // A person asked for the check again, so it is written again, once.
-      this.waiting.delete(sha);
-    }
     const result = await evaluateCommit(
       this.evaluationDeps(generation),
       sha,
@@ -458,8 +459,7 @@ export class GateCoordinator {
         selectedDone = await this.attempt(
           selected[0],
           generation,
-          await this.jobFor(selected[0], selected[1]),
-          this.read().work[selected[0]]?.rewrite === true
+          await this.jobFor(selected[0], selected[1])
         );
       }
       await this.invalidateKnown();
@@ -520,11 +520,10 @@ export class GateCoordinator {
   private async attempt(
     sha: string,
     generation: number,
-    job?: GateJob,
-    rewrite = false
+    job?: GateJob
   ): Promise<boolean> {
     try {
-      await this.evaluate(sha, generation, job, rewrite);
+      await this.evaluate(sha, generation, job);
       return true;
     } catch (error) {
       this.deps.log({

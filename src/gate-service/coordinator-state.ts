@@ -21,8 +21,6 @@ export interface PendingWork {
   pending?: boolean;
   /** Set while the only reason to keep the work is a build that still runs. */
   backstop?: Backstop;
-  /** Set until the waiting check is rewritten for a Re-evaluate request. */
-  rewrite?: boolean;
 }
 export interface CoordinatorState {
   version: 1;
@@ -88,24 +86,6 @@ export const affects = (
   (job.options.refreshPull !== undefined &&
     job.options.refreshPull === candidate.decision.candidatePullNumber);
 
-/** The retained work a delivery leaves, keeping an unused Re-evaluate rewrite. */
-export const receivedWork = (
-  previous: PendingWork | undefined,
-  job: GateJob,
-  generation: number
-): PendingWork => {
-  const rewrite =
-    previous?.rewrite === true || job.source.startsWith("github:check_run.");
-  return {
-    generation,
-    job: {
-      ...job,
-      options: { ...previous?.job.options, ...job.options },
-    },
-    ...(rewrite ? { rewrite: true } : {}),
-  };
-};
-
 /**
  * Records what the published decision leaves to do for retained work: a
  * prompt retry, a slow read of a running build, or nothing.
@@ -148,29 +128,16 @@ export const recordPublishedWork = (
   }
 };
 
-/** Clears a Re-evaluate rewrite after the evaluation that wrote the check. */
-const consumeRewrite = (
-  work: PendingWork | undefined,
-  generation: number
-): void => {
-  if (work !== undefined && work.generation === generation) {
-    delete work.rewrite;
-  }
-};
-
 /** Drops finished selected work, keeping a prompt retry or slow read. */
 export const finishSelected = (
   state: CoordinatorState,
   selected: [string, PendingWork] | undefined,
   selectedDone: boolean
 ): void => {
-  if (selected === undefined) {
-    return;
-  }
-  if (selectedDone) {
-    consumeRewrite(state.work[selected[0]], selected[1].generation);
-  }
-  if (state.work[selected[0]]?.generation !== selected[1].generation) {
+  if (
+    selected === undefined ||
+    state.work[selected[0]]?.generation !== selected[1].generation
+  ) {
     return;
   }
   const current = state.work[selected[0]];
