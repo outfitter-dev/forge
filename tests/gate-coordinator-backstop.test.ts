@@ -213,3 +213,70 @@ test("a check asked for again during a review outage is written once more, not o
   expect(fx.posted).toHaveLength(2);
   expect(fx.store.read()?.work[HEAD]?.pending).toBe(true);
 });
+
+test("a Re-evaluate rewrite still happens when an alarm or a later event takes the work", async () => {
+  const alarmed = await coordinatorFixture();
+  alarmed.control.queuePresent = false;
+  alarmed.control.reviewReadable = false;
+  await alarmed.deliver({ options: {}, sha: HEAD, source: "fixture:ordinary" });
+  await alarmed.coordinator().receive({
+    options: {},
+    sha: HEAD,
+    source: "github:check_run.rerequested",
+  });
+  await alarmed.coordinator().drain();
+  expect(alarmed.posted).toHaveLength(2);
+
+  const overwritten = await coordinatorFixture();
+  overwritten.control.queuePresent = false;
+  overwritten.control.reviewReadable = false;
+  await overwritten.deliver({
+    options: {},
+    sha: HEAD,
+    source: "fixture:ordinary",
+  });
+  await overwritten.coordinator().receive({
+    options: {},
+    sha: HEAD,
+    source: "github:check_run.rerequested",
+  });
+  await overwritten.coordinator().receive({
+    options: { refreshHead: true },
+    sha: HEAD,
+    source: "github:status.success",
+  });
+  await overwritten.coordinator().drain(HEAD);
+  expect(overwritten.posted).toHaveLength(2);
+});
+
+test("an overdue slow read does not rearm the alarm while a prompt retry remains", async () => {
+  const fx = await waitingFixture();
+  fx.control.failingShas.add(OTHER);
+  await fx.coordinator().receive({
+    options: {},
+    sha: OTHER,
+    source: "fixture:unavailable",
+  });
+  await fx.coordinator().drain(OTHER);
+  fx.clock.now += MINUTE;
+  await fx.coordinator().drain();
+  expect(fx.alarmAt()).toBe(fx.clock.now + 5000);
+  expect(fx.store.read()?.work[HEAD]?.backstop).toBeDefined();
+  expect(fx.store.read()?.work[OTHER]).toBeDefined();
+});
+
+test("the last slow read keeps a five-second retry when review state is unavailable", async () => {
+  const fx = await waitingFixture();
+  await inTurn(BACKSTOP_READS - 1, () => fireAlarm(fx));
+  fx.control.sourceState = "success";
+  fx.control.reviewReadable = false;
+  await fireAlarm(fx);
+  expect(fx.posted.at(-1)).toMatchObject({
+    output: {
+      title: "Waiting: the pull request's review state could not be read",
+    },
+    status: "in_progress",
+  });
+  expect(fx.store.read()?.work[HEAD]?.pending).toBe(true);
+  expect(fx.alarmAt()).toBe(fx.clock.now + 5000);
+});

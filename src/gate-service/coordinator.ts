@@ -4,9 +4,11 @@ import {
   affects,
   alarmFor,
   emptyState,
-  markWork,
+  finishSelected,
   MAX_REMEMBERED_WAITS,
   pendingDecision,
+  receivedWork,
+  recordPublishedWork,
   retainedWork,
   shownWhileWaiting,
   spareWork,
@@ -160,11 +162,11 @@ export class GateCoordinator {
     // Known candidate invalidations have a separate durable slot and cannot
     // be crowded out by unrelated ordinary PR refreshes.
     if (!full) {
-      const previous = state.work[job.sha]?.job;
-      state.work[job.sha] = {
-        generation: state.generation,
-        job: { ...job, options: { ...previous?.options, ...job.options } },
-      };
+      state.work[job.sha] = receivedWork(
+        state.work[job.sha],
+        job,
+        state.generation
+      );
     }
     await this.save(state);
   }
@@ -222,10 +224,7 @@ export class GateCoordinator {
       revision <= generation ? decision : pendingDecision(decision);
     const id = await this.writeOnce(sha, current, write);
     state = this.read();
-    const work = state.work[sha];
-    if (work !== undefined && work.generation <= generation) {
-      markWork(work, current, this.deps.now());
-    }
+    recordPublishedWork(state, sha, generation, current, this.deps.now());
     const candidate = state.candidates[sha];
     if (candidate !== undefined) {
       candidate.decision = current;
@@ -392,9 +391,9 @@ export class GateCoordinator {
     sha: string,
     generation: number,
     job?: GateJob,
-    delivered = false
+    rewrite = false
   ): Promise<void> {
-    if (delivered && job?.source.startsWith("github:check_run.") === true) {
+    if (rewrite) {
       // A person asked for the check again, so it is written again, once.
       this.waiting.delete(sha);
     }
@@ -455,7 +454,7 @@ export class GateCoordinator {
           selected[0],
           generation,
           await this.jobFor(selected[0], selected[1]),
-          own !== undefined
+          this.read().work[selected[0]]?.rewrite === true
         );
       }
       await this.invalidateKnown();
@@ -469,20 +468,7 @@ export class GateCoordinator {
       }
       await this.invalidateKnown();
       const state = this.read();
-      if (
-        selected !== undefined &&
-        state.work[selected[0]]?.generation === selected[1].generation
-      ) {
-        const current = state.work[selected[0]];
-        state.work = without(state.work, selected[0]);
-        if (
-          !selectedDone ||
-          current?.pending === true ||
-          current?.backstop !== undefined
-        ) {
-          state.work[selected[0]] = current ?? selected[1];
-        }
-      }
+      finishSelected(state, selected, selectedDone);
       state.candidates = Object.fromEntries(
         Object.entries(state.candidates).filter(
           ([, candidate]) => !candidate.retired || candidate.dirty
@@ -530,10 +516,10 @@ export class GateCoordinator {
     sha: string,
     generation: number,
     job?: GateJob,
-    delivered = false
+    rewrite = false
   ): Promise<boolean> {
     try {
-      await this.evaluate(sha, generation, job, delivered);
+      await this.evaluate(sha, generation, job, rewrite);
       return true;
     } catch (error) {
       this.deps.log({

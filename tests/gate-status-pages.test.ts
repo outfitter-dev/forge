@@ -1,6 +1,9 @@
 import { expect, test } from "bun:test";
 
-import { readCommitStatuses } from "../src/gate-service/github-app.ts";
+import {
+  readCommitPullRequests,
+  readCommitStatuses,
+} from "../src/gate-service/github-app.ts";
 import { isRecord } from "../src/github-response.ts";
 import {
   candidateJob,
@@ -179,9 +182,17 @@ test("the blocking check says why an incomplete status list cannot pass", async 
   expect(fx.posted[0]).not.toHaveProperty("details_url");
 });
 
+const statusEntry = () => ({
+  context: "ci/other",
+  created_at: "2026-12-07T19:59:58Z",
+  creator: { id: 1, login: "someone" },
+  description: null,
+  state: "success",
+  target_url: null,
+});
 const page = (count: number, link?: string) =>
   Response.json(
-    Array.from({ length: count }, () => ({})),
+    Array.from({ length: count }, statusEntry),
     link === undefined ? {} : { headers: { link } }
   );
 const statusesUrl = `https://api.github.com/repos/${REPOSITORY}/commits/${HEAD}/statuses?per_page=100`;
@@ -220,6 +231,9 @@ test("status pages are followed to the end, and an unreadable page link is incom
     });
   }
   expect(await read([() => Response.json({ not: "a list" })])).toMatchObject({
+    complete: false,
+  });
+  expect(await read([() => Response.json([{}])])).toMatchObject({
     complete: false,
   });
   expect(
@@ -275,3 +289,39 @@ test.each([
     expect(result.items).toHaveLength(Math.min(total, 1000));
   }
 );
+
+test("a malformed status or pull request entry makes the list incomplete", async () => {
+  const statuses = await readCommitStatuses(
+    () =>
+      Promise.resolve(
+        Response.json([
+          statusEntry(),
+          { context: "buildkite/forge-check", state: "failure" },
+        ])
+      ),
+    "token",
+    REPOSITORY,
+    HEAD
+  );
+  expect(statuses.complete).toBe(false);
+
+  const pulls = await readCommitPullRequests(
+    () =>
+      Promise.resolve(
+        Response.json([
+          {
+            draft: false,
+            head: { repo: { full_name: REPOSITORY }, sha: HEAD },
+            labels: [],
+            number: 12,
+            state: "open",
+          },
+          { number: 13, state: "open" },
+        ])
+      ),
+    "token",
+    REPOSITORY,
+    HEAD
+  );
+  expect(pulls.complete).toBe(false);
+});

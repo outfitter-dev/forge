@@ -48,6 +48,10 @@ const parseStatus = (value: unknown): CommitStatus | null => {
   };
 };
 
+/** Whether a commit-status list entry has the fields the gate reads. */
+export const readableStatus = (value: unknown): boolean =>
+  parseStatus(value) !== null;
+
 /** Parses GitHub's list of statuses for a commit. Malformed entries drop out. */
 export const parseStatuses = (value: unknown): CommitStatus[] =>
   Array.isArray(value)

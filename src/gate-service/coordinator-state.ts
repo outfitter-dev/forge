@@ -21,6 +21,8 @@ export interface PendingWork {
   pending?: boolean;
   /** Set while the only reason to keep the work is a build that still runs. */
   backstop?: Backstop;
+  /** Set until the waiting check is rewritten for a Re-evaluate request. */
+  rewrite?: boolean;
 }
 export interface CoordinatorState {
   version: 1;
@@ -86,6 +88,24 @@ export const affects = (
   (job.options.refreshPull !== undefined &&
     job.options.refreshPull === candidate.decision.candidatePullNumber);
 
+/** The retained work a delivery leaves, keeping an unused Re-evaluate rewrite. */
+export const receivedWork = (
+  previous: PendingWork | undefined,
+  job: GateJob,
+  generation: number
+): PendingWork => {
+  const rewrite =
+    previous?.rewrite === true || job.source.startsWith("github:check_run.");
+  return {
+    generation,
+    job: {
+      ...job,
+      options: { ...previous?.job.options, ...job.options },
+    },
+    ...(rewrite ? { rewrite: true } : {}),
+  };
+};
+
 /**
  * Records what the published decision leaves to do for retained work: a
  * prompt retry, a slow read of a running build, or nothing.
@@ -104,6 +124,67 @@ export const markWork = (
 };
 
 /**
+ * Applies a publication to retained work. The last slow read may already have
+ * dropped the commit; an incomplete review read still has to be retried.
+ */
+export const recordPublishedWork = (
+  state: CoordinatorState,
+  sha: string,
+  generation: number,
+  decision: Decided,
+  now: number
+): void => {
+  const work = state.work[sha];
+  if (work !== undefined && work.generation <= generation) {
+    markWork(work, decision, now);
+    return;
+  }
+  if (work === undefined && needsAnotherRead(decision.verdict)) {
+    state.work[sha] = {
+      generation,
+      job: { options: {}, sha, source: "coordinator:retry" },
+      pending: true,
+    };
+  }
+};
+
+/** Clears a Re-evaluate rewrite after the evaluation that wrote the check. */
+const consumeRewrite = (
+  work: PendingWork | undefined,
+  generation: number
+): void => {
+  if (work !== undefined && work.generation === generation) {
+    delete work.rewrite;
+  }
+};
+
+/** Drops finished selected work, keeping a prompt retry or slow read. */
+export const finishSelected = (
+  state: CoordinatorState,
+  selected: [string, PendingWork] | undefined,
+  selectedDone: boolean
+): void => {
+  if (selected === undefined) {
+    return;
+  }
+  if (selectedDone) {
+    consumeRewrite(state.work[selected[0]], selected[1].generation);
+  }
+  if (state.work[selected[0]]?.generation !== selected[1].generation) {
+    return;
+  }
+  const current = state.work[selected[0]];
+  state.work = without(state.work, selected[0]);
+  if (
+    !selectedDone ||
+    current?.pending === true ||
+    current?.backstop !== undefined
+  ) {
+    state.work[selected[0]] = current ?? selected[1];
+  }
+};
+
+/**
  * When the alarm is due and what becomes of the armed prompt retry. A prompt
  * retry that is already armed keeps its time, so deliveries for other commits
  * cannot keep moving it away; a slow read is due at its own time.
@@ -118,9 +199,16 @@ export const alarmFor = (
     retryAt =
       armed !== null && armed > now ? armed : now + COORDINATOR_RETRY_MS;
   }
-  const due = Object.values(state.work).flatMap((work) =>
-    work.backstop === undefined ? [] : [Math.max(work.backstop.at, now)]
+  // Prompt work is always attempted first, so an overdue slow read cannot
+  // pull the alarm forward while that retry is still owed.
+  const promptRetry = Object.values(state.work).some(
+    (work) => work.backstop === undefined
   );
+  const due = promptRetry
+    ? []
+    : Object.values(state.work).flatMap((work) =>
+        work.backstop === undefined ? [] : [Math.max(work.backstop.at, now)]
+      );
   if (retryAt !== null) {
     due.push(retryAt);
   }
