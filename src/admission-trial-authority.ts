@@ -2,6 +2,7 @@ import type { RehearsalReview } from "./admission-rehearsal-types.ts";
 import type { StackAdmissionLayerTarget } from "./admission-stack-controller.ts";
 import { digest, readRegularConfig } from "./check-config.ts";
 import { isRecord } from "./github-response.ts";
+import { utcInstant } from "./utc-instant.ts";
 
 const SHA = /^[a-f0-9]{40}$/u;
 const SHA256 = /^[a-f0-9]{64}$/u;
@@ -17,6 +18,12 @@ export interface TrialStackManifest {
   expiresAt: string;
   layers: TrialStackLayer[];
 }
+
+/** Only an explicit UTC instant counts, so expiry never follows the host time zone. */
+const unexpired = (value: unknown, now: number): value is string => {
+  const expires = typeof value === "string" ? utcInstant(value) : null;
+  return expires !== null && expires > now;
+};
 
 const parseReview = (
   value: Record<string, unknown>
@@ -116,8 +123,7 @@ export const readTrialReview = async (
       permit.schemaVersion !== 1 ||
       permit.repository !== FORGE_REPOSITORY ||
       permit.pullRequest !== pullRequest ||
-      typeof permit.expiresAt !== "string" ||
-      !(Date.parse(permit.expiresAt) > now) ||
+      !unexpired(permit.expiresAt, now) ||
       !isRecord(permit.review)
     ) {
       return null;
@@ -153,8 +159,7 @@ export const readTrialStack = async (
       !isRecord(manifest) ||
       manifest.schemaVersion !== 1 ||
       manifest.repository !== FORGE_REPOSITORY ||
-      typeof manifest.expiresAt !== "string" ||
-      !(Date.parse(manifest.expiresAt) > now) ||
+      !unexpired(manifest.expiresAt, now) ||
       !Array.isArray(manifest.layers) ||
       manifest.layers.length === 0
     ) {
