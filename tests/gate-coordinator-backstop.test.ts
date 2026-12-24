@@ -2,7 +2,12 @@ import { expect, test } from "bun:test";
 
 import { BACKSTOP_READS } from "../src/gate-service/coordinator-backstop.ts";
 import { MAX_PENDING_COMMITS } from "../src/gate-service/coordinator.ts";
-import { coordinatorFixture, HEAD } from "./gate-coordinator-fixture.ts";
+import { verdictFor } from "../src/gate-service/verdict.ts";
+import {
+  CANDIDATE,
+  coordinatorFixture,
+  HEAD,
+} from "./gate-coordinator-fixture.ts";
 
 type Fixture = Awaited<ReturnType<typeof coordinatorFixture>>;
 const MINUTE = 60_000;
@@ -249,8 +254,9 @@ test("a Re-evaluate rewrite still happens when an alarm or a later event takes t
   expect(overwritten.posted).toHaveLength(2);
 });
 
-test("an overdue slow read does not rearm the alarm while a prompt retry remains", async () => {
+test("a finished build is reported at its minute while another commit keeps being retried", async () => {
   const fx = await waitingFixture();
+  const started = fx.clock.now;
   fx.control.failingShas.add(OTHER);
   await fx.coordinator().receive({
     options: {},
@@ -258,11 +264,63 @@ test("an overdue slow read does not rearm the alarm while a prompt retry remains
     source: "fixture:unavailable",
   });
   await fx.coordinator().drain(OTHER);
+  // The build finishes and its status event never arrives.
+  fx.control.states.set(HEAD, "success");
+  const alarms: number[] = [];
+  await inTurn(16, async () => {
+    await fireAlarm(fx);
+    alarms.push(fx.clock.now - started);
+  });
+  expect(fx.posted.at(-1)).toMatchObject({
+    conclusion: "success",
+    head_sha: HEAD,
+  });
+  // The retry keeps its five seconds; the slow read adds one alarm of its own.
+  expect(alarms).toEqual([
+    5000, 10_000, 15_000, 20_000, 25_000, 30_000, 35_000, 40_000, 45_000,
+    50_000, 55_000, 60_000, 60_000, 65_000, 70_000, 75_000,
+  ]);
+  expect(Object.keys(fx.store.read()?.work ?? {})).toEqual([OTHER]);
+});
+
+test("a run that fails before it reads leaves a due slow read to the next retry", async () => {
+  const fx = await waitingFixture();
+  const read = fx.deps.fetch;
+  fx.deps.fetch = (input, init) =>
+    input.endsWith("/access_tokens")
+      ? Promise.resolve(new Response("unavailable", { status: 503 }))
+      : read(input, init);
+  // A passed candidate that must be revoked makes the run need a token first.
+  const state = fx.store.read();
+  if (state === undefined) {
+    throw new Error("The fixture holds no state");
+  }
+  state.candidates[CANDIDATE] = {
+    decision: {
+      candidate: true,
+      status: {
+        context: "buildkite/forge-check",
+        createdAt: "2026-12-07T19:59:55Z",
+        creatorId: 157_537_426,
+        creatorLogin: "buildkite[bot]",
+        description: null,
+        state: "success",
+        targetUrl: null,
+      },
+      verdict: verdictFor([]),
+    },
+    dirty: true,
+    generation: state.generation,
+    invalidated: false,
+    retired: false,
+  };
+  await fx.store.save(state, fx.alarmAt());
   fx.clock.now += MINUTE;
   await fx.coordinator().drain();
   expect(fx.alarmAt()).toBe(fx.clock.now + 5000);
-  expect(fx.store.read()?.work[HEAD]?.backstop).toBeDefined();
-  expect(fx.store.read()?.work[OTHER]).toBeDefined();
+  expect(fx.store.read()?.work[HEAD]?.backstop).toMatchObject({ reads: 0 });
+  await fireAlarm(fx);
+  expect(fx.alarmAt()).toBe(fx.clock.now + 5000);
 });
 
 test("the last slow read keeps a five-second retry when review state is unavailable", async () => {

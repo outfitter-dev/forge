@@ -187,28 +187,25 @@ export const finishSelected = (
 /**
  * When the alarm is due and what becomes of the armed prompt retry. A prompt
  * retry that is already armed keeps its time, so deliveries for other commits
- * cannot keep moving it away; a slow read is due at its own time.
+ * cannot keep moving it away; a slow read is due at its own time. After a run
+ * that failed before it read anything (`stalled`), a slow read that is
+ * already due waits one retry interval instead of waking the object at once.
  */
 export const alarmFor = (
   state: CoordinatorState,
   now: number,
-  armed: number | null
+  armed: number | null,
+  stalled = false
 ): { alarmAt: number | null; retryAt: number | null } => {
   let retryAt: number | null = null;
   if (hasPromptWork(state)) {
     retryAt =
       armed !== null && armed > now ? armed : now + COORDINATOR_RETRY_MS;
   }
-  // Prompt work is always attempted first, so an overdue slow read cannot
-  // pull the alarm forward while that retry is still owed.
-  const promptRetry = Object.values(state.work).some(
-    (work) => work.backstop === undefined
+  const soonest = stalled ? now + COORDINATOR_RETRY_MS : now;
+  const due = Object.values(state.work).flatMap((work) =>
+    work.backstop === undefined ? [] : [Math.max(work.backstop.at, soonest)]
   );
-  const due = promptRetry
-    ? []
-    : Object.values(state.work).flatMap((work) =>
-        work.backstop === undefined ? [] : [Math.max(work.backstop.at, now)]
-      );
   if (retryAt !== null) {
     due.push(retryAt);
   }
@@ -216,20 +213,32 @@ export const alarmFor = (
 };
 
 /**
- * The retained work an alarm attempts: the oldest that is owed a prompt
- * retry, or else a running build whose slow read is due.
+ * The retained work an alarm attempts. The oldest work owed a prompt retry
+ * and the slow read that has been due longest take turns by due time: a due
+ * slow read goes first unless the prompt retry (`retryAt`) was due no later
+ * than it. A slow read moves its schedule on when it is taken and a retry is
+ * armed again after its turn, so neither kind can keep the other waiting.
  */
 export const retainedWork = (
   state: CoordinatorState,
-  now: number
+  now: number,
+  retryAt: number | null
 ): [string, PendingWork] | undefined => {
   const entries = Object.entries(state.work);
-  return (
-    entries.find(([, work]) => work.backstop === undefined) ??
-    entries.find(
-      ([, work]) => work.backstop !== undefined && work.backstop.at <= now
-    )
-  );
+  const prompt = entries.find(([, work]) => work.backstop === undefined);
+  let slow: [string, PendingWork] | undefined;
+  let slowAt = now;
+  for (const entry of entries) {
+    const at = entry[1].backstop?.at;
+    if (at !== undefined && at <= slowAt) {
+      slow = entry;
+      slowAt = at;
+    }
+  }
+  if (prompt === undefined || slow === undefined) {
+    return prompt ?? slow;
+  }
+  return retryAt !== null && retryAt <= slowAt ? prompt : slow;
 };
 
 /**

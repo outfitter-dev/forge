@@ -82,11 +82,16 @@ export class GateCoordinator {
     return state;
   }
 
-  private async save(state: CoordinatorState): Promise<void> {
+  private async save(state: CoordinatorState, stalled = false): Promise<void> {
     if (state.repository !== undefined) {
       this.knownRepository = state.repository;
     }
-    const { alarmAt, retryAt } = alarmFor(state, this.deps.now(), this.retryAt);
+    const { alarmAt, retryAt } = alarmFor(
+      state,
+      this.deps.now(),
+      this.retryAt,
+      stalled
+    );
     await this.store.save(state, alarmAt);
     this.retryAt = retryAt;
   }
@@ -446,7 +451,7 @@ export class GateCoordinator {
         delivered === undefined ? undefined : snapshot.work[delivered];
       const selected: [string, PendingWork] | undefined =
         delivered === undefined || own === undefined
-          ? retainedWork(snapshot, this.deps.now())
+          ? retainedWork(snapshot, this.deps.now(), this.retryAt)
           : [delivered, own];
       let selectedDone = false;
       if (selected !== undefined) {
@@ -481,7 +486,7 @@ export class GateCoordinator {
         event: "gate.coordinator-retry",
         repository: initial.repository ?? this.deps.env.FORGE_REPOSITORY,
       });
-      await this.save(this.read());
+      await this.save(this.read(), true);
     }
   }
 
