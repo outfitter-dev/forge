@@ -50,6 +50,18 @@ const pendingDecision = (decision: Decided): Decided => ({
   ...decision,
   verdict: verdictFor(["candidate-refresh-pending"]),
 });
+/**
+ * A waiting verdict that no later GitHub event will end: the read behind it
+ * was incomplete, so only another read can replace it. A running build is
+ * followed by its own status event and needs no polling.
+ */
+const needsAnotherRead = (verdict: Decided["verdict"]): boolean =>
+  verdict.conclusion === "pending" &&
+  verdict.blockers.includes("review-unavailable");
+/** What a waiting check shows, apart from the time it was written. */
+const shownWhileWaiting = (decision: Decided): string =>
+  JSON.stringify([decision.verdict, decision.status]);
+const MAX_REMEMBERED_WAITS = 256;
 const hasWork = (state: CoordinatorState): boolean =>
   Object.keys(state.work).length > 0 ||
   Object.values(state.candidates).some((candidate) => candidate.dirty);
@@ -70,6 +82,12 @@ export class GateCoordinator {
   private readonly store: CoordinatorStore;
   private readonly deps: GateDeps;
   private knownRepository: string | null = null;
+  /**
+   * The waiting check this instance last wrote for a commit. It is kept in
+   * memory only, so a restart or a new deployment starts with none and writes
+   * again instead of trusting a record another version may have outdated.
+   */
+  private readonly waiting = new Map<string, { id: number; shown: string }>();
 
   constructor(store: CoordinatorStore, deps: GateDeps) {
     this.store = store;
@@ -185,9 +203,13 @@ export class GateCoordinator {
     await this.save(state);
   }
 
-  /** Serializes external publications without blocking incoming invalidations. */
-  drain(): Promise<void> {
-    const running = this.tail.then(() => this.run());
+  /**
+   * Serializes external publications without blocking incoming invalidations.
+   * A delivery names its commit so that commit is read first; an alarm names
+   * none and takes the oldest retained work.
+   */
+  drain(delivered?: string): Promise<void> {
+    const running = this.tail.then(() => this.run(delivered));
     // oxlint-disable-next-line promise/prefer-await-to-callbacks -- The next publication must proceed even if this tail failed.
     this.tail = running.catch((error: unknown) => {
       this.deps.log({
@@ -232,11 +254,11 @@ export class GateCoordinator {
       generation;
     const current =
       revision <= generation ? decision : pendingDecision(decision);
-    const id = await write(current);
+    const id = await this.writeOnce(sha, current, write);
     state = this.read();
     const work = state.work[sha];
     if (work !== undefined && work.generation <= generation) {
-      work.pending = current.verdict.conclusion === "pending";
+      work.pending = needsAnotherRead(current.verdict);
     }
     const candidate = state.candidates[sha];
     if (candidate !== undefined) {
@@ -259,6 +281,34 @@ export class GateCoordinator {
       }
     }
     await this.save(state);
+    return id;
+  }
+
+  /**
+   * Writes a check unless the same waiting check is already the last one this
+   * instance wrote for the commit. A failed write leaves no record, so the
+   * next attempt writes again.
+   */
+  private async writeOnce(
+    sha: string,
+    decision: Decided,
+    write: (value: Decided) => Promise<number>
+  ): Promise<number> {
+    const waits = decision.verdict.conclusion === "pending";
+    const shown = shownWhileWaiting(decision);
+    const last = this.waiting.get(sha);
+    if (waits && last?.shown === shown) {
+      return last.id;
+    }
+    this.waiting.delete(sha);
+    const id = await write(decision);
+    if (waits) {
+      const [oldest] = this.waiting.keys();
+      if (oldest !== undefined && this.waiting.size >= MAX_REMEMBERED_WAITS) {
+        this.waiting.delete(oldest);
+      }
+      this.waiting.set(sha, { id, shown });
+    }
     return id;
   }
 
@@ -348,18 +398,21 @@ export class GateCoordinator {
     token: string,
     env: GateDeps["env"]
   ): Promise<void> {
-    await createCheckRun(
-      this.deps.fetch,
-      token,
-      env.FORGE_REPOSITORY,
-      renderCheckRun({
-        context: env.BUILDKITE_STATUS_CONTEXT,
-        holdLabel: env.FORGE_HOLD_LABEL,
-        now: this.deps.now(),
-        sha,
-        status: record.decision.status,
-        verdict: pendingDecision(record.decision).verdict,
-      })
+    const revoked = pendingDecision(record.decision);
+    await this.writeOnce(sha, revoked, (decision) =>
+      createCheckRun(
+        this.deps.fetch,
+        token,
+        env.FORGE_REPOSITORY,
+        renderCheckRun({
+          context: env.BUILDKITE_STATUS_CONTEXT,
+          holdLabel: env.FORGE_HOLD_LABEL,
+          now: this.deps.now(),
+          sha,
+          status: decision.status,
+          verdict: decision.verdict,
+        })
+      )
     );
     const state = this.read();
     const current = state.candidates[sha];
@@ -374,6 +427,10 @@ export class GateCoordinator {
     generation: number,
     job?: GateJob
   ): Promise<void> {
+    if (job?.source.startsWith("github:check_run.") === true) {
+      // A person asked for the check again, so it is written again.
+      this.waiting.delete(sha);
+    }
     const result = await evaluateCommit(
       this.evaluationDeps(generation),
       sha,
@@ -404,7 +461,7 @@ export class GateCoordinator {
     }
   }
 
-  private async run(): Promise<void> {
+  private async run(delivered?: string): Promise<void> {
     const initial = this.read();
     if (this.isExplicitlyDisabled(initial)) {
       this.deps.log({
@@ -417,8 +474,13 @@ export class GateCoordinator {
     try {
       await this.invalidateKnown();
       const snapshot = this.read();
-      const [selected] = Object.entries(snapshot.work);
       const { generation } = snapshot;
+      const own =
+        delivered === undefined ? undefined : snapshot.work[delivered];
+      const selected: [string, PendingWork] | undefined =
+        delivered === undefined || own === undefined
+          ? Object.entries(snapshot.work)[0]
+          : [delivered, own];
       let selectedDone = false;
       if (selected !== undefined) {
         selectedDone = await this.attempt(

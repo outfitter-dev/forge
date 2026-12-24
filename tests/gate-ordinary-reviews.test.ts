@@ -420,6 +420,22 @@ describe("ordinary pull request review enforcement", () => {
     });
     expect(posted.at(-1)).not.toHaveProperty("conclusion");
     expect(store.getAlarm()).not.toBeNull();
+    // Retries keep reading, and the unchanged waiting check is not re-posted.
+    const waitingChecks = posted.length;
+    await coordinator.drain();
+    await coordinator.drain();
+    expect(posted).toHaveLength(waitingChecks);
+    expect(store.read()?.work[HEAD]).toBeDefined();
+    expect(store.getAlarm()).not.toBeNull();
+    // A person asking for the check again still gets a fresh one.
+    await coordinator.receive({
+      options: {},
+      sha: HEAD,
+      source: "github:check_run.rerequested",
+    });
+    await coordinator.drain(HEAD);
+    expect(posted).toHaveLength(waitingChecks + 1);
+    expect(posted.at(-1)).toMatchObject({ status: "in_progress" });
 
     mode = "unresolved";
     await coordinator.drain();

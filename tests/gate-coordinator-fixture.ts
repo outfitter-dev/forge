@@ -61,12 +61,17 @@ export const coordinatorFixture = async () => {
     sourceState: string;
     writesAvailable: boolean;
     failingSha?: string;
+    /** Commits whose reads all fail, for a backlog of retained work. */
+    failingShas: Set<string>;
+    /** Trusted status state by commit, overriding the two shared states. */
+    states: Map<string, string>;
   } = {
     beforeWrite: undefined,
     candidateAlsoPr: false,
     candidateState: "success",
     closed: false,
     draft: false,
+    failingShas: new Set(),
     held: false,
     mainSha: BASE,
     maxEntriesToBuild: 1,
@@ -85,6 +90,7 @@ export const coordinatorFixture = async () => {
     rulesAvailable: true,
     secondEntrant: false,
     sourceState: "success",
+    states: new Map(),
     statusTime: "2026-12-07T19:59:55Z",
     writesAvailable: true,
   };
@@ -238,7 +244,9 @@ export const coordinatorFixture = async () => {
         created_at: control.statusTime,
         creator: { id: 157_537_426, login: "buildkite[bot]" },
         description: "fixture build",
-        state: sha === CANDIDATE ? control.candidateState : control.sourceState,
+        state:
+          control.states.get(sha ?? "") ??
+          (sha === CANDIDATE ? control.candidateState : control.sourceState),
         target_url: "https://example.com/build",
       },
     ]);
@@ -316,6 +324,9 @@ export const coordinatorFixture = async () => {
         return graphqlResponse(init);
       }
       const sha = /commits\/(?<sha>[a-f\d]{40})\//u.exec(input)?.groups?.sha;
+      if (sha !== undefined && control.failingShas.has(sha)) {
+        return new Response("unavailable", { status: 503 });
+      }
       if (input.includes("/pulls?")) {
         return pullsResponse(sha);
       }
@@ -381,7 +392,7 @@ export const coordinatorFixture = async () => {
             return {
               accept: async (job) => {
                 await coordinator.receive(job);
-                waiting.push(coordinator.drain());
+                waiting.push(coordinator.drain(job.sha));
               },
             };
           },
