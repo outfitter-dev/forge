@@ -16,6 +16,13 @@ export interface MergeCandidate {
    * layer's branch. It waits rather than fails (FOR-150).
    */
   behind: boolean;
+  /**
+   * Set when the queue read returned a well-formed first page of review
+   * threads and GitHub reports more. The entry stays failed on `threads` and
+   * unresolved until a complete read of that pull request's threads replaces
+   * both.
+   */
+  moreThreads?: true;
 }
 
 const completeNodes = (connection: unknown): unknown[] | null => {
@@ -29,6 +36,17 @@ const completeNodes = (connection: unknown): unknown[] | null => {
   }
   return Array.from(connection.nodes, (node: unknown) => node);
 };
+
+const reviewThread = (thread: unknown): boolean =>
+  isRecord(thread) && typeof thread.isResolved === "boolean";
+
+/** A well-formed page of review threads that GitHub says is not the last. */
+const hasMoreThreads = (connection: unknown): boolean =>
+  isRecord(connection) &&
+  isRecord(connection.pageInfo) &&
+  connection.pageInfo.hasNextPage === true &&
+  Array.isArray(connection.nodes) &&
+  connection.nodes.every(reviewThread);
 
 const namedNode = (node: unknown): node is { name: string } =>
   isRecord(node) && typeof node.name === "string";
@@ -126,11 +144,7 @@ const parseCandidate = (
   const { awaitingRetarget, targetOk } = targetFor(pull.baseRefName, link);
   const labels = labelsFor(pull.labels);
   const threads = completeNodes(pull.reviewThreads);
-  const validThreads =
-    threads !== null &&
-    threads.every(
-      (thread) => isRecord(thread) && typeof thread.isResolved === "boolean"
-    );
+  const validThreads = threads !== null && threads.every(reviewThread);
   // Derive the verdict and its explanation from the same predicates.
   const checks = {
     "entry-base": member.base !== null && member.base === link.expectedBase,
@@ -158,6 +172,7 @@ const parseCandidate = (
       baseSha: main,
       behind: link.index > 0 || awaitingRetarget,
       failedChecks,
+      ...(hasMoreThreads(pull.reviewThreads) ? { moreThreads: true } : {}),
       pull: {
         draft: pull.isDraft !== false,
         labels: labels ?? [],

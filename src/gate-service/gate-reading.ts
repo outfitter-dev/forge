@@ -88,6 +88,39 @@ const readCandidate = async (
   };
 };
 
+/**
+ * The queue read lists the first 100 review threads of each entry. Where a
+ * pull request has more, its threads are read to the end as the ordinary
+ * gate reads them, bound to the head the entry was built from. When that
+ * read fails or cannot finish, the entry stays failed on `threads`.
+ */
+const withAllThreads = async (
+  deps: Pick<GateDeps, "fetch" | "env">,
+  token: string,
+  candidate: MergeCandidate
+): Promise<MergeCandidate> => {
+  if (candidate.moreThreads !== true) {
+    return candidate;
+  }
+  try {
+    const review = await readPullRequestReviewState(
+      deps.fetch,
+      token,
+      deps.env.FORGE_REPOSITORY,
+      candidate.pull.number,
+      candidate.pullSha
+    );
+    const { moreThreads: _read, ...complete } = candidate;
+    return {
+      ...complete,
+      failedChecks: candidate.failedChecks.filter((name) => name !== "threads"),
+      unresolved: review.unresolved,
+    };
+  } catch {
+    return candidate;
+  }
+};
+
 const readGateQueue = async (
   deps: Pick<GateDeps, "fetch" | "env" | "invalidateCandidates">,
   token: string
@@ -98,11 +131,19 @@ const readGateQueue = async (
       token,
       deps.env.FORGE_REPOSITORY
     );
-    const observed = inspectMergeQueue(
+    const listed = inspectMergeQueue(
       snapshot.repository,
       deps.env.FORGE_REPOSITORY,
       snapshot.policy
     );
+    const observed = {
+      ...listed,
+      candidates: await Promise.all(
+        listed.candidates.map((candidate) =>
+          withAllThreads(deps, token, candidate)
+        )
+      ),
+    };
     if (snapshot.policy.kind === "disabled" || !snapshot.policy.singleton) {
       await deps.invalidateCandidates?.();
     } else if (

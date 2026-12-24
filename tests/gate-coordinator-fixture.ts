@@ -36,6 +36,10 @@ export const coordinatorFixture = async () => {
     mergeAt: string | null;
     mainSha: string;
     pullReadable: boolean;
+    /** Whether the paged review read of a pull request succeeds. */
+    reviewReadable: boolean;
+    /** The first queued pull request's review threads, resolved or not. */
+    threads: boolean[];
     /** A `Link` header for the commit's pull request list. */
     pullsLink?: string;
     beforeWrite: ((body: Record<string, unknown>) => Promise<void>) | undefined;
@@ -92,11 +96,13 @@ export const coordinatorFixture = async () => {
     queuePullNumber: 12,
     queueSourceHead: HEAD,
     queueState: "AWAITING_CHECKS",
+    reviewReadable: true,
     rulesAvailable: true,
     secondEntrant: false,
     sourceState: "success",
     states: new Map(),
     statusTime: "2026-12-07T19:59:55Z",
+    threads: [],
     writesAvailable: true,
   };
   const key = await crypto.subtle.generateKey(
@@ -144,7 +150,12 @@ export const coordinatorFixture = async () => {
                       ),
                       number: control.queuePullNumber,
                       reviewDecision: null,
-                      reviewThreads: connection([]),
+                      reviewThreads: {
+                        nodes: control.threads
+                          .slice(0, 100)
+                          .map((isResolved) => ({ isResolved })),
+                        pageInfo: { hasNextPage: control.threads.length > 100 },
+                      },
                       state: "OPEN",
                     },
                     state: control.queueState,
@@ -278,7 +289,13 @@ export const coordinatorFixture = async () => {
   const graphqlResponse = (init?: RequestInit): Response => {
     const payload = reviewQuery(textBody(init?.body ?? "{}"));
     if (payload !== null) {
-      const { number } = payload;
+      if (!control.reviewReadable) {
+        return new Response("unavailable", { status: 503 });
+      }
+      const { after, number } = payload;
+      const start = after === null ? 0 : Number(after);
+      const threads = number === control.queuePullNumber ? control.threads : [];
+      const more = start + 100 < threads.length;
       return Response.json({
         data: {
           repository: {
@@ -287,8 +304,13 @@ export const coordinatorFixture = async () => {
               number,
               reviewDecision: null,
               reviewThreads: {
-                nodes: [],
-                pageInfo: { endCursor: null, hasNextPage: false },
+                nodes: threads
+                  .slice(start, start + 100)
+                  .map((isResolved) => ({ isResolved })),
+                pageInfo: {
+                  endCursor: more ? String(start + 100) : null,
+                  hasNextPage: more,
+                },
               },
               state: "OPEN",
             },

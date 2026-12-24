@@ -660,8 +660,10 @@ test("policy and entry failures are distinct and do not expose untrusted text", 
   ).toEqual(["open", "queue-policy", "state", "threads"]);
   const { deps, logs, posted } = await harness([changed]);
   await evaluateCommit(deps, CANDIDATE);
+  // The listing alone leaves `threads` failed; the gate then reads the pull
+  // request's threads to the end, which this harness answers completely.
   expect(logs[0]).toMatchObject({
-    failedChecks: ["open", "state", "threads"],
+    failedChecks: ["open", "state"],
   });
   expect(posted[0]).toMatchObject({ conclusion: "failure" });
   expect(JSON.stringify({ logs, posted })).not.toContain("untrusted text");
