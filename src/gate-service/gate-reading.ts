@@ -18,10 +18,15 @@ import {
 import type { MergeQueueRead } from "./github-app.ts";
 import { inspectMergeQueue } from "./merge-candidate.ts";
 import type { MergeCandidate } from "./merge-candidate.ts";
-import { judgeStatuses, latestTrustedStatus, parseStatuses } from "./status.ts";
+import {
+  judgeStatuses,
+  latestTrustedStatus,
+  parseStatuses,
+  unreadableStatus,
+} from "./status.ts";
 import type { CommitStatus, StatusOutcome, StatusPolicy } from "./status.ts";
 import { decide, headPullRequests, verdictFor } from "./verdict.ts";
-import type { Verdict } from "./verdict.ts";
+import type { Blocker, Verdict } from "./verdict.ts";
 
 export interface Decided {
   status: CommitStatus;
@@ -45,17 +50,13 @@ const readCandidate = async (
   policy: StatusPolicy
 ): Promise<Decided> => {
   const verdict = decide(outcome, [candidate.pull], deps.env.FORGE_HOLD_LABEL);
-  const prStatus = judgeStatuses(
-    parseStatuses(
-      await readCommitStatuses(
-        deps.fetch,
-        token,
-        deps.env.FORGE_REPOSITORY,
-        candidate.pullSha
-      )
-    ),
-    policy
+  const source = await readCommitStatuses(
+    deps.fetch,
+    token,
+    deps.env.FORGE_REPOSITORY,
+    candidate.pullSha
   );
+  const prStatus = judgeStatuses(parseStatuses(source.items), policy);
   const blockers = [...verdict.blockers];
   if (candidate.failedChecks.length > 0) {
     blockers.push("candidate-invalid");
@@ -65,7 +66,13 @@ const readCandidate = async (
   if (candidate.unresolved) {
     blockers.push("review-unresolved");
   }
-  if (prStatus.kind === "ignore" && prStatus.reason === "status-pending") {
+  if (!source.complete) {
+    // An incomplete list cannot show that the newest build passed.
+    blockers.push("pr-checks-unavailable");
+  } else if (
+    prStatus.kind === "ignore" &&
+    prStatus.reason === "status-pending"
+  ) {
     blockers.push("pr-checks-pending");
   } else if (prStatus.kind !== "report" || prStatus.outcome !== "passed") {
     blockers.push("pr-checks-unavailable");
@@ -248,25 +255,78 @@ const readOrdinaryHeads = async (
   return { status, verdict: baseVerdict };
 };
 
-/** Classifies candidate SHAs before considering commit-associated PR heads. */
-export const readGateCommit = async (
+/** What the list reads behind a decision could not read to the end. */
+interface Gaps {
+  pulls: boolean;
+  statuses: boolean;
+}
+
+/**
+ * Every decision leaves through here. A decision that rests on a list read
+ * that did not reach its end carries a blocker for it, so it cannot pass.
+ */
+const withGaps = (decided: Decided, gaps: Gaps): Decided => {
+  const missing: Blocker[] = [];
+  if (gaps.statuses) {
+    missing.push("status-unreadable");
+  }
+  if (gaps.pulls) {
+    missing.push("pulls-unreadable");
+  }
+  return missing.length === 0
+    ? decided
+    : {
+        ...decided,
+        verdict: verdictFor([...decided.verdict.blockers, ...missing]),
+      };
+};
+
+/**
+ * Judges the trusted status in the statuses that were read. With an
+ * incomplete list and no trusted status, a placeholder lets the commit be
+ * classified; it says nothing about the build, so no build blocker is
+ * invented, and `withGaps` adds the blocker that names the real reason.
+ */
+const judgeCommitStatus = (
+  statuses: unknown[],
+  policy: StatusPolicy,
+  gaps: Gaps
+): {
+  found: CommitStatus | undefined;
+  outcome: StatusOutcome;
+  status: CommitStatus | undefined;
+} => {
+  const parsed = parseStatuses(statuses);
+  const judgment = judgeStatuses(parsed, policy);
+  const found = latestTrustedStatus(parsed, policy);
+  if (found === undefined && gaps.statuses) {
+    return { found, outcome: "passed", status: unreadableStatus(policy) };
+  }
+  return {
+    found,
+    outcome: judgment.kind === "report" ? judgment.outcome : "pending",
+    status: found,
+  };
+};
+
+const classifyCommit = async (
   deps: Pick<
     GateDeps,
     "fetch" | "env" | "log" | "now" | "knownCandidate" | "invalidateCandidates"
   >,
   token: string,
   sha: string,
-  policy: StatusPolicy
+  policy: StatusPolicy,
+  lists: { pulls: unknown[]; statuses: unknown[] },
+  gaps: Gaps
 ): Promise<Reading> => {
   const { env } = deps;
-  const [statuses, pulls] = await Promise.all([
-    readCommitStatuses(deps.fetch, token, env.FORGE_REPOSITORY, sha),
-    readCommitPullRequests(deps.fetch, token, env.FORGE_REPOSITORY, sha),
-  ]);
-  const parsed = parseStatuses(statuses);
-  const judgment = judgeStatuses(parsed, policy);
-  const status = latestTrustedStatus(parsed, policy);
-  const heads = headPullRequests(pulls, env.FORGE_REPOSITORY, sha);
+  const { found, outcome, status } = judgeCommitStatus(
+    lists.statuses,
+    policy,
+    gaps
+  );
+  const heads = headPullRequests(lists.pulls, env.FORGE_REPOSITORY, sha);
   const known = deps.knownCandidate?.(sha);
   let snapshot: MergeQueueRead & ReturnType<typeof inspectMergeQueue>;
   try {
@@ -274,16 +334,12 @@ export const readGateCommit = async (
   } catch (error) {
     // A readable negative source status can revoke an old PR pass while
     // queue classification is unavailable. An unknown SHA cannot turn green.
-    const adverse = decide(
-      judgment.kind === "report" ? judgment.outcome : "pending",
-      heads,
-      env.FORGE_HOLD_LABEL
-    );
+    const adverse = decide(outcome, heads, env.FORGE_HOLD_LABEL);
     if (
       status !== undefined &&
       heads.length > 0 &&
       known === undefined &&
-      adverse.conclusion !== "success"
+      (gaps.statuses || gaps.pulls || adverse.conclusion !== "success")
     ) {
       return { status, verdict: adverse };
     }
@@ -313,14 +369,13 @@ export const readGateCommit = async (
       sha,
       known,
       snapshot.main,
-      status,
+      gaps.statuses ? undefined : found,
       policy
     );
   }
   if (status === undefined) {
     return { reason: "no-trusted-status" };
   }
-  const outcome = judgment.kind === "report" ? judgment.outcome : "pending";
   if (candidate !== undefined) {
     return await readListedCandidate(
       deps,
@@ -336,4 +391,38 @@ export const readGateCommit = async (
     return { reason: "not-an-open-pull-request-head" };
   }
   return await readOrdinaryHeads(deps, token, sha, status, outcome, heads);
+};
+
+/** Classifies candidate SHAs before considering commit-associated PR heads. */
+export const readGateCommit = async (
+  deps: Pick<
+    GateDeps,
+    "fetch" | "env" | "log" | "now" | "knownCandidate" | "invalidateCandidates"
+  >,
+  token: string,
+  sha: string,
+  policy: StatusPolicy
+): Promise<Reading> => {
+  const { env } = deps;
+  const [statuses, pulls] = await Promise.all([
+    readCommitStatuses(deps.fetch, token, env.FORGE_REPOSITORY, sha),
+    readCommitPullRequests(deps.fetch, token, env.FORGE_REPOSITORY, sha),
+  ]);
+  const gaps = { pulls: !pulls.complete, statuses: !statuses.complete };
+  const reading = await classifyCommit(
+    deps,
+    token,
+    sha,
+    policy,
+    { pulls: pulls.items, statuses: statuses.items },
+    gaps
+  );
+  if ("verdict" in reading) {
+    return withGaps(reading, gaps);
+  }
+  if (gaps.pulls && reading.reason === "not-an-open-pull-request-head") {
+    // The part that was read names no open head; the rest might.
+    throw new Error("The commit's pull requests could not be read completely");
+  }
+  return reading;
 };

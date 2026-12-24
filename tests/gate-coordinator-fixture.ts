@@ -36,6 +36,8 @@ export const coordinatorFixture = async () => {
     mergeAt: string | null;
     mainSha: string;
     pullReadable: boolean;
+    /** A `Link` header for the commit's pull request list. */
+    pullsLink?: string;
     beforeWrite: ((body: Record<string, unknown>) => Promise<void>) | undefined;
     candidateAlsoPr: boolean;
     candidateState: string;
@@ -61,6 +63,8 @@ export const coordinatorFixture = async () => {
     sourceState: string;
     writesAvailable: boolean;
     failingSha?: string;
+    /** Statuses from other contexts, newer than Buildkite's, by commit. */
+    foreignStatuses: Map<string, number>;
     /** Commits whose reads all fail, for a backlog of retained work. */
     failingShas: Set<string>;
     /** Trusted status state by commit, overriding the two shared states. */
@@ -72,6 +76,7 @@ export const coordinatorFixture = async () => {
     closed: false,
     draft: false,
     failingShas: new Set(),
+    foreignStatuses: new Map(),
     held: false,
     mainSha: BASE,
     maxEntriesToBuild: 1,
@@ -237,8 +242,18 @@ export const coordinatorFixture = async () => {
       state: control.closed ? "closed" : "open",
     });
   };
-  const statusResponse = (sha: string | undefined): Response =>
-    Response.json([
+  const statusResponse = (sha: string | undefined, input: string): Response => {
+    const foreign = control.foreignStatuses.get(sha ?? "") ?? 0;
+    // GitHub lists a commit's statuses newest first, 100 to a page here.
+    const all = [
+      ...Array.from({ length: foreign }, (_, index) => ({
+        context: `ci/other-${index}`,
+        created_at: "2026-12-07T19:59:58Z",
+        creator: { id: 1, login: "someone" },
+        description: null,
+        state: "success",
+        target_url: null,
+      })),
       {
         context: "buildkite/forge-check",
         created_at: control.statusTime,
@@ -249,7 +264,16 @@ export const coordinatorFixture = async () => {
           (sha === CANDIDATE ? control.candidateState : control.sourceState),
         target_url: "https://example.com/build",
       },
-    ]);
+    ];
+    const url = new URL(input);
+    const page = Number(url.searchParams.get("page") ?? "1");
+    const headers = new Headers();
+    if (page * 100 < all.length) {
+      url.searchParams.set("page", String(page + 1));
+      headers.set("link", `<${url.href}>; rel="next"`);
+    }
+    return Response.json(all.slice((page - 1) * 100, page * 100), { headers });
+  };
   const prHeads = new Map<number, string>([[12, HEAD]]);
   const graphqlResponse = (init?: RequestInit): Response => {
     const payload = reviewQuery(textBody(init?.body ?? "{}"));
@@ -282,15 +306,20 @@ export const coordinatorFixture = async () => {
     if (sha !== undefined) {
       prHeads.set(number, sha);
     }
-    return Response.json([
-      {
-        draft: control.draft && sha === HEAD,
-        head: { repo: { full_name: REPOSITORY }, sha },
-        labels: control.held && sha === HEAD ? [{ name: "forge:hold" }] : [],
-        number,
-        state: control.closed ? "closed" : "open",
-      },
-    ]);
+    return Response.json(
+      [
+        {
+          draft: control.draft && sha === HEAD,
+          head: { repo: { full_name: REPOSITORY }, sha },
+          labels: control.held && sha === HEAD ? [{ name: "forge:hold" }] : [],
+          number,
+          state: control.closed ? "closed" : "open",
+        },
+      ],
+      control.pullsLink === undefined
+        ? {}
+        : { headers: { link: control.pullsLink } }
+    );
   };
   const deps: GateDeps = {
     env: {
@@ -331,7 +360,7 @@ export const coordinatorFixture = async () => {
         return pullsResponse(sha);
       }
       if (input.includes("/statuses?")) {
-        return statusResponse(sha);
+        return statusResponse(sha, input);
       }
       if (input.endsWith("/check-runs")) {
         return await writeResponse(init);

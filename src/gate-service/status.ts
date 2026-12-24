@@ -97,3 +97,20 @@ export const judgeStatuses = (
   }
   return { kind: "report", outcome, status: newest };
 };
+
+/** The state of the placeholder used when no trusted status could be established. */
+export const UNREADABLE_STATE = "unreadable";
+
+/**
+ * Stands in for Buildkite's status on a commit whose status list was read
+ * incompletely and showed no trusted status. It never judges as passed.
+ */
+export const unreadableStatus = (policy: StatusPolicy): CommitStatus => ({
+  context: policy.context,
+  createdAt: "",
+  creatorId: null,
+  creatorLogin: null,
+  description: null,
+  state: UNREADABLE_STATE,
+  targetUrl: null,
+});

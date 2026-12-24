@@ -1,3 +1,4 @@
+import { UNREADABLE_STATE } from "./status.ts";
 import type { CommitStatus } from "./status.ts";
 import type { Blocker, Verdict } from "./verdict.ts";
 
@@ -15,8 +16,10 @@ const BLOCKERS: Record<Blocker, string> = {
   held: "the pull request is on hold",
   "pr-checks-pending": "the pull request's checks are still running",
   "pr-checks-unavailable": "the pull request's current checks have not passed",
+  "pulls-unreadable": "the commit's pull requests could not be read completely",
   "review-unavailable": "the pull request's review state could not be read",
   "review-unresolved": "the pull request has unresolved review findings",
+  "status-unreadable": "the commit's statuses could not be read completely",
 };
 
 const title = (verdict: Verdict): string =>
@@ -70,7 +73,9 @@ export const renderCheckRun = (options: {
       ? "Buildkite"
       : `[Buildkite](${status.targetUrl})`;
   const lines = [
-    `${build} reported \`${status.state}\` for \`${context}\` on \`${sha}\`${status.description === null ? "." : `: ${status.description}.`}`,
+    status.state === UNREADABLE_STATE
+      ? `No \`${context}\` status from the Buildkite bot was among the statuses read on \`${sha}\`.`
+      : `${build} reported \`${status.state}\` for \`${context}\` on \`${sha}\`${status.description === null ? "." : `: ${status.description}.`}`,
     verdict.blockers.includes("candidate-invalid") && failures.length > 0
       ? `Failed candidate checks: ${failures.join(", ")}.`
       : null,
@@ -85,6 +90,12 @@ export const renderCheckRun = (options: {
       : null,
     verdict.blockers.includes("review-unresolved")
       ? "Resolve every review thread and address requested changes to pass."
+      : null,
+    verdict.blockers.includes("status-unreadable")
+      ? "The commit's list of statuses is longer than the gate reads, or could not be followed to its end, so the newest Buildkite status is not established. The gate cannot pass this commit; push a new commit for a fresh decision."
+      : null,
+    verdict.blockers.includes("pulls-unreadable")
+      ? "The list of pull requests on this commit could not be read to its end, so the gate cannot establish that none of them blocks it."
       : null,
     ms === null
       ? null
