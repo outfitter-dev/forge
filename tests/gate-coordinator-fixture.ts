@@ -120,6 +120,10 @@ export const coordinatorFixture = async () => {
   const logs: Record<string, unknown>[] = [];
   const waiting: Promise<unknown>[] = [];
   const routed: string[] = [];
+  /** The fixture's time, which a test moves forward to reach an alarm. */
+  const clock = { now: NOW };
+  const sleeps: number[] = [];
+  const statusReads: string[] = [];
   const queueResponse = (): Response => {
     if (!control.queueAvailable) {
       return new Response("unavailable", { status: 503 });
@@ -382,6 +386,7 @@ export const coordinatorFixture = async () => {
         return pullsResponse(sha);
       }
       if (input.includes("/statuses?")) {
+        statusReads.push(sha ?? "");
         return statusResponse(sha, input);
       }
       if (input.endsWith("/check-runs")) {
@@ -392,8 +397,11 @@ export const coordinatorFixture = async () => {
     log: (event) => {
       logs.push(event);
     },
-    now: () => NOW,
-    sleep: () => Promise.resolve(),
+    now: () => clock.now,
+    sleep: (ms) => {
+      sleeps.push(ms);
+      return Promise.resolve();
+    },
     waitUntil: (work) => {
       waiting.push(work);
     },
@@ -458,6 +466,7 @@ export const coordinatorFixture = async () => {
   };
   return {
     alarmAt: () => alarmAt,
+    clock,
     control,
     coordinator: () => coordinator,
     deliver,
@@ -468,6 +477,8 @@ export const coordinatorFixture = async () => {
     restart,
     routed,
     send,
+    sleeps,
+    statusReads,
     store,
     waiting,
   };

@@ -17,7 +17,7 @@ const tick = async (fx: Awaited<ReturnType<typeof coordinatorFixture>>) => {
 const writesFor = (posted: Record<string, unknown>[], sha: string) =>
   posted.filter((check) => check.head_sha === sha);
 
-test("a running build gets one waiting check and then waits for its status event", async () => {
+test("a running build gets one waiting check and no five-second retry", async () => {
   const fx = await coordinatorFixture();
   fx.control.queuePresent = false;
   fx.control.sourceState = "pending";
@@ -33,8 +33,10 @@ test("a running build gets one waiting check and then waits for its status event
     output: { title: "Waiting: the checks are still running" },
     status: "in_progress",
   });
-  expect(fx.store.read()?.work).toEqual({});
-  expect(fx.alarmAt()).toBeNull();
+  // Only the slow read is kept, so the alarms before it is due read nothing.
+  expect(Object.keys(fx.store.read()?.work ?? {})).toEqual([HEAD]);
+  expect(fx.alarmAt()).toBe(fx.clock.now + 60_000);
+  expect(fx.statusReads).toHaveLength(2);
 
   fx.control.sourceState = "success";
   await fx.deliver({
@@ -44,6 +46,8 @@ test("a running build gets one waiting check and then waits for its status event
   });
   expect(fx.posted).toHaveLength(2);
   expect(fx.posted[1]).toMatchObject({ conclusion: "success" });
+  expect(fx.store.read()?.work).toEqual({});
+  expect(fx.alarmAt()).toBeNull();
 });
 
 test("a candidate waiting on its pull request's build is re-read without a new check each time", async () => {

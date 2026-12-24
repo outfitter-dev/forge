@@ -223,8 +223,9 @@ test("readable pending source status revokes a previous ordinary pass during que
     status: "in_progress",
   });
   expect(fx.posted.at(-1)).not.toHaveProperty("conclusion");
-  // The build's own status event ends the wait, so nothing is polled.
-  expect(fx.store.read()?.work[HEAD]).toBeUndefined();
+  // The build's own status event ends the wait; only a slow read backs it up.
+  expect(fx.store.read()?.work[HEAD]?.backstop).toBeDefined();
+  expect(fx.alarmAt()).toBe(fx.clock.now + 60_000);
   fx.control.sourceState = "failure";
   await fx.deliver({
     options: { awaitFinal: true, refreshHead: true },

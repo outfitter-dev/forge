@@ -1,4 +1,23 @@
 import { renderCheckRun } from "./check-run.ts";
+import { nextBackstop } from "./coordinator-backstop.ts";
+import {
+  affects,
+  alarmFor,
+  emptyState,
+  markWork,
+  MAX_REMEMBERED_WAITS,
+  pendingDecision,
+  retainedWork,
+  shownWhileWaiting,
+  spareWork,
+  without,
+} from "./coordinator-state.ts";
+import type {
+  CandidateRecord,
+  CoordinatorState,
+  CoordinatorStore,
+  PendingWork,
+} from "./coordinator-state.ts";
 import type { Decided } from "./gate-reading.ts";
 import { appAvailable, evaluateCommit } from "./gate.ts";
 import type { GateDeps, GateJob } from "./gate.ts";
@@ -7,74 +26,12 @@ import {
   configuredRepositories,
   resolveRepositoryEnv,
 } from "./repositories.ts";
-import { verdictFor } from "./verdict.ts";
 
-export const COORDINATOR_RETRY_MS = 5000;
+export type {
+  CoordinatorState,
+  CoordinatorStore,
+} from "./coordinator-state.ts";
 export const MAX_PENDING_COMMITS = 100;
-
-interface CandidateRecord {
-  decision: Decided;
-  dirty: boolean;
-  invalidated: boolean;
-  retired: boolean;
-  generation: number;
-  passed?: Decided;
-  confirmationAttempts?: number;
-}
-interface PendingWork {
-  job: GateJob;
-  generation: number;
-  pending?: boolean;
-}
-export interface CoordinatorState {
-  version: 1;
-  repository?: string;
-  generation: number;
-  work: Record<string, PendingWork>;
-  candidates: Record<string, CandidateRecord>;
-}
-
-/** The adapter commits state and its alarm together before acknowledging work. */
-export interface CoordinatorStore {
-  read: () => CoordinatorState | undefined;
-  save: (state: CoordinatorState, alarmAt: number | null) => Promise<void>;
-}
-
-const emptyState = (): CoordinatorState => ({
-  candidates: {},
-  generation: 0,
-  version: 1,
-  work: {},
-});
-const pendingDecision = (decision: Decided): Decided => ({
-  ...decision,
-  verdict: verdictFor(["candidate-refresh-pending"]),
-});
-/**
- * A waiting verdict that no later GitHub event will end: the read behind it
- * was incomplete, so only another read can replace it. A running build is
- * followed by its own status event and needs no polling.
- */
-const needsAnotherRead = (verdict: Decided["verdict"]): boolean =>
-  verdict.conclusion === "pending" &&
-  verdict.blockers.includes("review-unavailable");
-/** What a waiting check shows, apart from the time it was written. */
-const shownWhileWaiting = (decision: Decided): string =>
-  JSON.stringify([decision.verdict, decision.status]);
-const MAX_REMEMBERED_WAITS = 256;
-const hasWork = (state: CoordinatorState): boolean =>
-  Object.keys(state.work).length > 0 ||
-  Object.values(state.candidates).some((candidate) => candidate.dirty);
-const affects = (
-  job: GateJob,
-  sha: string,
-  candidate: CandidateRecord
-): boolean =>
-  job.options.refreshAll === true ||
-  job.sha === sha ||
-  job.sha === candidate.decision.candidatePullHead ||
-  (job.options.refreshPull !== undefined &&
-    job.options.refreshPull === candidate.decision.candidatePullNumber);
 
 /** One repository/branch owns one durable outbox and one publication sequence. */
 export class GateCoordinator {
@@ -88,6 +45,11 @@ export class GateCoordinator {
    * again instead of trusting a record another version may have outdated.
    */
   private readonly waiting = new Map<string, { id: number; shown: string }>();
+  /**
+   * When the armed five-second retry is due. A save before that time keeps
+   * it, so deliveries for other commits cannot keep moving a retry away.
+   */
+  private retryAt: number | null = null;
 
   constructor(store: CoordinatorStore, deps: GateDeps) {
     this.store = store;
@@ -118,14 +80,13 @@ export class GateCoordinator {
     return state;
   }
 
-  private save(state: CoordinatorState): Promise<void> {
+  private async save(state: CoordinatorState): Promise<void> {
     if (state.repository !== undefined) {
       this.knownRepository = state.repository;
     }
-    return this.store.save(
-      state,
-      hasWork(state) ? this.deps.now() + COORDINATOR_RETRY_MS : null
-    );
+    const { alarmAt, retryAt } = alarmFor(state, this.deps.now(), this.retryAt);
+    await this.store.save(state, alarmAt);
+    this.retryAt = retryAt;
   }
 
   private isExplicitlyDisabled(state: CoordinatorState): boolean {
@@ -180,9 +141,14 @@ export class GateCoordinator {
     const affected = Object.entries(state.candidates).filter(
       ([sha, candidate]) => affects(job, sha, candidate)
     );
-    const full =
+    let full =
       state.work[job.sha] === undefined &&
       Object.keys(state.work).length >= MAX_PENDING_COMMITS;
+    const spare = full ? spareWork(state) : undefined;
+    if (spare !== undefined) {
+      state.work = without(state.work, spare);
+      full = false;
+    }
     if (full && affected.length === 0) {
       throw new Error("Forge coordinator is full; retry this delivery");
     }
@@ -258,7 +224,7 @@ export class GateCoordinator {
     state = this.read();
     const work = state.work[sha];
     if (work !== undefined && work.generation <= generation) {
-      work.pending = needsAnotherRead(current.verdict);
+      markWork(work, current, this.deps.now());
     }
     const candidate = state.candidates[sha];
     if (candidate !== undefined) {
@@ -425,10 +391,11 @@ export class GateCoordinator {
   private async evaluate(
     sha: string,
     generation: number,
-    job?: GateJob
+    job?: GateJob,
+    delivered = false
   ): Promise<void> {
-    if (job?.source.startsWith("github:check_run.") === true) {
-      // A person asked for the check again, so it is written again.
+    if (delivered && job?.source.startsWith("github:check_run.") === true) {
+      // A person asked for the check again, so it is written again, once.
       this.waiting.delete(sha);
     }
     const result = await evaluateCommit(
@@ -453,9 +420,10 @@ export class GateCoordinator {
       if (
         work !== undefined &&
         work.generation <= generation &&
-        work.pending === true
+        (work.pending === true || work.backstop !== undefined)
       ) {
         work.pending = false;
+        delete work.backstop;
         await this.save(state);
       }
     }
@@ -479,14 +447,15 @@ export class GateCoordinator {
         delivered === undefined ? undefined : snapshot.work[delivered];
       const selected: [string, PendingWork] | undefined =
         delivered === undefined || own === undefined
-          ? Object.entries(snapshot.work)[0]
+          ? retainedWork(snapshot, this.deps.now())
           : [delivered, own];
       let selectedDone = false;
       if (selected !== undefined) {
         selectedDone = await this.attempt(
           selected[0],
           generation,
-          selected[1].job
+          await this.jobFor(selected[0], selected[1]),
+          own !== undefined
         );
       }
       await this.invalidateKnown();
@@ -505,10 +474,12 @@ export class GateCoordinator {
         state.work[selected[0]]?.generation === selected[1].generation
       ) {
         const current = state.work[selected[0]];
-        state.work = Object.fromEntries(
-          Object.entries(state.work).filter(([sha]) => sha !== selected[0])
-        );
-        if (!selectedDone || current?.pending === true) {
+        state.work = without(state.work, selected[0]);
+        if (
+          !selectedDone ||
+          current?.pending === true ||
+          current?.backstop !== undefined
+        ) {
           state.work[selected[0]] = current ?? selected[1];
         }
       }
@@ -528,13 +499,41 @@ export class GateCoordinator {
     }
   }
 
+  /**
+   * The job to run for selected work. A slow read moves its schedule on
+   * before it reads, so a failed read keeps the slow pace, and its last read
+   * gives up the work first. It does not wait for a lagging API.
+   */
+  private async jobFor(sha: string, work: PendingWork): Promise<GateJob> {
+    if (work.backstop === undefined) {
+      return work.job;
+    }
+    const state = this.read();
+    const current = state.work[sha];
+    if (current?.backstop !== undefined) {
+      const next = nextBackstop(current.backstop, this.deps.now());
+      if (next === undefined) {
+        state.work = without(state.work, sha);
+      } else {
+        current.backstop = next;
+      }
+      await this.save(state);
+    }
+    return {
+      ...work.job,
+      options: { ...work.job.options, awaitFinal: false },
+      source: "coordinator:backstop",
+    };
+  }
+
   private async attempt(
     sha: string,
     generation: number,
-    job?: GateJob
+    job?: GateJob,
+    delivered = false
   ): Promise<boolean> {
     try {
-      await this.evaluate(sha, generation, job);
+      await this.evaluate(sha, generation, job, delivered);
       return true;
     } catch (error) {
       this.deps.log({
