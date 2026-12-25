@@ -48,7 +48,29 @@ const parseStatus = (value: unknown): CommitStatus | null => {
   };
 };
 
-/** Parses GitHub's list of statuses for a commit. Malformed entries drop out. */
+/**
+ * Whether a commit-status list entry has the fields the gate reads: its
+ * context and state, a time that orders it, and an author with an id.
+ * GitHub sends no author for a deleted account; such a status is readable
+ * and never trusted.
+ */
+export const readableStatus = (value: unknown): boolean => {
+  const status = parseStatus(value);
+  if (status === null || Number.isNaN(Date.parse(status.createdAt))) {
+    return false;
+  }
+  const creator = isRecord(value) ? value.creator : undefined;
+  return (
+    creator === null ||
+    creator === undefined ||
+    (isRecord(creator) && typeof creator.id === "number")
+  );
+};
+
+/**
+ * Parses GitHub's list of statuses for a commit. Malformed entries drop out;
+ * the list read reports a list that holds one as incomplete.
+ */
 export const parseStatuses = (value: unknown): CommitStatus[] =>
   Array.isArray(value)
     ? value
@@ -97,3 +119,20 @@ export const judgeStatuses = (
   }
   return { kind: "report", outcome, status: newest };
 };
+
+/** The state of the placeholder used when no trusted status could be established. */
+export const UNREADABLE_STATE = "unreadable";
+
+/**
+ * Stands in for Buildkite's status on a commit whose status list was read
+ * incompletely and showed no trusted status. It never judges as passed.
+ */
+export const unreadableStatus = (policy: StatusPolicy): CommitStatus => ({
+  context: policy.context,
+  createdAt: "",
+  creatorId: null,
+  creatorLogin: null,
+  description: null,
+  state: UNREADABLE_STATE,
+  targetUrl: null,
+});

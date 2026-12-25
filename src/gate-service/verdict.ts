@@ -21,7 +21,9 @@ export type Blocker =
   | "pr-checks-unavailable"
   | "pr-checks-pending"
   | "review-unavailable"
-  | "review-unresolved";
+  | "review-unresolved"
+  | "status-unreadable"
+  | "pulls-unreadable";
 
 export interface Verdict {
   blockers: readonly Blocker[];

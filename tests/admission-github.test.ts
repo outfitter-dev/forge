@@ -308,3 +308,22 @@ test("known preflight rejection occurs before the durable-send callback", async 
   expect(durableSendCalls).toBe(1);
   expect(ready.mutations()).toBe(1);
 });
+
+test.each(["Forge:Hold", "FORGE:HOLD"])(
+  "a hold label stored as %s withholds the bounded mutation",
+  (label) => {
+    const fx = fixture();
+    fx.setQueue(true);
+    fx.setHeld(label);
+    expect(
+      fx.client(true).enqueue({
+        beforeSend: () => Promise.resolve(),
+        expectedBase: BASE,
+        expectedHeadOid: HEAD,
+        pullRequest: 12,
+        requestId: "trial",
+      })
+    ).rejects.toThrow("admission-subject-changed");
+    expect(fx.mutations()).toBe(0);
+  }
+);

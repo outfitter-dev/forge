@@ -1,4 +1,5 @@
 import { FORGE_ADMISSION_POLICY } from "./forge-admission-policy.ts";
+import { isHeld } from "./gate-service/verdict.ts";
 import { commit, flag, isRecord, record, text } from "./github-response.ts";
 
 const completeNodes = (value: unknown): Record<string, unknown>[] => {
@@ -71,7 +72,10 @@ const subjectReady = (pull: Record<string, unknown>, tip: string) => {
     !flag(pull.isDraft, "pull.isDraft") &&
     pull.baseRefName === "main" &&
     pull.baseRefOid === tip &&
-    !labels.includes("forge:hold") &&
+    !isHeld(
+      { draft: false, labels, number: 0 },
+      FORGE_ADMISSION_POLICY.holdLabel
+    ) &&
     threads.every(Boolean) &&
     reviewDecision !== "CHANGES_REQUESTED" &&
     reviewDecision !== "REVIEW_REQUIRED"

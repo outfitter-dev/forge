@@ -34,7 +34,7 @@ export class ForgeGateCoordinator extends DurableObject<WorkerGateEnv> {
 
   async accept(job: GateJob): Promise<void> {
     await this.coordinator.receive(job);
-    this.ctx.waitUntil(this.coordinator.drain());
+    this.ctx.waitUntil(this.coordinator.drain(job.sha));
   }
 
   override async alarm(): Promise<void> {

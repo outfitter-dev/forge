@@ -129,18 +129,16 @@ const verifiedLanding = async (
   ) {
     return false;
   }
-  const source = judgeStatuses(
-    parseStatuses(
-      await readCommitStatuses(
-        deps.fetch,
-        token,
-        deps.env.FORGE_REPOSITORY,
-        decision.candidatePullHead
-      )
-    ),
-    policy
+  const read = await readCommitStatuses(
+    deps.fetch,
+    token,
+    deps.env.FORGE_REPOSITORY,
+    decision.candidatePullHead
   );
+  const source = judgeStatuses(parseStatuses(read.items), policy);
   return (
+    // An incomplete list cannot show that the newest source build passed.
+    read.complete &&
     source.kind === "report" &&
     source.outcome === "passed" &&
     Date.parse(source.status.createdAt) <= mergedAt

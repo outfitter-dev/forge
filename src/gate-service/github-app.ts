@@ -1,8 +1,9 @@
 import { isRecord } from "../github-response.ts";
 import { isCommitSha } from "./check-run.ts";
 import { graphQLErrorDiagnostics } from "./graphql-errors.ts";
-import { readMainQueuePolicy } from "./queue-rules.ts";
+import { nextRestPage, readMainQueuePolicy } from "./queue-rules.ts";
 import type { MainQueuePolicy } from "./queue-rules.ts";
+import { readableStatus } from "./status.ts";
 
 const API = "https://api.github.com";
 const USER_AGENT = "forge-gate";
@@ -382,32 +383,114 @@ export const readPullRequest = (
     "pull request read"
   );
 
+/** A REST list read page by page, and whether its end was proven. */
+export interface ListRead {
+  items: unknown[];
+  /** False when the list may hold more than was read. It then proves nothing absent. */
+  complete: boolean;
+}
+
+const MAX_LIST_PAGES = 10;
+
+/**
+ * Reads a 100-per-page REST list to its end, within a fixed number of
+ * requests. A failed request throws, so the caller can retry. A list that is
+ * longer than the bound, malformed, holds an entry that is not `readable`,
+ * or whose paging cannot be followed is returned as incomplete, so the
+ * caller can block on it instead of waiting.
+ */
+const readList = async (
+  fetcher: Fetch,
+  token: string,
+  path: string,
+  step: string,
+  readable: (item: unknown) => boolean
+): Promise<ListRead> => {
+  const items: unknown[] = [];
+  for (let page = 1; page <= MAX_LIST_PAGES; page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- Each page proves whether another read is required.
+    const response = await request(
+      fetcher,
+      `${path}?per_page=100${page === 1 ? "" : `&page=${page}`}`,
+      token
+    );
+    if (!response.ok) {
+      throw new GitHubAppError(step, response.status);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- Bound to the response read above.
+    const body: unknown = await response.json();
+    if (!Array.isArray(body) || body.length > 100) {
+      return { complete: false, items };
+    }
+    items.push(...Array.from(body, (item: unknown) => item));
+    if (!body.every(readable)) {
+      return { complete: false, items };
+    }
+    try {
+      if (
+        !nextRestPage(response.headers.get("link"), page, body.length, step)
+      ) {
+        return { complete: true, items };
+      }
+    } catch {
+      return { complete: false, items };
+    }
+  }
+  return { complete: false, items };
+};
+
+/**
+ * Whether a commit pull-request list entry can be classified as an open
+ * same-repository head. A discarded malformed entry could hide a hold, draft
+ * or blocking head. A label that is not an object with a name is not a hold
+ * label and leaves the entry readable, as `headPullRequests` reads it.
+ */
+const readableCommitPull = (value: unknown): boolean => {
+  if (
+    !isRecord(value) ||
+    typeof value.state !== "string" ||
+    typeof value.number !== "number" ||
+    typeof value.draft !== "boolean" ||
+    !Array.isArray(value.labels) ||
+    !isRecord(value.head) ||
+    typeof value.head.sha !== "string"
+  ) {
+    return false;
+  }
+  const { repo } = value.head;
+  return (
+    repo === null || (isRecord(repo) && typeof repo.full_name === "string")
+  );
+};
+
 /** Lists the pull requests GitHub associates with a commit. */
 export const readCommitPullRequests = (
   fetcher: Fetch,
   token: string,
   repository: string,
   sha: string
-): Promise<unknown> =>
-  readJson(
+): Promise<ListRead> =>
+  readList(
     fetcher,
     token,
-    `/repos/${repository}/commits/${sha}/pulls?per_page=100`,
-    "commit pull requests read"
+    `/repos/${repository}/commits/${sha}/pulls`,
+    "commit pull requests read",
+    readableCommitPull
   );
 
-/** Reads a commit's statuses, newest first, as GitHub returns them. */
+/** Reads all of a commit's statuses, newest first, as GitHub returns them. */
 export const readCommitStatuses = (
   fetcher: Fetch,
   token: string,
   repository: string,
   sha: string
-): Promise<unknown> =>
-  readJson(
+): Promise<ListRead> =>
+  readList(
     fetcher,
     token,
-    `/repos/${repository}/commits/${sha}/statuses?per_page=100`,
-    "commit statuses read"
+    `/repos/${repository}/commits/${sha}/statuses`,
+    "commit statuses read",
+    readableStatus
   );
 
 export const createCheckRun = async (

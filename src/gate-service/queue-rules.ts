@@ -9,7 +9,7 @@ interface RulesPage {
   link: string | null;
 }
 
-const linkedPage = (target: string): number => {
+const linkedPage = (target: string, subject: string): number => {
   try {
     const values = new URL(target).searchParams.getAll("page");
     const [value] = values;
@@ -24,13 +24,16 @@ const linkedPage = (target: string): number => {
     }
     return page;
   } catch {
-    throw new Error("GitHub main branch rules pagination is unreadable");
+    throw new Error(`GitHub ${subject} pagination is unreadable`);
   }
 };
 
-const paginationRelations = (link: string): Map<string, number> => {
+const paginationRelations = (
+  link: string,
+  subject: string
+): Map<string, number> => {
   if (link.length > 4096) {
-    throw new Error("GitHub main branch rules pagination is unreadable");
+    throw new Error(`GitHub ${subject} pagination is unreadable`);
   }
   const relations = new Map<string, number>();
   for (const part of link.split(",")) {
@@ -42,26 +45,32 @@ const paginationRelations = (link: string): Map<string, number> => {
       match?.groups?.relation === undefined ||
       match.groups.target === undefined
     ) {
-      throw new Error("GitHub main branch rules pagination is unreadable");
+      throw new Error(`GitHub ${subject} pagination is unreadable`);
     }
     const relation = match.groups.relation.toLowerCase();
     if (relations.has(relation)) {
-      throw new Error("GitHub main branch rules pagination is ambiguous");
+      throw new Error(`GitHub ${subject} pagination is ambiguous`);
     }
-    relations.set(relation, linkedPage(match.groups.target));
+    relations.set(relation, linkedPage(match.groups.target, subject));
   }
   return relations;
 };
 
-const nextPage = (
+/**
+ * Whether a 100-item REST list has another page. The `Link` relations must
+ * agree with the page just read; anything else throws, because it cannot
+ * prove the list ended.
+ */
+export const nextRestPage = (
   link: string | null,
   page: number,
-  count: number
+  count: number,
+  subject: string
 ): boolean => {
   if (link === null) {
     return count === 100;
   }
-  const relations = paginationRelations(link);
+  const relations = paginationRelations(link, subject);
   const next = relations.get("next");
   const last = relations.get("last");
   if (
@@ -73,7 +82,7 @@ const nextPage = (
         (last <= page && next !== undefined) ||
         (last < page && count !== 0)))
   ) {
-    throw new Error("GitHub main branch rules pagination is inconsistent");
+    throw new Error(`GitHub ${subject} pagination is inconsistent`);
   }
   return next !== undefined || (count === 100 && last === undefined);
 };
@@ -129,7 +138,14 @@ export const readMainQueuePolicy = async (
       throw new Error("GitHub main branch rules are incomplete");
     }
     rules.push(...Array.from(response.body, (rule: unknown) => rule));
-    if (!nextPage(response.link, page, response.body.length)) {
+    if (
+      !nextRestPage(
+        response.link,
+        page,
+        response.body.length,
+        "main branch rules"
+      )
+    ) {
       return parsePolicy(rules);
     }
   }

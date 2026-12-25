@@ -29,7 +29,7 @@ export const admissionGitHubFixture = () => {
   let terminal = "success";
   let incomplete = false;
   let head = HEAD;
-  let held = false;
+  let heldLabel: string | null = null;
   let closed = false;
   let { review } = observation;
   let mutationResponseLost = false;
@@ -84,7 +84,7 @@ export const admissionGitHubFixture = () => {
           id: "PR_12",
           isDraft: false,
           labels: {
-            nodes: held ? [{ name: "forge:hold" }] : [],
+            nodes: heldLabel === null ? [] : [{ name: heldLabel }],
             pageInfo: { hasNextPage: false },
           },
           mergeCommit: merged ? { oid: BASE } : null,
@@ -241,8 +241,8 @@ export const admissionGitHubFixture = () => {
     setHead: (value: string) => {
       head = value;
     },
-    setHeld: () => {
-      held = true;
+    setHeld: (label = "forge:hold") => {
+      heldLabel = label;
     },
     setIncomplete: () => {
       incomplete = true;

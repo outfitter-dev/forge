@@ -223,7 +223,30 @@ test("readable pending source status revokes a previous ordinary pass during que
     status: "in_progress",
   });
   expect(fx.posted.at(-1)).not.toHaveProperty("conclusion");
+  // The build's own status event ends the wait; only a slow read backs it up.
+  expect(fx.store.read()?.work[HEAD]?.backstop).toBeDefined();
+  expect(fx.alarmAt()).toBe(fx.clock.now + 60_000);
+  fx.control.sourceState = "failure";
+  await fx.deliver({
+    options: { awaitFinal: true, refreshHead: true },
+    sha: HEAD,
+    source: "github:status.failure",
+  });
+  expect(fx.posted.at(-1)).toMatchObject({
+    conclusion: "failure",
+    head_sha: HEAD,
+  });
+  // A pass cannot be decided without the queue, so that work is retained.
+  fx.control.sourceState = "success";
+  const before = fx.posted.length;
+  await fx.deliver({
+    options: { awaitFinal: true, refreshHead: true },
+    sha: HEAD,
+    source: "github:status.success",
+  });
+  expect(fx.posted).toHaveLength(before);
   expect(fx.store.read()?.work[HEAD]).toBeDefined();
+  expect(fx.alarmAt()).not.toBeNull();
 });
 
 test("a generated SHA associated with another ordinary PR stays in candidate classification", async () => {

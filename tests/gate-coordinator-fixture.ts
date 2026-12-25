@@ -36,6 +36,12 @@ export const coordinatorFixture = async () => {
     mergeAt: string | null;
     mainSha: string;
     pullReadable: boolean;
+    /** Whether the paged review read of a pull request succeeds. */
+    reviewReadable: boolean;
+    /** The first queued pull request's review threads, resolved or not. */
+    threads: boolean[];
+    /** A `Link` header for the commit's pull request list. */
+    pullsLink?: string;
     beforeWrite: ((body: Record<string, unknown>) => Promise<void>) | undefined;
     candidateAlsoPr: boolean;
     candidateState: string;
@@ -61,12 +67,20 @@ export const coordinatorFixture = async () => {
     sourceState: string;
     writesAvailable: boolean;
     failingSha?: string;
+    /** Statuses from other contexts, newer than Buildkite's, by commit. */
+    foreignStatuses: Map<string, number>;
+    /** Commits whose reads all fail, for a backlog of retained work. */
+    failingShas: Set<string>;
+    /** Trusted status state by commit, overriding the two shared states. */
+    states: Map<string, string>;
   } = {
     beforeWrite: undefined,
     candidateAlsoPr: false,
     candidateState: "success",
     closed: false,
     draft: false,
+    failingShas: new Set(),
+    foreignStatuses: new Map(),
     held: false,
     mainSha: BASE,
     maxEntriesToBuild: 1,
@@ -82,10 +96,13 @@ export const coordinatorFixture = async () => {
     queuePullNumber: 12,
     queueSourceHead: HEAD,
     queueState: "AWAITING_CHECKS",
+    reviewReadable: true,
     rulesAvailable: true,
     secondEntrant: false,
     sourceState: "success",
+    states: new Map(),
     statusTime: "2026-12-07T19:59:55Z",
+    threads: [],
     writesAvailable: true,
   };
   const key = await crypto.subtle.generateKey(
@@ -103,6 +120,10 @@ export const coordinatorFixture = async () => {
   const logs: Record<string, unknown>[] = [];
   const waiting: Promise<unknown>[] = [];
   const routed: string[] = [];
+  /** The fixture's time, which a test moves forward to reach an alarm. */
+  const clock = { now: NOW };
+  const sleeps: number[] = [];
+  const statusReads: string[] = [];
   const queueResponse = (): Response => {
     if (!control.queueAvailable) {
       return new Response("unavailable", { status: 503 });
@@ -133,7 +154,12 @@ export const coordinatorFixture = async () => {
                       ),
                       number: control.queuePullNumber,
                       reviewDecision: null,
-                      reviewThreads: connection([]),
+                      reviewThreads: {
+                        nodes: control.threads
+                          .slice(0, 100)
+                          .map((isResolved) => ({ isResolved })),
+                        pageInfo: { hasNextPage: control.threads.length > 100 },
+                      },
                       state: "OPEN",
                     },
                     state: control.queueState,
@@ -231,22 +257,49 @@ export const coordinatorFixture = async () => {
       state: control.closed ? "closed" : "open",
     });
   };
-  const statusResponse = (sha: string | undefined): Response =>
-    Response.json([
+  const statusResponse = (sha: string | undefined, input: string): Response => {
+    const foreign = control.foreignStatuses.get(sha ?? "") ?? 0;
+    // GitHub lists a commit's statuses newest first, 100 to a page here.
+    const all = [
+      ...Array.from({ length: foreign }, (_, index) => ({
+        context: `ci/other-${index}`,
+        created_at: "2026-12-07T19:59:58Z",
+        creator: { id: 1, login: "someone" },
+        description: null,
+        state: "success",
+        target_url: null,
+      })),
       {
         context: "buildkite/forge-check",
         created_at: control.statusTime,
         creator: { id: 157_537_426, login: "buildkite[bot]" },
         description: "fixture build",
-        state: sha === CANDIDATE ? control.candidateState : control.sourceState,
+        state:
+          control.states.get(sha ?? "") ??
+          (sha === CANDIDATE ? control.candidateState : control.sourceState),
         target_url: "https://example.com/build",
       },
-    ]);
+    ];
+    const url = new URL(input);
+    const page = Number(url.searchParams.get("page") ?? "1");
+    const headers = new Headers();
+    if (page * 100 < all.length) {
+      url.searchParams.set("page", String(page + 1));
+      headers.set("link", `<${url.href}>; rel="next"`);
+    }
+    return Response.json(all.slice((page - 1) * 100, page * 100), { headers });
+  };
   const prHeads = new Map<number, string>([[12, HEAD]]);
   const graphqlResponse = (init?: RequestInit): Response => {
     const payload = reviewQuery(textBody(init?.body ?? "{}"));
     if (payload !== null) {
-      const { number } = payload;
+      if (!control.reviewReadable) {
+        return new Response("unavailable", { status: 503 });
+      }
+      const { after, number } = payload;
+      const start = after === null ? 0 : Number(after);
+      const threads = number === control.queuePullNumber ? control.threads : [];
+      const more = start + 100 < threads.length;
       return Response.json({
         data: {
           repository: {
@@ -255,8 +308,13 @@ export const coordinatorFixture = async () => {
               number,
               reviewDecision: null,
               reviewThreads: {
-                nodes: [],
-                pageInfo: { endCursor: null, hasNextPage: false },
+                nodes: threads
+                  .slice(start, start + 100)
+                  .map((isResolved) => ({ isResolved })),
+                pageInfo: {
+                  endCursor: more ? String(start + 100) : null,
+                  hasNextPage: more,
+                },
               },
               state: "OPEN",
             },
@@ -274,15 +332,20 @@ export const coordinatorFixture = async () => {
     if (sha !== undefined) {
       prHeads.set(number, sha);
     }
-    return Response.json([
-      {
-        draft: control.draft && sha === HEAD,
-        head: { repo: { full_name: REPOSITORY }, sha },
-        labels: control.held && sha === HEAD ? [{ name: "forge:hold" }] : [],
-        number,
-        state: control.closed ? "closed" : "open",
-      },
-    ]);
+    return Response.json(
+      [
+        {
+          draft: control.draft && sha === HEAD,
+          head: { repo: { full_name: REPOSITORY }, sha },
+          labels: control.held && sha === HEAD ? [{ name: "forge:hold" }] : [],
+          number,
+          state: control.closed ? "closed" : "open",
+        },
+      ],
+      control.pullsLink === undefined
+        ? {}
+        : { headers: { link: control.pullsLink } }
+    );
   };
   const deps: GateDeps = {
     env: {
@@ -316,11 +379,15 @@ export const coordinatorFixture = async () => {
         return graphqlResponse(init);
       }
       const sha = /commits\/(?<sha>[a-f\d]{40})\//u.exec(input)?.groups?.sha;
+      if (sha !== undefined && control.failingShas.has(sha)) {
+        return new Response("unavailable", { status: 503 });
+      }
       if (input.includes("/pulls?")) {
         return pullsResponse(sha);
       }
       if (input.includes("/statuses?")) {
-        return statusResponse(sha);
+        statusReads.push(sha ?? "");
+        return statusResponse(sha, input);
       }
       if (input.endsWith("/check-runs")) {
         return await writeResponse(init);
@@ -330,8 +397,11 @@ export const coordinatorFixture = async () => {
     log: (event) => {
       logs.push(event);
     },
-    now: () => NOW,
-    sleep: () => Promise.resolve(),
+    now: () => clock.now,
+    sleep: (ms) => {
+      sleeps.push(ms);
+      return Promise.resolve();
+    },
     waitUntil: (work) => {
       waiting.push(work);
     },
@@ -381,7 +451,7 @@ export const coordinatorFixture = async () => {
             return {
               accept: async (job) => {
                 await coordinator.receive(job);
-                waiting.push(coordinator.drain());
+                waiting.push(coordinator.drain(job.sha));
               },
             };
           },
@@ -396,6 +466,7 @@ export const coordinatorFixture = async () => {
   };
   return {
     alarmAt: () => alarmAt,
+    clock,
     control,
     coordinator: () => coordinator,
     deliver,
@@ -406,6 +477,8 @@ export const coordinatorFixture = async () => {
     restart,
     routed,
     send,
+    sleeps,
+    statusReads,
     store,
     waiting,
   };
