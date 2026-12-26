@@ -20,6 +20,7 @@ export const multiRepoBaseEnv = (
     "outfitter-dev/logbook": "buildkite/logbook-check",
     "outfitter-dev/outpost": "buildkite/outpost-check",
     "outfitter-dev/ropes": "buildkite/ropes-check",
+    "outfitter-dev/skillset": "buildkite/skillset-check",
   }),
   FORGE_REPOSITORY: "outfitter-dev/forge",
   GITHUB_APP_CLIENT_ID: "Iv23test",

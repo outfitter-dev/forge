@@ -39,6 +39,7 @@ export default defineConfig({
           "outfitter-dev/logbook": "buildkite/logbook-check",
           "outfitter-dev/outpost": "buildkite/outpost-check",
           "outfitter-dev/ropes": "buildkite/ropes-check",
+          "outfitter-dev/skillset": "buildkite/skillset-check",
         })
       ),
       // Default single-repo fallback when FORGE_REPOSITORIES is omitted.
