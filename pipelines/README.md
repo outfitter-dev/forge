@@ -1,6 +1,6 @@
 # Consumer pipeline steps
 
-Reviewed copies of the Buildkite steps Forge runs for other repositories. Buildkite runs the steps saved in each pipeline's settings, not these files, because hosted agents cannot verify signed steps and a pull request must not change its own checks.
+Reviewed copies of the Buildkite steps Forge runs for other repositories. Buildkite runs the steps saved in each pipeline's settings, not these files, because hosted agents cannot verify signed steps and a pull request must not change its own steps.
 
 | File | Pipeline | Repository | Status |
 | --- | --- | --- | --- |
