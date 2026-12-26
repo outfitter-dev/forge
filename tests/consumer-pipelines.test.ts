@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 
 const directory = path.join(import.meta.dir, "..", "pipelines");
-const files = readdirSync(directory).filter((name) => name.endsWith(".yml"));
+const files = readdirSync(directory).filter((name) => /\.ya?ml$/u.test(name));
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
