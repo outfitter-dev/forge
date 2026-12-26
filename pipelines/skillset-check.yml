@@ -1,0 +1,124 @@
+steps:
+  - key: skillset-changeset
+    label: "changeset"
+    if: 'build.pull_request.id != null && build.branch != "changeset-release/main"'
+    timeout_in_minutes: 20
+    agents:
+      queue: linux-medium
+    command: |
+      set -euo pipefail
+      export BUN_INSTALL=/opt/bun
+      curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
+      command -v mise >/dev/null 2>&1 || (export MISE_INSTALL_PATH=/usr/local/bin/mise && curl -fsSL https://mise.run | sh)
+      id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
+      base="$${BUILDKITE_PULL_REQUEST_BASE_BRANCH:-main}"
+      git fetch --no-tags origin main "$$base"
+      cat > /tmp/step.sh <<'STEP'
+      set -euo pipefail
+      mise use -g node@22 >/dev/null
+      export PATH="$$(dirname "$$(mise which node)"):$$PATH"
+      bun install --frozen-lockfile
+      git diff --name-status "origin/$$BASE...HEAD" > /tmp/changed-files.txt
+      bun run changeset:check -- --changed-files /tmp/changed-files.txt
+      STEP
+      chown -R ci:ci .
+      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci PR="$$BUILDKITE_PULL_REQUEST" BASE="$$base" BRANCH="$$BUILDKITE_BRANCH" PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash /tmp/step.sh </dev/null 2>&1 | cat
+  - key: skillset-checks
+    label: "checks"
+    timeout_in_minutes: 20
+    agents:
+      queue: linux-medium
+    command: |
+      set -euo pipefail
+      export BUN_INSTALL=/opt/bun
+      curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
+      command -v mise >/dev/null 2>&1 || (export MISE_INSTALL_PATH=/usr/local/bin/mise && curl -fsSL https://mise.run | sh)
+      id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
+      base="$${BUILDKITE_PULL_REQUEST_BASE_BRANCH:-main}"
+      git fetch --no-tags origin main "$$base"
+      cat > /tmp/step.sh <<'STEP'
+      set -euo pipefail
+      mise use -g node@22 >/dev/null
+      export PATH="$$(dirname "$$(mise which node)"):$$PATH"
+      bun install --frozen-lockfile
+      lane=full
+      if [ "$$PR" != false ]; then
+        git diff --name-only --no-renames "origin/$$BASE...HEAD" > /tmp/lane-files.txt
+        lane=$$(bun scripts/ci-lane.ts --changed-files /tmp/lane-files.txt)
+      fi
+      echo "Check lane: $$lane"
+      if [ "$$lane" = legend ]; then
+        bun run check:legend
+      else
+        rest=$$(bun -e 'const all = (await Bun.file("package.json").json()).scripts["check:repo"].split(" && "); const rest = all.filter((s) => s !== "bun run test"); if (rest.length !== all.length - 1) throw new Error("check:repo no longer has exactly one test run"); console.log(rest.join(" && "))')
+        bun run test:sandbox -- bash -euo pipefail -c "$$rest"
+      fi
+      STEP
+      chown -R ci:ci .
+      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci PR="$$BUILDKITE_PULL_REQUEST" BASE="$$base" BRANCH="$$BUILDKITE_BRANCH" PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash /tmp/step.sh </dev/null 2>&1 | cat
+  - key: skillset-test
+    label: "test {{matrix}}"
+    timeout_in_minutes: 20
+    agents:
+      queue: linux-medium
+    command: |
+      set -euo pipefail
+      export BUN_INSTALL=/opt/bun
+      curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
+      command -v mise >/dev/null 2>&1 || (export MISE_INSTALL_PATH=/usr/local/bin/mise && curl -fsSL https://mise.run | sh)
+      id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
+      base="$${BUILDKITE_PULL_REQUEST_BASE_BRANCH:-main}"
+      git fetch --no-tags origin main "$$base"
+      cat > /tmp/step.sh <<'STEP'
+      set -euo pipefail
+      mise use -g node@22 >/dev/null
+      export PATH="$$(dirname "$$(mise which node)"):$$PATH"
+      bun install --frozen-lockfile
+      lane=full
+      if [ "$$PR" != false ]; then
+        git diff --name-only --no-renames "origin/$$BASE...HEAD" > /tmp/lane-files.txt
+        lane=$$(bun scripts/ci-lane.ts --changed-files /tmp/lane-files.txt)
+      fi
+      echo "Check lane: $$lane"
+      if [ "$$lane" = legend ]; then
+        echo "The checks step runs the legend tests."
+      else
+        bun run build
+        bun run test --shard={{matrix}}
+      fi
+      STEP
+      chown -R ci:ci .
+      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci PR="$$BUILDKITE_PULL_REQUEST" BASE="$$base" BRANCH="$$BUILDKITE_BRANCH" PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash /tmp/step.sh </dev/null 2>&1 | cat
+    matrix:
+      - "1/6"
+      - "2/6"
+      - "3/6"
+      - "4/6"
+      - "5/6"
+      - "6/6"
+  - key: skillset-ci
+    label: "skillset-ci (read-only)"
+    timeout_in_minutes: 20
+    agents:
+      queue: linux-medium
+    command: |
+      set -euo pipefail
+      export BUN_INSTALL=/opt/bun
+      curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
+      command -v mise >/dev/null 2>&1 || (export MISE_INSTALL_PATH=/usr/local/bin/mise && curl -fsSL https://mise.run | sh)
+      id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
+      base="$${BUILDKITE_PULL_REQUEST_BASE_BRANCH:-main}"
+      git fetch --no-tags origin main "$$base"
+      cat > /tmp/step.sh <<'STEP'
+      set -euo pipefail
+      mise use -g node@22 >/dev/null
+      export PATH="$$(dirname "$$(mise which node)"):$$PATH"
+      bun install --frozen-lockfile
+      if [ "$$BRANCH" = changeset-release/main ]; then
+        bun scripts/publish.ts check
+      else
+        bun run test:sandbox -- bun ./apps/skillset/src/cli.ts check --ci --report /tmp/skillset-ci-report.md
+      fi
+      STEP
+      chown -R ci:ci .
+      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci PR="$$BUILDKITE_PULL_REQUEST" BASE="$$base" BRANCH="$$BUILDKITE_BRANCH" PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash /tmp/step.sh </dev/null 2>&1 | cat

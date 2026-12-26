@@ -4,6 +4,7 @@ Reviewed copies of the Buildkite steps Forge runs for other repositories. Buildk
 
 | File | Pipeline | Repository | Status |
 | --- | --- | --- | --- |
+| [`skillset-check.yml`](skillset-check.yml) | [skillset-check](https://buildkite.com/outfitter/skillset-check) | [skillset](https://github.com/outfitter-dev/skillset) | Trial, not required, publishes no GitHub status |
 | [`trails-check.yml`](trails-check.yml) | [trails-check](https://buildkite.com/outfitter/trails-check) | [trails](https://github.com/outfitter-dev/trails) | Trial, not required |
 
 To change a step, merge the change here first, then paste the merged file into the pipeline's settings and link the first build in the pull request. If the two differ, treat the settings as what ran and this file as what was reviewed, and correct whichever is wrong. Nothing compares them automatically yet.
