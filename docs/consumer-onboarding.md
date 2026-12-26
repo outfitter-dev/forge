@@ -59,6 +59,7 @@ Set the pipeline's GitHub trigger to none. Nothing changes on GitHub while the c
 ## 6. Before making it required
 
 - The merge queue's candidate commit is judged too, not only the pull request head. See [Forge gate service](gate-service.md).
+- The queue candidate always gets the full run. A step that picks a shorter run with a script from the checkout, as Skillset's legend-only path does, lets a pull request change its own coverage. Actions has the same limit on pull requests and relies on the full run in the queue.
 - The steps have a reviewed copy in this repository.
 - Every job that Actions still owns has an agreed home.
 - The repository's owner has approved the change, and the rollback is written down.
