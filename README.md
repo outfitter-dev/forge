@@ -71,6 +71,7 @@ To regenerate the managed preset files, run `mise exec -- bunx --no-install rope
 
 ### Current references and plans
 
+- [Onboard a repository to Buildkite](docs/consumer-onboarding.md) covers moving a repository's pull request checks from GitHub Actions, starting with a trial that only reports.
 - [Forge check](docs/forge-check.md), [Forge gate](docs/forge-gate.md) and [Buildkite pipeline](docs/buildkite-pipeline.md) describe the implemented commands and their adoption limits.
 - [Review ledger store](docs/review-ledger-store.md) and [pull request collection](docs/pull-request-collection.md) define collection and persistence contracts.
 - [Review evidence readiness](docs/review-evidence-readiness.md) records the live reporting surfaces, existing coverage proofs and the completeness decision needed by the trusted lane.
