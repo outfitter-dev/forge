@@ -13,7 +13,7 @@ steps:
       id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
       git fetch --no-tags origin main
       chown -R ci:ci .
-      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci TURBO_TELEMETRY_DISABLED=1 PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash -euo pipefail -c 'mise use -g node@22 >/dev/null && export PATH="$$(dirname "$$(mise which node)"):$PATH" && bun install --frozen-lockfile && bun run build' </dev/null 2>&1 | cat
+      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci TURBO_TELEMETRY_DISABLED=1 PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash -euo pipefail -c 'mise use -g node@22 >/dev/null && export PATH="$$(dirname "$$(mise which node)"):$$PATH" && bun install --frozen-lockfile && bun run build' </dev/null 2>&1 | cat
   - key: trails-lint
     label: "lint & format"
     timeout_in_minutes: 15
