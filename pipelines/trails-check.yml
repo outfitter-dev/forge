@@ -1,0 +1,99 @@
+steps:
+  - key: trails-build
+    label: "build"
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-medium
+    command: |
+      set -euo pipefail
+      export BUN_INSTALL=/opt/bun
+      curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
+      command -v mise >/dev/null 2>&1 || (export MISE_INSTALL_PATH=/usr/local/bin/mise && curl -fsSL https://mise.run | sh)
+      :
+      id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
+      git fetch --no-tags origin main
+      chown -R ci:ci .
+      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci TURBO_TELEMETRY_DISABLED=1 PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash -euo pipefail -c 'mise use -g node@22 >/dev/null && export PATH="$$(dirname "$$(mise which node)"):$$PATH" && bun install --frozen-lockfile && bun run build' </dev/null 2>&1 | cat
+  - key: trails-lint
+    label: "lint & format"
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-medium
+    command: |
+      set -euo pipefail
+      export BUN_INSTALL=/opt/bun
+      curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
+      command -v mise >/dev/null 2>&1 || (export MISE_INSTALL_PATH=/usr/local/bin/mise && curl -fsSL https://mise.run | sh)
+      :
+      id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
+      git fetch --no-tags origin main
+      chown -R ci:ci .
+      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci TURBO_TELEMETRY_DISABLED=1 PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash -euo pipefail -c 'mise use -g node@22 >/dev/null && export PATH="$$(dirname "$$(mise which node)"):$$PATH" && bun install --frozen-lockfile && bun run lint && bun run lint:ast-grep && if grep -q ropes:check package.json; then bun run ropes:check; else bun run format:check; fi' </dev/null 2>&1 | cat
+  - key: trails-dead-code
+    label: "dead code"
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-medium
+    command: |
+      set -euo pipefail
+      export BUN_INSTALL=/opt/bun
+      curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
+      command -v mise >/dev/null 2>&1 || (export MISE_INSTALL_PATH=/usr/local/bin/mise && curl -fsSL https://mise.run | sh)
+      :
+      id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
+      git fetch --no-tags origin main
+      chown -R ci:ci .
+      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci TURBO_TELEMETRY_DISABLED=1 PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash -euo pipefail -c 'mise use -g node@22 >/dev/null && export PATH="$$(dirname "$$(mise which node)"):$$PATH" && bun install --frozen-lockfile && if grep -q ropes:check package.json; then bun run ropes:check; else bun run dead-code; fi' </dev/null 2>&1 | cat
+  - key: trails-typecheck
+    label: "typecheck"
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-medium
+    command: |
+      set -euo pipefail
+      export BUN_INSTALL=/opt/bun
+      curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
+      command -v mise >/dev/null 2>&1 || (export MISE_INSTALL_PATH=/usr/local/bin/mise && curl -fsSL https://mise.run | sh)
+      apt-get update -qq && apt-get install -y -qq time >/dev/null
+      id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
+      git fetch --no-tags origin main
+      chown -R ci:ci .
+      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci TURBO_TELEMETRY_DISABLED=1 PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash -euo pipefail -c 'mise use -g node@22 >/dev/null && export PATH="$$(dirname "$$(mise which node)"):$$PATH" && bun install --frozen-lockfile && bun run typecheck && bun run type-cost:trail-input' </dev/null 2>&1 | cat
+  - key: trails-test
+    label: "test {{matrix}}"
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-medium
+    command: |
+      set -euo pipefail
+      export BUN_INSTALL=/opt/bun
+      curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
+      command -v mise >/dev/null 2>&1 || (export MISE_INSTALL_PATH=/usr/local/bin/mise && curl -fsSL https://mise.run | sh)
+      :
+      id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
+      git fetch --no-tags origin main
+      chown -R ci:ci .
+      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci TURBO_TELEMETRY_DISABLED=1 PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash -euo pipefail -c 'mise use -g node@22 >/dev/null && export PATH="$$(dirname "$$(mise which node)"):$$PATH" && bun install --frozen-lockfile && bun run test {{matrix}} && git diff --exit-code && test -z "$$(git status --porcelain)"' </dev/null 2>&1 | cat
+    matrix:
+      - "--filter=@ontrails/trails -- --shard=1/5"
+      - "--filter=@ontrails/trails -- --shard=2/5"
+      - "--filter=@ontrails/trails -- --shard=3/5"
+      - "--filter=@ontrails/trails -- --shard=4/5"
+      - "--filter=@ontrails/trails -- --shard=5/5"
+      - "--filter=@ontrails/cloudflare"
+      - "--filter=!@ontrails/trails --filter=!@ontrails/cloudflare"
+  - key: trails-governance
+    label: "governance"
+    timeout_in_minutes: 15
+    agents:
+      queue: linux-medium
+    command: |
+      set -euo pipefail
+      export BUN_INSTALL=/opt/bun
+      curl -fsSL https://bun.sh/install | bash -s "bun-v$(cat .bun-version)"
+      command -v mise >/dev/null 2>&1 || (export MISE_INSTALL_PATH=/usr/local/bin/mise && curl -fsSL https://mise.run | sh)
+      apt-get update -qq && apt-get install -y -qq ripgrep >/dev/null
+      id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
+      git fetch --no-tags origin main
+      chown -R ci:ci .
+      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci TURBO_TELEMETRY_DISABLED=1 PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash -euo pipefail -c 'mise use -g node@22 >/dev/null && export PATH="$$(dirname "$$(mise which node)"):$$PATH" && bun install --frozen-lockfile && base=$$(git merge-base origin/main HEAD) && bun apps/trails/bin/trails.ts warden --ci && bun run regrade:audit && bun scripts/adr.ts check && bun test scripts/__tests__/docs-migrations.test.ts scripts/__tests__/docs-ci.test.ts && if test -f scripts/__tests__/sync-reference-docs.test.ts; then bun test scripts/__tests__/sync-reference-docs.test.ts; fi && bun run docs:check -- --base-ref "$$(git rev-parse origin/main)" && bun test scripts/__tests__/ci-workspace-context-contract.test.ts scripts/__tests__/release-publish-target.test.ts && bun test scripts/__tests__/release-archive-approval.test.ts && bun test scripts/__tests__/changesets-changelog.test.ts scripts/__tests__/changesets-zero-line.test.ts && bun scripts/check-skillset-lock-provenance.ts "$$base" && bun test scripts/__tests__/skillset-lock-provenance.test.ts scripts/__tests__/sync-skillset-outputs.test.ts && bun run skillset:check && bun run skillset:ownership && bun run skillset:parity && bun run lock:roundtrip && bun run mcp:http-smoke' </dev/null 2>&1 | cat
