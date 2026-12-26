@@ -109,16 +109,25 @@ steps:
       id ci >/dev/null 2>&1 || useradd --create-home --shell /bin/bash ci
       base="$${BUILDKITE_PULL_REQUEST_BASE_BRANCH:-main}"
       git fetch --no-tags origin main "$$base"
+      release=false
+      if [ "$$BUILDKITE_BRANCH" = changeset-release/main ]; then
+        release=true
+      elif [ "$$BUILDKITE_PULL_REQUEST" = false ] && [[ "$$BUILDKITE_BRANCH" =~ ^gh-readonly-queue/main/pr-([0-9]+)-[0-9a-f]+$$ ]]; then
+        refs=$$(git ls-remote origin "refs/pull/$${BASH_REMATCH[1]}/head" refs/heads/changeset-release/main | cut -f1)
+        if [ "$$(wc -l <<<"$$refs")" = 2 ] && [ "$$(sort -u <<<"$$refs" | wc -l)" = 1 ]; then
+          release=true
+        fi
+      fi
       cat > /tmp/step.sh <<'STEP'
       set -euo pipefail
       mise use -g node@22 >/dev/null
       export PATH="$$(dirname "$$(mise which node)"):$$PATH"
       bun install --frozen-lockfile
-      if [ "$$BRANCH" = changeset-release/main ]; then
+      if [ "$$RELEASE" = true ]; then
         bun scripts/publish.ts check
       else
         bun run test:sandbox -- bun ./apps/skillset/src/cli.ts check --ci --report /tmp/skillset-ci-report.md
       fi
       STEP
       chown -R ci:ci .
-      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci PR="$$BUILDKITE_PULL_REQUEST" BASE="$$base" BRANCH="$$BUILDKITE_BRANCH" PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash /tmp/step.sh </dev/null 2>&1 | cat
+      runuser -u ci -- env -i CI=true HOME=/home/ci USER=ci PR="$$BUILDKITE_PULL_REQUEST" BASE="$$base" RELEASE="$$release" PATH="/home/ci/.local/share/mise/shims:/opt/bun/bin:/usr/local/bin:/usr/bin:/bin" bash /tmp/step.sh </dev/null 2>&1 | cat
