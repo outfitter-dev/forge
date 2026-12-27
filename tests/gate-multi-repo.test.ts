@@ -39,6 +39,9 @@ describe("multi-repository allowlist parsing", () => {
     const logbook = resolveRepositoryEnv(env, "outfitter-dev/logbook");
     expect(logbook?.FORGE_REPOSITORY).toBe("outfitter-dev/logbook");
     expect(logbook?.BUILDKITE_STATUS_CONTEXT).toBe("buildkite/logbook-check");
+    const skillset = resolveRepositoryEnv(env, "outfitter-dev/skillset");
+    expect(skillset?.FORGE_REPOSITORY).toBe("outfitter-dev/skillset");
+    expect(skillset?.BUILDKITE_STATUS_CONTEXT).toBe("buildkite/skillset-check");
     expect(resolveRepositoryEnv(env, "outfitter-dev/unknown")).toBeNull();
   });
 
