@@ -67,20 +67,31 @@ const prepare = (mode: Parameters<typeof runProxyFixture>[2], exit = 0) => {
     "refs/heads/proposal",
     "refs/heads/base"
   );
+  const signaled = path.join(root, "signaled-runner");
+  if (mode === "signaled") {
+    writeFileSync(signaled, "#!/bin/sh\nkill -TERM $$\n", { mode: 0o700 });
+  }
   const admission = {
     base,
     head,
     repository: "example/project",
-    runner,
+    runner: mode === "signaled" ? signaled : runner,
     toolBin: "/usr/bin",
   };
   const launcher = path.join(root, "proxy");
   const entry = path.resolve(import.meta.dir, "tart-proxy-fixture.ts");
+  // Capture stores every numeric exit, including 2 and 143. On a blocked
+  // result only the disposable proxy signals itself, after awaiting teardown.
   writeFileSync(
     launcher,
     `#!${process.execPath}
 import { runProxyFixture } from ${JSON.stringify(entry)};
-process.exitCode = await runProxyFixture(${JSON.stringify(root)}, ${JSON.stringify(admission)}, ${JSON.stringify(mode)});
+const result = await runProxyFixture(${JSON.stringify(root)}, ${JSON.stringify(admission)}, ${JSON.stringify(mode)});
+if (result.status === "exited") {
+  process.exitCode = result.code;
+} else {
+  process.kill(process.pid, "SIGKILL");
+}
 `,
     { mode: 0o700 }
   );
@@ -138,6 +149,26 @@ test.each([0, 17])(
       sourceAfter: source,
       sourceBefore: source,
     });
+  }
+);
+
+test.each(["destroy-failed", "signaled"] as const)(
+  "%s cannot publish a numeric runner exit or a receipt",
+  async (mode) => {
+    const { args, root } = prepare(mode);
+    const result = await captureBuildkiteProjectCheck(args);
+    expectDestroyed(root);
+    if (mode === "destroy-failed") {
+      expect(
+        parsedReceipt(readFileSync(path.join(root, "expected"), "utf-8"))
+          .outcome
+      ).toBe("passed");
+    }
+    expect(result).toEqual({
+      reason: "runner-signaled",
+      status: "not-captured",
+    });
+    expect(readdirSync(args.captureRoot)).toEqual([]);
   }
 );
 

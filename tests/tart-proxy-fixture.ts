@@ -7,7 +7,13 @@ import type { BuildkiteProjectLaunch } from "../src/buildkite-project-capture.ts
 import { BUILDKITE_MAX_RECEIPT_BYTES } from "../src/buildkite-project-receipt.ts";
 import { gitFixture } from "./check-fixtures.ts";
 
-type Mode = "check" | "limit" | "overflow" | "wait";
+type Mode =
+  | "check"
+  | "limit"
+  | "overflow"
+  | "wait"
+  | "destroy-failed"
+  | "signaled";
 type Admission = Pick<
   BuildkiteProjectLaunch,
   "base" | "head" | "repository" | "runner" | "toolBin"
@@ -61,6 +67,9 @@ export const runProxyFixture = async (
       }
       rmSync(guest(id), { force: true, recursive: true });
       writeFileSync(path.join(root, "destroyed"), id, { flag: "wx" });
+      if (mode === "destroy-failed") {
+        throw new Error("Simulated loss of cleanup confirmation");
+      }
     },
     async run(id, job, stdout) {
       if (mode === "limit" || mode === "overflow") {
@@ -94,11 +103,15 @@ export const runProxyFixture = async (
           stdout(bytes);
         }
       }
-      return await child.exited;
+      await child.exited;
+      if (child.signalCode !== null || child.exitCode === null) {
+        throw new Error("No numeric runner exit");
+      }
+      return child.exitCode;
     },
   };
 
-  const result = await launchTartProjectCheck(
+  return await launchTartProjectCheck(
     Bun.argv.slice(2),
     {
       ...admission,
@@ -111,5 +124,4 @@ export const runProxyFixture = async (
       process.stdout.write(chunk);
     }
   );
-  return result.status === "exited" ? result.code : 2;
 };
