@@ -67,15 +67,19 @@ const prepare = (mode: Parameters<typeof runProxyFixture>[2], exit = 0) => {
     "refs/heads/proposal",
     "refs/heads/base"
   );
-  const signaled = path.join(root, "signaled-runner");
-  if (mode === "signaled") {
-    writeFileSync(signaled, "#!/bin/sh\nkill -TERM $$\n", { mode: 0o700 });
+  let executable = runner;
+  if (mode === "signaled" || mode === "numeric") {
+    executable = path.join(root, "fixture-runner");
+    const finish = mode === "signaled" ? "kill -TERM $$" : "exit 143";
+    writeFileSync(executable, `#!/bin/sh\nprintf '{}\\n'\n${finish}\n`, {
+      mode: 0o700,
+    });
   }
   const admission = {
     base,
     head,
     repository: "example/project",
-    runner: mode === "signaled" ? signaled : runner,
+    runner: executable,
     toolBin: "/usr/bin",
   };
   const launcher = path.join(root, "proxy");
@@ -151,6 +155,16 @@ test.each([0, 17])(
     });
   }
 );
+
+test("a normal runner exit 143 remains distinct from termination by SIGTERM", async () => {
+  const { args, root } = prepare("numeric");
+  const result = await captureBuildkiteProjectCheck(args);
+  expectDestroyed(root);
+  expect(result).toMatchObject({
+    capture: { receiptSha256: digest("{}\n"), runnerExitCode: 143 },
+    status: "captured",
+  });
+});
 
 test.each(["destroy-failed", "signaled"] as const)(
   "%s cannot publish a numeric runner exit or a receipt",

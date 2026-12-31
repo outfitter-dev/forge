@@ -13,6 +13,7 @@ type Mode =
   | "overflow"
   | "wait"
   | "destroy-failed"
+  | "numeric"
   | "signaled";
 type Admission = Pick<
   BuildkiteProjectLaunch,

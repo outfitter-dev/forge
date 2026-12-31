@@ -217,6 +217,32 @@ test("cancellation during clone prevents a late boot", async () => {
   expect(f.calls.map(([name]) => name)).toEqual(["clone", "destroy"]);
 });
 
+test.each(["boot", "deliver"] as const)(
+  "cancel during %s prevents late completion from starting the next phase",
+  async (step) => {
+    const f = fixture();
+    const started = Promise.withResolvers<undefined>();
+    const pending = Promise.withResolvers<undefined>();
+    f.backend[step] = (id: string) => {
+      f.calls.push([step, id]);
+      started.resolve(undefined);
+      return pending.promise;
+    };
+    const result = f.launch();
+    await started.promise;
+    f.controller.abort();
+    expect(await result).toEqual({ reason: "canceled", status: "blocked" });
+    pending.resolve(undefined);
+    await pending.promise;
+    expect(f.calls.map(([name]) => name)).toEqual(
+      step === "boot"
+        ? ["clone", "boot", "destroy"]
+        : ["clone", "boot", "deliver", "destroy"]
+    );
+    expect(f.outputs).toEqual([]);
+  }
+);
+
 test("failed teardown takes precedence over an otherwise successful exit", async () => {
   const f = fixture();
   f.backend.run = () => Promise.resolve(0);
