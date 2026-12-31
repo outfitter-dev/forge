@@ -22,6 +22,7 @@
     "*.config.ts",
     "qualification/climb-*.ts",
     "qualification/release-dependency.ts",
+    "qualification/tart-launcher.ts",
     "qualification/linux-shadow/**/*.ts",
     "qualification/admission/**/*.ts",
     "qualification/parks-release/**/*.ts"
